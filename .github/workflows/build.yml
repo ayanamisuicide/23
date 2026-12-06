@@ -1,33 +1,34 @@
 name: Build Unbound Plugin
 
 on:
-    push:
-        branches: [main]
-    workflow_dispatch:
-permissions:
-    contents: write
-    
-jobs:
-    build:
-        runs-on: ubuntu-latest
-        steps:
-            - name: Checkout repository
-              uses: actions/checkout@v4
-              
-            - name: Setup Node.js
-              uses: actions/setup-node@v4
-              with:
-                node-version: 20
+  push:
+    branches: [main]
+  workflow_dispatch:
 
-            - name: Install dependencies
-              run: npm install
-              
-            - name: Build plugin bundle
-              run: npm run build
-             
-            - name: Deploy build to dist branch
-              uses: peaceiris/actions-gh-pages@v4
-              with:
-                github_token: ${{ secrets.GITHUB_TOKEN }}
-                publish_dir: ./dist
-                publish_branch: dist
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build plugin bundle
+        run: npm run build
+
+      - name: Deploy build to dist branch
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./dist
+          publish_branch: dist

@@ -1,12 +1,14 @@
-import { Plugin } from '@unbound-mod/types';
-import { createStorage } from '@unbound-mod/storage';
-import { findByProps } from '@unbound-mod/metro';
-import { before } from '@unbound-mod/patcher';
-import { showToast } from '@unbound-mod/toasts';
-import { Forms } from '@unbound-mod/ui/components';
-import React from 'react';
+declare const window: any;
+declare const globalThis: any;
 
-const { FormSection, FormInput, FormRow, FormSwitch } = Forms;
+const rootEnv: any = typeof globalThis !== 'undefined' ? globalThis : window;
+const unboundApi: any = rootEnv?.unbound || rootEnv?.__UNBOUND__ || {};
+
+const React: any =
+  rootEnv?.React ||
+  unboundApi?.metro?.findByProps?.('createElement', 'useState') || {
+    useState: (v: any) => [v, () => {}]
+  };
 
 interface ModelInfo {
   name: string;
@@ -14,25 +16,62 @@ interface ModelInfo {
   displayName: string;
 }
 
-const storage = createStorage('gemini-translate', {
+const memoryStorage: Record<string, any> = {};
+
+function getStorageApi() {
+  if (unboundApi?.storage?.createStorage) {
+    return unboundApi.storage.createStorage('gemini-translate');
+  }
+  return {
+    get: (k: string, def?: any) => (k in memoryStorage ? memoryStorage[k] : def),
+    set: (k: string, v: any) => {
+      memoryStorage[k] = v;
+    }
+  };
+}
+
+const storage = getStorageApi();
+
+const DEFAULTS = {
   apiKey: '',
   targetLang: 'Russian',
-  excludedKeywords: 'hydrogen, embedding, imagen, veo, tts, audio, robotics, computer-use, aqa',
+  excludedKeywords:
+    'hydrogen, embedding, imagen, veo, tts, audio, robotics, computer-use, aqa',
   autoRefreshModels: true,
   cachedModels: [] as ModelInfo[],
   customPrompt:
     'Translate the message accurately preserving tone, slang, and formatting. Return ONLY the translated text without quotes or explanations.'
-});
+};
 
-// Таймер временной блокировки моделей при исчерпании квоты (429 / 503)
+function readSetting<K extends keyof typeof DEFAULTS>(key: K): typeof DEFAULTS[K] {
+  const val = storage.get(key);
+  return val === undefined || val === null ? DEFAULTS[key] : val;
+}
+
+function writeSetting<K extends keyof typeof DEFAULTS>(key: K, value: typeof DEFAULTS[K]) {
+  storage.set(key, value);
+}
+
+function notify(title: string, content?: string) {
+  if (unboundApi?.toasts?.showToast) {
+    unboundApi.toasts.showToast({ title, content });
+  } else if (unboundApi?.ui?.showToast) {
+    unboundApi.ui.showToast({ title, content });
+  } else {
+    console.log('[GeminiTranslate]', title, content || '');
+  }
+}
+
+function findMetroProps(...props: string[]) {
+  return unboundApi?.metro?.findByProps?.(...props) || null;
+}
+
 const cooldownMap: Record<string, number> = {};
 
-/**
- * Запрашивает актуальный список моделей из Google AI Studio,
- * отсеивает всё с excludedKeywords (включая hydrogen) и оставляет только текстовые модели Gemini.
- */
 async function fetchAndFilterModels(apiKey: string): Promise<ModelInfo[]> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}&pageSize=100`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(
+    apiKey
+  )}&pageSize=100`;
   const res = await fetch(url);
 
   if (!res.ok) {
@@ -42,9 +81,10 @@ async function fetchAndFilterModels(apiKey: string): Promise<ModelInfo[]> {
   const data = await res.json();
   const rawModels: any[] = data?.models || [];
 
-  const excluded = (storage.get('excludedKeywords') || 'hydrogen')
+  const excludedRaw = String(readSetting('excludedKeywords') || 'hydrogen');
+  const excluded = excludedRaw
     .split(',')
-    .map((s: string) => s.trim().toLowerCase())
+    .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
 
   const filtered: ModelInfo[] = rawModels
@@ -52,8 +92,8 @@ async function fetchAndFilterModels(apiKey: string): Promise<ModelInfo[]> {
       const methods: string[] = m.supportedGenerationMethods || [];
       if (!methods.includes('generateContent')) return false;
 
-      const idLower = (m.name || '').toLowerCase();
-      const displayLower = (m.displayName || '').toLowerCase();
+      const idLower = String(m.name || '').toLowerCase();
+      const displayLower = String(m.displayName || '').toLowerCase();
 
       const isExcluded = excluded.some(
         (kw) => idLower.includes(kw) || displayLower.includes(kw)
@@ -64,11 +104,10 @@ async function fetchAndFilterModels(apiKey: string): Promise<ModelInfo[]> {
     })
     .map((m) => ({
       name: m.name,
-      shortId: m.name.replace(/^models\//, ''),
-      displayName: m.displayName || m.name.replace(/^models\//, '')
+      shortId: String(m.name).replace(/^models\//, ''),
+      displayName: m.displayName || String(m.name).replace(/^models\//, '')
     }));
 
-  // Приоритет: быстрые flash-модели выше, затем pro и остальные
   filtered.sort((a, b) => {
     const score = (id: string) => {
       let s = 0;
@@ -84,17 +123,14 @@ async function fetchAndFilterModels(apiKey: string): Promise<ModelInfo[]> {
     return score(b.shortId) - score(a.shortId);
   });
 
-  storage.set('cachedModels', filtered);
+  writeSetting('cachedModels', filtered);
   return filtered;
 }
 
-/**
- * Возвращает список моделей, у которых сейчас не висит кулдаун по квоте
- */
 async function getAvailableModelPool(apiKey: string): Promise<ModelInfo[]> {
-  let pool: ModelInfo[] = storage.get('cachedModels') || [];
+  let pool: ModelInfo[] = readSetting('cachedModels') || [];
 
-  if (!pool.length || storage.get('autoRefreshModels')) {
+  if (!pool.length || readSetting('autoRefreshModels')) {
     try {
       pool = await fetchAndFilterModels(apiKey);
     } catch (e) {
@@ -107,7 +143,9 @@ async function getAvailableModelPool(apiKey: string): Promise<ModelInfo[]> {
   }
 
   const now = Date.now();
-  const ready = pool.filter((m) => !cooldownMap[m.shortId] || cooldownMap[m.shortId] <= now);
+  const ready = pool.filter(
+    (m) => !cooldownMap[m.shortId] || cooldownMap[m.shortId] <= now
+  );
 
   if (!ready.length) {
     const sortedByUnlock = [...pool].sort(
@@ -120,26 +158,25 @@ async function getAvailableModelPool(apiKey: string): Promise<ModelInfo[]> {
   return ready;
 }
 
-/**
- * Переводит текст с автоматическим переключением на следующую модель при лимите квоты (429 / 503)
- */
 async function translateWithAutoQuota(
   text: string
 ): Promise<{ translated: string; usedModel: string }> {
-  const apiKey = storage.get('apiKey')?.trim();
+  const apiKey = String(readSetting('apiKey') || '').trim();
   if (!apiKey) {
     throw new Error('Не указан Gemini API Key в настройках плагина');
   }
 
-  const targetLang = storage.get('targetLang') || 'Russian';
-  const customPrompt = storage.get('customPrompt');
+  const targetLang = String(readSetting('targetLang') || 'Russian');
+  const customPrompt = String(readSetting('customPrompt') || DEFAULTS.customPrompt);
   const prompt = `${customPrompt}\nTarget language: ${targetLang}\n\nText:\n${text}`;
 
   const pool = await getAvailableModelPool(apiKey);
   let lastError = 'Не удалось выполнить перевод';
 
   for (const model of pool) {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model.shortId}:generateContent?key=${apiKey}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model.shortId}:generateContent?key=${encodeURIComponent(
+      apiKey
+    )}`;
 
     try {
       const res = await fetch(url, {
@@ -157,7 +194,8 @@ async function translateWithAutoQuota(
           errBody.toLowerCase().includes('perday') ||
           errBody.toLowerCase().includes('daily');
 
-        cooldownMap[model.shortId] = Date.now() + (isDaily ? 30 * 60 * 1000 : 65 * 1000);
+        cooldownMap[model.shortId] =
+          Date.now() + (isDaily ? 30 * 60 * 1000 : 65 * 1000);
         lastError = `Квота ${model.shortId} исчерпана (${res.status}), переключаюсь...`;
         continue;
       }
@@ -187,171 +225,167 @@ async function translateWithAutoQuota(
 }
 
 const Settings = () => {
-  const [apiKey, setApiKey] = React.useState(storage.get('apiKey') || '');
-  const [targetLang, setTargetLang] = React.useState(storage.get('targetLang') || 'Russian');
-  const [excluded, setExcluded] = React.useState(
-    storage.get('excludedKeywords') || 'hydrogen, embedding, imagen, veo, tts, audio'
-  );
-  const [autoRefresh, setAutoRefresh] = React.useState(
-    storage.get('autoRefreshModels') ?? true
-  );
-  const [models, setModels] = React.useState<ModelInfo[]>(storage.get('cachedModels') || []);
-  const [customPrompt, setCustomPrompt] = React.useState(storage.get('customPrompt') || '');
+  const Forms = unboundApi?.ui?.components?.Forms || {};
+  const FormSection = Forms.FormSection || ((p: any) => React.createElement('div', null, p.children));
+  const FormInput = Forms.FormInput || ((p: any) => React.createElement('div', null, p.title));
+  const FormRow = Forms.FormRow || ((p: any) => React.createElement('div', null, p.label));
+  const FormSwitch = Forms.FormSwitch || ((p: any) => React.createElement('div', null, p.label));
+
+  const [apiKey, setApiKey] = React.useState(String(readSetting('apiKey') || ''));
+  const [targetLang, setTargetLang] = React.useState(String(readSetting('targetLang') || 'Russian'));
+  const [excluded, setExcluded] = React.useState(String(readSetting('excludedKeywords') || ''));
+  const [autoRefresh, setAutoRefresh] = React.useState(Boolean(readSetting('autoRefreshModels')));
+  const [models, setModels] = React.useState<ModelInfo[]>(readSetting('cachedModels') || []);
+  const [customPrompt, setCustomPrompt] = React.useState(String(readSetting('customPrompt') || ''));
 
   const handleManualSync = async () => {
     if (!apiKey.trim()) {
-      showToast({ title: 'Сначала вставьте API Key' });
+      notify('Сначала вставьте API Key');
       return;
     }
     try {
-      showToast({ title: 'Обновляю список моделей...' });
+      notify('Обновляю список моделей...');
       const fresh = await fetchAndFilterModels(apiKey.trim());
       setModels(fresh);
-      showToast({ title: `Найдено моделей: ${fresh.length}` });
+      notify(`Найдено моделей: ${fresh.length}`);
     } catch (e: any) {
-      showToast({ title: 'Ошибка загрузки моделей', content: e?.message });
+      notify('Ошибка загрузки моделей', e?.message);
     }
   };
 
-  return (
-    <>
-      <FormSection title="Авторизация и язык">
-        <FormInput
-          title="Gemini API Key (AIzaSy...)"
-          placeholder="Вставьте ключ из Google AI Studio"
-          value={apiKey}
-          onChange={(v: string) => {
-            setApiKey(v);
-            storage.set('apiKey', v);
-          }}
-        />
-        <FormInput
-          title="Язык перевода"
-          placeholder="Russian"
-          value={targetLang}
-          onChange={(v: string) => {
-            setTargetLang(v);
-            storage.set('targetLang', v);
-          }}
-        />
-      </FormSection>
-
-      <FormSection title="Фильтрация моделей и ротация квот">
-        <FormInput
-          title="Исключить модели (через запятую)"
-          placeholder="hydrogen, embedding, imagen, veo, tts"
-          value={excluded}
-          onChange={(v: string) => {
-            setExcluded(v);
-            storage.set('excludedKeywords', v);
-          }}
-        />
-        <FormSwitch
-          label="Автообновление списка моделей"
-          subLabel="Запрашивать актуальный список из API перед переводом"
-          value={autoRefresh}
-          onValueChange={(v: boolean) => {
-            setAutoRefresh(v);
-            storage.set('autoRefreshModels', v);
-          }}
-        />
-        <FormRow
-          label="Обновить и проверить пул моделей сейчас"
-          subLabel={
-            models.length
-              ? `Активный пул (${models.length}): ${models.map((m) => m.shortId).join(', ')}`
-              : 'Список ещё не загружен — нажмите для загрузки'
-          }
-          onPress={handleManualSync}
-        />
-      </FormSection>
-
-      <FormSection title="Промпт">
-        <FormInput
-          title="Системная инструкция"
-          value={customPrompt}
-          onChange={(v: string) => {
-            setCustomPrompt(v);
-            storage.set('customPrompt', v);
-          }}
-        />
-      </FormSection>
-    </>
+  return React.createElement(
+    React.Fragment,
+    null,
+    React.createElement(
+      FormSection,
+      { title: 'Авторизация и язык' },
+      React.createElement(FormInput, {
+        title: 'Gemini API Key (AIzaSy...)',
+        placeholder: 'Вставьте ключ из Google AI Studio',
+        value: apiKey,
+        onChange: (v: string) => {
+          setApiKey(v);
+          writeSetting('apiKey', v);
+        }
+      }),
+      React.createElement(FormInput, {
+        title: 'Язык перевода',
+        placeholder: 'Russian',
+        value: targetLang,
+        onChange: (v: string) => {
+          setTargetLang(v);
+          writeSetting('targetLang', v);
+        }
+      })
+    ),
+    React.createElement(
+      FormSection,
+      { title: 'Фильтрация моделей и ротация квот' },
+      React.createElement(FormInput, {
+        title: 'Исключить модели (через запятую)',
+        placeholder: 'hydrogen, embedding, imagen, veo, tts',
+        value: excluded,
+        onChange: (v: string) => {
+          setExcluded(v);
+          writeSetting('excludedKeywords', v);
+        }
+      }),
+      React.createElement(FormSwitch, {
+        label: 'Автообновление списка моделей',
+        subLabel: 'Запрашивать актуальный список из API перед переводом',
+        value: autoRefresh,
+        onValueChange: (v: boolean) => {
+          setAutoRefresh(v);
+          writeSetting('autoRefreshModels', v);
+        }
+      }),
+      React.createElement(FormRow, {
+        label: 'Обновить и проверить пул моделей сейчас',
+        subLabel: models.length
+          ? `Активный пул (${models.length}): ${models.map((m) => m.shortId).join(', ')}`
+          : 'Список ещё не загружен — нажмите для загрузки',
+        onPress: handleManualSync
+      })
+    ),
+    React.createElement(
+      FormSection,
+      { title: 'Промпт' },
+      React.createElement(FormInput, {
+        title: 'Системная инструкция',
+        value: customPrompt,
+        onChange: (v: string) => {
+          setCustomPrompt(v);
+          writeSetting('customPrompt', v);
+        }
+      })
+    )
   );
 };
 
 let unpatch: (() => void) | null = null;
 
-const GeminiTranslate: Plugin = {
+const plugin = {
   onStart() {
-    const ActionSheet = findByProps('openLazy', 'hideActionSheet');
-    const MessageStore = findByProps('getMessage', 'getMessages');
-    const FluxDispatcher = findByProps('dispatch', 'subscribe');
-    const Clipboard = findByProps('setString');
+    const ActionSheet = findMetroProps('openLazy', 'hideActionSheet');
+    const FluxDispatcher = findMetroProps('dispatch', 'subscribe');
+    const Clipboard = findMetroProps('setString');
+    const beforePatch = unboundApi?.patcher?.before;
 
-    if (!ActionSheet) return;
+    if (!ActionSheet || !beforePatch) return;
 
-    unpatch = before(ActionSheet, 'openLazy', ([component, key, context]) => {
-      if (key !== 'MessageLongPressActionSheet' || !context?.message) return;
+    unpatch = beforePatch(ActionSheet, 'openLazy', ([component, key, context]: any[]) => {
+      if (key !== 'MessageLongPressActionSheet' || !context?.message?.content) return;
 
       const message = context.message;
-      if (!message?.content) return;
 
-      component.then((instance: any) => {
+      component?.then?.((instance: any) => {
         const origDefault = instance.default;
         instance.default = function (...args: any[]) {
           const res = origDefault.apply(this, args);
 
           try {
-            const buttons =
-              res?.props?.children?.props?.children?.props?.children;
-
+            const buttons = res?.props?.children?.props?.children?.props?.children;
             if (Array.isArray(buttons)) {
-              const alreadyAdded = buttons.some(
-                (b: any) => b?.key === 'gemini-translate-btn'
-              );
+              const exists = buttons.some((b: any) => b?.key === 'gemini-translate-btn');
+              if (!exists) {
+                const ActionSheetRow =
+                  unboundApi?.ui?.components?.Forms?.FormRow ||
+                  unboundApi?.ui?.components?.ActionSheetRow;
 
-              if (!alreadyAdded) {
-                buttons.unshift(
-                  <FormRow
-                    key="gemini-translate-btn"
-                    label="Translate with Gemini"
-                    onPress={async () => {
-                      ActionSheet.hideActionSheet();
-                      showToast({ title: 'Gemini подбирает свободную модель...' });
+                if (ActionSheetRow) {
+                  buttons.unshift(
+                    React.createElement(ActionSheetRow, {
+                      key: 'gemini-translate-btn',
+                      label: 'Translate with Gemini',
+                      onPress: async () => {
+                        ActionSheet.hideActionSheet?.();
+                        notify('Gemini подбирает свободную модель...');
 
-                      try {
-                        const { translated, usedModel } = await translateWithAutoQuota(
-                          message.content
-                        );
+                        try {
+                          const { translated, usedModel } = await translateWithAutoQuota(
+                            message.content
+                          );
 
-                        if (Clipboard?.setString) {
-                          Clipboard.setString(translated);
-                        }
+                          Clipboard?.setString?.(translated);
 
-                        if (FluxDispatcher && MessageStore) {
-                          FluxDispatcher.dispatch({
+                          FluxDispatcher?.dispatch?.({
                             type: 'MESSAGE_UPDATE',
                             message: {
                               ...message,
-                              content: `${message.content}\n\n**Gemini [${usedModel}] (${storage.get('targetLang')}):**\n${translated}`
+                              content: `${message.content}\n\n**Gemini [${usedModel}] (${readSetting(
+                                'targetLang'
+                              )}):**\n${translated}`
                             }
                           });
-                        }
 
-                        showToast({
-                          title: `Переведено (${usedModel})`,
-                          content: translated
-                        });
-                      } catch (e: any) {
-                        showToast({
-                          title: 'Ошибка перевода',
-                          content: e?.message || 'Неизвестная ошибка'
-                        });
+                          notify(`Переведено (${usedModel})`, translated);
+                        } catch (e: any) {
+                          notify('Ошибка перевода', e?.message || 'Неизвестная ошибка');
+                        }
                       }
-                    }}
-                  />
-                );
+                    })
+                  );
+                }
               }
             }
           } catch (err) {
@@ -374,4 +408,4 @@ const GeminiTranslate: Plugin = {
   settings: Settings
 };
 
-export default GeminiTranslate;
+export default plugin;

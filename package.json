@@ -3,11 +3,9 @@
     "private": true,
     "version": "1.1.0",
     "scripts": {
-        "build": "unbound build"
+        "build": "node build.mjs"
     },
     "devDependencies": {
-        "@unbound-mod/cli": "latest",
-        "@unbound-mod/types": "latest",
-        "typescript": "^5.6.0"
+        "esbuild": "^0.24.0"
     }
 }
