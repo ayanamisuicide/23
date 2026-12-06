@@ -5,7 +5,13 @@ import esbuild from 'esbuild';
 const outDir = path.resolve('dist');
 fs.mkdirSync(outDir, { recursive: true });
 
-const entryPoint = fs.existsSync('src/index.tsx') ? 'src/index.tsx' : 'src/index.ts';
+const entryPoint = ['src/index.tsx', 'src/index.ts', 'src/index.tsc'].find((file) =>
+  fs.existsSync(file)
+);
+
+if (!entryPoint) {
+  throw new Error('No source entry file found in src/');
+}
 
 await esbuild.build({
   entryPoints: [entryPoint],
@@ -13,6 +19,7 @@ await esbuild.build({
   minify: false,
   format: 'cjs',
   target: 'es2020',
+  loader: { '.tsc': 'ts' },
   outfile: path.join(outDir, 'index.js'),
   external: ['react', 'react-native']
 });
