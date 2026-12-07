@@ -8,7 +8,7 @@ import {
 	type ContextMessageLike,
 	type DialogueContext,
 } from '~/lib/context-format';
-import { toMessageArray, type MessageCollection } from '~/lib/message-store';
+import { asReadonlyMessageList, type MessageCollection } from '~/lib/message-store';
 
 type MessageStoreLike = {
 	getMessages?: (channelId: string) => MessageCollection<ContextMessageLike> | undefined;
@@ -89,11 +89,18 @@ export function getRecentDialogueContext(
 
 	try {
 		const store = getMessageStore();
-		const list = toMessageArray(store?.getMessages?.(channelId));
+		const list = asReadonlyMessageList(store?.getMessages?.(channelId));
 
 		if (!list.length) return { lines: [] };
 
-		const index = list.findIndex((item) => item?.id === messageId);
+		let index = -1;
+
+		for (let i = list.length - 1; i >= 0; i--) {
+			if (list[i]?.id === messageId) {
+				index = i;
+				break;
+			}
+		}
 
 		if (index < 0) return { lines: [] };
 
@@ -131,7 +138,7 @@ export function getLatestDialogueContext(
 
 	try {
 		const store = getMessageStore();
-		const list = toMessageArray(store?.getMessages?.(channelId));
+		const list = asReadonlyMessageList(store?.getMessages?.(channelId));
 		const replyMessage = resolveReplyMessage(
 			store,
 			list,

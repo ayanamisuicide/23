@@ -3,6 +3,7 @@ import { format, messages } from '@unbound-app/i18n';
 import { settings } from '@unbound-app/settings';
 
 import { getLatestDialogueContext, getRecentDialogueContext } from '~/lib/context';
+import type { DialogueContext } from '~/lib/context-format';
 import { cleanApiKey, translateWithAutoQuota, type TranslationResult } from '~/lib/gemini';
 
 export type MessageActionsModule = {
@@ -101,16 +102,19 @@ export async function translateOutgoingText(
 	options?: {
 		messageId?: string;
 		replyToMessageId?: string;
+		dialogue?: DialogueContext;
 		bypassCache?: boolean;
 	},
 ): Promise<TranslationResult> {
-	const dialogue = options?.messageId
-		? getRecentDialogueContext(channelId, options.messageId, {
-				replyToMessageId: options.replyToMessageId,
-			})
-		: getLatestDialogueContext(channelId, {
-				replyToMessageId: options?.replyToMessageId,
-			});
+	const dialogue =
+		options?.dialogue ??
+		(options?.messageId
+			? getRecentDialogueContext(channelId, options.messageId, {
+					replyToMessageId: options.replyToMessageId,
+				})
+			: getLatestDialogueContext(channelId, {
+					replyToMessageId: options?.replyToMessageId,
+				}));
 
 	return translateWithAutoQuota(text, {
 		targetLang: targetLang.trim() || (settings.outgoingLang ?? '').trim() || 'English',

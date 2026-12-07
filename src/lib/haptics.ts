@@ -1,7 +1,8 @@
-import { metro } from '@unbound-app/api';
 import { settings } from '@unbound-app/settings';
+import { NativeModules } from 'react-native';
 
-type HapticFeedbackModule = {
+type NativeHapticsLike = {
+	trigger?: (type?: string, options?: Record<string, unknown>) => void;
 	triggerHaptic?: (type?: string | number) => void;
 	impact?: (style?: string | number) => void;
 	notification?: (type?: string | number) => void;
@@ -9,30 +10,23 @@ type HapticFeedbackModule = {
 };
 
 let resolved = false;
-let hapticsModule: HapticFeedbackModule | undefined;
+let hapticsModule: NativeHapticsLike | undefined;
 
-function getHaptics(): HapticFeedbackModule | undefined {
+function getHaptics(): NativeHapticsLike | undefined {
 	if (resolved) return hapticsModule;
 
 	resolved = true;
 
 	try {
-		const byTrigger = metro.findByProps('triggerHaptic', {
-			lazy: false,
-		}) as HapticFeedbackModule | null | undefined;
+		const modules = NativeModules as Record<string, NativeHapticsLike | undefined> | undefined;
 
-		if (byTrigger) {
-			hapticsModule = byTrigger;
-			return hapticsModule;
-		}
+		if (!modules) return undefined;
 
-		const byImpact = metro.findByProps('impact', 'notification', {
-			lazy: false,
-		}) as HapticFeedbackModule | null | undefined;
-
-		if (byImpact) {
-			hapticsModule = byImpact;
-		}
+		hapticsModule =
+			modules.DCDHapticFeedback ??
+			modules.HapticFeedback ??
+			modules.RNReactNativeHapticFeedback ??
+			modules.RNHapticFeedback;
 	} catch {
 		hapticsModule = undefined;
 	}
@@ -52,6 +46,8 @@ export function hapticLight(): void {
 			mod.impact('light');
 		} else if (typeof mod?.triggerHaptic === 'function') {
 			mod.triggerHaptic('selection');
+		} else if (typeof mod?.trigger === 'function') {
+			mod.trigger('selection');
 		}
 	} catch {
 		// Haptics are strictly optional.
@@ -70,6 +66,8 @@ export function hapticSuccess(): void {
 			mod.impact('light');
 		} else if (typeof mod?.triggerHaptic === 'function') {
 			mod.triggerHaptic('notificationSuccess');
+		} else if (typeof mod?.trigger === 'function') {
+			mod.trigger('notificationSuccess');
 		}
 	} catch {
 		// Haptics are strictly optional.
@@ -88,6 +86,8 @@ export function hapticError(): void {
 			mod.impact('medium');
 		} else if (typeof mod?.triggerHaptic === 'function') {
 			mod.triggerHaptic('notificationError');
+		} else if (typeof mod?.trigger === 'function') {
+			mod.trigger('notificationError');
 		}
 	} catch {
 		// Haptics are strictly optional.

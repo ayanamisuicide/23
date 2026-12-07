@@ -6,7 +6,8 @@ import { formatInlinePending, formatInlineTranslation } from '~/lib/inline-forma
 
 const REDRAW_TIMEOUT_MS = 1000;
 const MAX_INLINE_TRANSLATIONS = 400;
-const PENDING_FRAME_INTERVAL_MS = 380;
+const PENDING_FRAME_INTERVAL_MS = 550;
+const MAX_PENDING_ANIM_MS = 20_000;
 
 type StoredMessage = {
 	content?: string;
@@ -31,6 +32,7 @@ export type InlineTranslation = {
 	shown: string;
 	pending?: boolean;
 	pendingLabel?: string;
+	pendingSince?: number;
 };
 
 const translations = new Map<string, InlineTranslation>();
@@ -70,10 +72,12 @@ function syncPendingAnimation(): void {
 		}
 
 		pendingFrame = (pendingFrame + 1) % 3;
+		const now = Date.now();
 		let anyPending = false;
 
 		for (const [messageId, entry] of translations.entries()) {
 			if (!entry.pending || !entry.pendingLabel) continue;
+			if (entry.pendingSince && now - entry.pendingSince > MAX_PENDING_ANIM_MS) continue;
 
 			anyPending = true;
 			entry.shown = formatInlinePending(entry.original, entry.pendingLabel, pendingFrame);
@@ -188,6 +192,7 @@ export function showInlinePending(
 		shown: formatInlinePending(original, label, initialFrame),
 		pending: true,
 		pendingLabel: label,
+		pendingSince: Date.now(),
 	});
 	void redraw(channelId, messageId);
 	syncPendingAnimation();

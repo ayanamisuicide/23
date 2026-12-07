@@ -200,7 +200,7 @@ export function patchOutgoingMessages(): void {
 					channelId,
 					parsed.text,
 					parsed.targetLang,
-					{ replyToMessageId },
+					{ replyToMessageId, dialogue: dialoguePreview },
 				);
 
 				stopTimer();

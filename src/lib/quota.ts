@@ -32,6 +32,12 @@ export type DailyUsageSnapshot = {
 	totalToday: number;
 };
 
+export type QuotaOverview = {
+	workingSet: Set<string>;
+	noQuotaSet: Set<string>;
+	dailyUsage: DailyUsageSnapshot;
+};
+
 type PersistedQuotaState = {
 	keyFingerprint: string;
 	workingModels: string[];
@@ -50,23 +56,36 @@ const EMPTY_STATE: PersistedQuotaState = {
 	dailyExhausted: [],
 };
 
+let cachedRawQuota: string | undefined;
+let cachedParsedQuota: PersistedQuotaState | undefined;
+
+function cloneQuotaState(state: PersistedQuotaState): PersistedQuotaState {
+	return {
+		keyFingerprint: state.keyFingerprint,
+		workingModels: [...state.workingModels],
+		noQuotaModels: [...state.noQuotaModels],
+		dailyDate: state.dailyDate,
+		dailyCounts: { ...state.dailyCounts },
+		dailyExhausted: [...state.dailyExhausted],
+	};
+}
+
 function readQuotaState(): PersistedQuotaState {
 	try {
 		const raw = storage.getBucket().get<string>(QUOTA_STATE_KEY, '');
 
 		if (!raw) {
-			return {
-				...EMPTY_STATE,
-				workingModels: [],
-				noQuotaModels: [],
-				dailyCounts: {},
-				dailyExhausted: [],
-			};
+			cachedRawQuota = '';
+			cachedParsedQuota = undefined;
+			return cloneQuotaState(EMPTY_STATE);
+		}
+
+		if (raw === cachedRawQuota && cachedParsedQuota) {
+			return cloneQuotaState(cachedParsedQuota);
 		}
 
 		const parsed = JSON.parse(raw) as Partial<PersistedQuotaState>;
-
-		return {
+		const normalized: PersistedQuotaState = {
 			keyFingerprint: typeof parsed.keyFingerprint === 'string' ? parsed.keyFingerprint : '',
 			workingModels: Array.isArray(parsed.workingModels) ? [...parsed.workingModels] : [],
 			noQuotaModels: Array.isArray(parsed.noQuotaModels) ? [...parsed.noQuotaModels] : [],
@@ -77,20 +96,23 @@ function readQuotaState(): PersistedQuotaState {
 					: {},
 			dailyExhausted: Array.isArray(parsed.dailyExhausted) ? [...parsed.dailyExhausted] : [],
 		};
+
+		cachedRawQuota = raw;
+		cachedParsedQuota = normalized;
+
+		return cloneQuotaState(normalized);
 	} catch {
-		return {
-			...EMPTY_STATE,
-			workingModels: [],
-			noQuotaModels: [],
-			dailyCounts: {},
-			dailyExhausted: [],
-		};
+		return cloneQuotaState(EMPTY_STATE);
 	}
 }
 
 function writeQuotaState(state: PersistedQuotaState): void {
 	try {
-		storage.getBucket().set(QUOTA_STATE_KEY, JSON.stringify(state));
+		const serialized = JSON.stringify(state);
+
+		storage.getBucket().set(QUOTA_STATE_KEY, serialized);
+		cachedRawQuota = serialized;
+		cachedParsedQuota = cloneQuotaState(state);
 	} catch {
 		// Ignore storage write failures.
 	}
@@ -228,6 +250,42 @@ export function getDailyUsageSnapshot(apiKey: string): DailyUsageSnapshot {
 		counts: state.dailyCounts,
 		exhausted: new Set(state.dailyExhausted),
 		totalToday,
+	};
+}
+
+export function getQuotaOverview(apiKey: string): QuotaOverview {
+	const fp = getKeyFingerprint(apiKey);
+	const today = getPacificDayKey();
+
+	if (!fp) {
+		return {
+			workingSet: new Set(),
+			noQuotaSet: new Set(),
+			dailyUsage: { counts: {}, exhausted: new Set(), totalToday: 0 },
+		};
+	}
+
+	const state = readQuotaState();
+
+	if (state.keyFingerprint !== fp) {
+		return {
+			workingSet: new Set(),
+			noQuotaSet: new Set(),
+			dailyUsage: { counts: {}, exhausted: new Set(), totalToday: 0 },
+		};
+	}
+
+	const isToday = state.dailyDate === today;
+	const counts = isToday ? state.dailyCounts : {};
+	const exhausted = isToday ? new Set(state.dailyExhausted) : new Set<string>();
+	const totalToday = isToday
+		? Object.values(counts).reduce((sum, n) => sum + n, 0)
+		: 0;
+
+	return {
+		workingSet: new Set(state.workingModels),
+		noQuotaSet: new Set(state.noQuotaModels),
+		dailyUsage: { counts, exhausted, totalToday },
 	};
 }
 

@@ -72,6 +72,7 @@ function OutgoingPreviewSheet({
 		void translateOutgoingText(channelId, originalText, selectedLang, {
 			messageId,
 			replyToMessageId,
+			dialogue: dialogueSnapshot,
 			bypassCache: retryCount > 0,
 		})
 			.then((res) => {
@@ -114,7 +115,17 @@ function OutgoingPreviewSheet({
 		return () => {
 			cancelled = true;
 		};
-	}, [channelId, messageId, replyToMessageId, originalText, selectedLang, retryCount, opacity, translateY]);
+	}, [
+		channelId,
+		messageId,
+		replyToMessageId,
+		dialogueSnapshot,
+		originalText,
+		selectedLang,
+		retryCount,
+		opacity,
+		translateY,
+	]);
 
 	const languageIcon = assets.getIdByName('LanguageIcon');
 	const activeResult = !loading && !error ? result : null;

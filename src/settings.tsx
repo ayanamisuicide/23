@@ -33,10 +33,8 @@ import { hapticError, hapticLight, hapticSuccess } from '~/lib/haptics';
 import { toggleChannelOutgoingTranslate } from '~/lib/outgoing';
 import {
 	formatDurationMs,
-	getDailyUsageSnapshot,
 	getMsUntilPacificMidnight,
-	getPersistedNoQuotaModels,
-	getPersistedWorkingModels,
+	getQuotaOverview,
 } from '~/lib/quota';
 import {
 	getTranslationStats,
@@ -76,9 +74,7 @@ export function SettingsPanel() {
 	const cleanedKey = cleanApiKey(apiKey ?? '');
 	const currentVersion = getCurrentVersion();
 	const disabledSet = new Set(disabledModels ?? []);
-	const workingSet = new Set(getPersistedWorkingModels(cleanedKey));
-	const noQuotaSet = new Set(getPersistedNoQuotaModels(cleanedKey));
-	const dailyUsage = getDailyUsageSnapshot(cleanedKey);
+	const { workingSet, noQuotaSet, dailyUsage } = getQuotaOverview(cleanedKey);
 	const resetInLabel = formatDurationMs(getMsUntilPacificMidnight());
 
 	const enabledModels = models.filter(
