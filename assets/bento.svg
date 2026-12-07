@@ -1,0 +1,229 @@
+<svg width="1200" height="552" viewBox="0 0 1200 552" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <style>
+      @keyframes flowDash {
+        to { stroke-dashoffset: -28; }
+      }
+      @keyframes softPulse {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.45; }
+      }
+      .flow-line {
+        stroke-dasharray: 6 8;
+        animation: flowDash 1.4s linear infinite;
+      }
+      .pulse-node {
+        animation: softPulse 2.4s ease-in-out infinite;
+      }
+    </style>
+
+    <linearGradient id="cardBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#131623"/>
+      <stop offset="100%" stop-color="#0D0F18"/>
+    </linearGradient>
+
+    <radialGradient id="indigoGlow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(120 40) rotate(25) scale(360 190)">
+      <stop offset="0%" stop-color="#5865F2" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#5865F2" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="violetGlow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(220 20) rotate(40) scale(260 180)">
+      <stop offset="0%" stop-color="#A78BFA" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#A78BFA" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="emeraldGlow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(190 220) rotate(-20) scale(240 160)">
+      <stop offset="0%" stop-color="#34D399" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#34D399" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="skyGlow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(190 30) rotate(20) scale(240 150)">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+
+    <clipPath id="c1"><rect width="736" height="272" rx="20"/></clipPath>
+    <clipPath id="c2"><rect width="444" height="272" rx="20"/></clipPath>
+    <clipPath id="c3"><rect width="386" height="260" rx="20"/></clipPath>
+    <clipPath id="c4"><rect width="388" height="260" rx="20"/></clipPath>
+    <clipPath id="c5"><rect width="386" height="260" rx="20"/></clipPath>
+  </defs>
+
+  <!-- ===== ROW 1, CARD 1: MULTI-KEY POOL & AUTO-CHAIN (736x272) ===== -->
+  <g transform="translate(0, 0)">
+    <g clip-path="url(#c1)">
+      <rect width="736" height="272" fill="url(#cardBg)"/>
+      <rect width="736" height="272" fill="url(#indigoGlow)"/>
+    </g>
+    <rect x="0.75" y="0.75" width="734.5" height="270.5" rx="19.25" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="1.5"/>
+
+    <text x="28" y="38" fill="#818CF8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" font-weight="700" letter-spacing="0.08em">01 · КВОТЫ И РОТАЦИЯ</text>
+    <text x="28" y="68" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="22" font-weight="800" letter-spacing="-0.02em">Пул API-ключей и авто-цепочка моделей</text>
+    <text x="28" y="92" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5">При 429 сначала перебирает все ключи на топовой модели, затем автоматически спускается по цепочке.</text>
+
+    <!-- Visual animated pipeline -->
+    <g transform="translate(28, 122)">
+      <!-- Key Pool Column -->
+      <rect width="150" height="32" rx="9" fill="#171B2C" stroke="#5865F2" stroke-opacity="0.55"/>
+      <circle class="pulse-node" cx="16" cy="16" r="4" fill="#34D399"/>
+      <text x="28" y="20" fill="#E0E7FF" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="700">API Key #1</text>
+
+      <rect y="42" width="150" height="32" rx="9" fill="#171B2C" stroke="#818CF8" stroke-opacity="0.35"/>
+      <circle cx="16" cy="58" r="4" fill="#38BDF8"/>
+      <text x="28" y="62" fill="#CBD5E1" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="600">API Key #2</text>
+
+      <rect y="84" width="150" height="32" rx="9" fill="#141724" stroke="#FFFFFF" stroke-opacity="0.1"/>
+      <circle cx="16" cy="100" r="4" fill="#A78BFA"/>
+      <text x="28" y="104" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="600">API Key #N</text>
+
+      <!-- Animated flow connectors -->
+      <path class="flow-line" d="M 152 16 C 186 16, 184 58, 214 58" stroke="#818CF8" stroke-width="2" fill="none"/>
+      <path class="flow-line" d="M 152 58 L 214 58" stroke="#38BDF8" stroke-width="2" fill="none"/>
+      <path class="flow-line" d="M 152 100 C 186 100, 184 58, 214 58" stroke="#A78BFA" stroke-width="2" fill="none"/>
+
+      <!-- Router Hub -->
+      <g transform="translate(216, 26)">
+        <rect width="142" height="64" rx="13" fill="#1C2038" stroke="#818CF8" stroke-opacity="0.6"/>
+        <text x="71" y="27" text-anchor="middle" fill="#FBBF24" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="800">★ PINNED / AUTO</text>
+        <text x="71" y="47" text-anchor="middle" fill="#E0E7FF" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" font-weight="700">Flash-latest</text>
+      </g>
+
+      <!-- Connector to fallback tiers -->
+      <path class="flow-line" d="M 360 58 L 408 58" stroke="#34D399" stroke-width="2" fill="none"/>
+
+      <!-- Tier Chain -->
+      <g transform="translate(402, 8)">
+        <rect width="278" height="100" rx="13" fill="#10131F" stroke="#FFFFFF" stroke-opacity="0.08"/>
+        <text x="16" y="25" fill="#64748B" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10" font-weight="700">АВТО-ФОЛБЭК · 00:00 PT RESET</text>
+
+        <rect x="16" y="36" width="60" height="24" rx="7" fill="#5865F2" fill-opacity="0.25"/>
+        <text x="46" y="52" text-anchor="middle" fill="#C7D2FE" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" font-weight="700">Flash</text>
+
+        <rect x="82" y="36" width="54" height="24" rx="7" fill="#23A55A" fill-opacity="0.2"/>
+        <text x="109" y="52" text-anchor="middle" fill="#86EFAC" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" font-weight="700">Lite</text>
+
+        <rect x="142" y="36" width="46" height="24" rx="7" fill="#A855F7" fill-opacity="0.22"/>
+        <text x="165" y="52" text-anchor="middle" fill="#E9D5FF" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" font-weight="700">Pro</text>
+
+        <rect x="194" y="36" width="68" height="24" rx="7" fill="#F59E0B" fill-opacity="0.2"/>
+        <text x="228" y="52" text-anchor="middle" fill="#FDE68A" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" font-weight="700">Gemma</text>
+
+        <text x="16" y="84" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5">Gemma ~14.4K/день · Память limit: 0</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- ===== ROW 1, CARD 2: DIALOGUE CONTEXT (444x272) ===== -->
+  <g transform="translate(756, 0)">
+    <g clip-path="url(#c2)">
+      <rect width="444" height="272" fill="url(#cardBg)"/>
+      <rect width="444" height="272" fill="url(#violetGlow)"/>
+    </g>
+    <rect x="0.75" y="0.75" width="442.5" height="270.5" rx="19.25" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="1.5"/>
+
+    <text x="28" y="38" fill="#C4B5FD" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" font-weight="700" letter-spacing="0.08em">02 · КОНТЕКСТ ДИАЛОГА</text>
+    <text x="28" y="68" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="22" font-weight="800" letter-spacing="-0.02em">Понимает ход беседы</text>
+    <text x="28" y="92" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5">До 7 последних сообщений + Reply и глоссарий.</text>
+
+    <!-- Mini chat bubbles -->
+    <g transform="translate(28, 118)">
+      <rect width="388" height="34" rx="9" fill="#171A29" stroke="#FFFFFF" stroke-opacity="0.06"/>
+      <text x="14" y="21" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12"><tspan fill="#A5B4FC" font-weight="700">Alex:</tspan> Are we still pushing the build tonight?</text>
+
+      <rect y="42" width="388" height="34" rx="9" fill="#171A29" stroke="#FFFFFF" stroke-opacity="0.06"/>
+      <text x="14" y="63" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12"><tspan fill="#34D399" font-weight="700">You:</tspan> yeah, give me 10 mins</text>
+
+      <rect y="84" width="388" height="44" rx="10" fill="#1E2138" stroke="#8B5CF6" stroke-opacity="0.45"/>
+      <text x="14" y="102" fill="#C4B5FD" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" font-weight="700">↩ REPLY CONTEXT + GLOSSARY</text>
+      <text x="14" y="119" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12">Точный тон, местоимения, сленг и термины</text>
+    </g>
+  </g>
+
+  <!-- ===== ROW 2, CARD 3: AUTO-CHATS & EDITS (386x260) ===== -->
+  <g transform="translate(0, 292)">
+    <g clip-path="url(#c3)">
+      <rect width="386" height="260" fill="url(#cardBg)"/>
+      <rect width="386" height="260" fill="url(#skyGlow)"/>
+    </g>
+    <rect x="0.75" y="0.75" width="384.5" height="258.5" rx="19.25" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="1.5"/>
+
+    <text x="26" y="38" fill="#7DD3FC" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" font-weight="700" letter-spacing="0.08em">03 · АВТО-ЧАТЫ И СОБЫТИЯ</text>
+    <text x="26" y="66" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="20" font-weight="800" letter-spacing="-0.02em">Правки, пересылки, пачки</text>
+    <text x="26" y="90" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13">Живой автоперевод каналов и разовый перевод</text>
+    <text x="26" y="108" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13">истории с отменой через AbortSignal.</text>
+
+    <g transform="translate(26, 134)">
+      <rect width="160" height="30" rx="8" fill="#161C2C" stroke="#38BDF8" stroke-opacity="0.35"/>
+      <text x="80" y="19" text-anchor="middle" fill="#E0F2FE" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" font-weight="600">MESSAGE_UPDATE</text>
+
+      <rect x="170" width="164" height="30" rx="8" fill="#161C2C" stroke="#818CF8" stroke-opacity="0.35"/>
+      <text x="252" y="19" text-anchor="middle" fill="#E0E7FF" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" font-weight="600">messageSnapshots</text>
+
+      <rect y="40" width="160" height="30" rx="8" fill="#161C2C" stroke="#34D399" stroke-opacity="0.35"/>
+      <text x="80" y="59" text-anchor="middle" fill="#DCFCE7" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" font-weight="600">/gt history 1-30</text>
+
+      <rect x="170" y="40" width="164" height="30" rx="8" fill="#161C2C" stroke="#F43F5E" stroke-opacity="0.35"/>
+      <text x="252" y="59" text-anchor="middle" fill="#FFE4E6" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" font-weight="600">AbortSignal Stop</text>
+    </g>
+  </g>
+
+  <!-- ===== ROW 2, CARD 4: PERSISTENT CACHE (388x260) ===== -->
+  <g transform="translate(406, 292)">
+    <g clip-path="url(#c4)">
+      <rect width="388" height="260" fill="url(#cardBg)"/>
+      <rect width="388" height="260" fill="url(#emeraldGlow)"/>
+    </g>
+    <rect x="0.75" y="0.75" width="386.5" height="258.5" rx="19.25" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="1.5"/>
+
+    <text x="26" y="38" fill="#6EE7B7" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" font-weight="700" letter-spacing="0.08em">04 · ПЕРСИСТЕНТНЫЙ КЕШ</text>
+    <text x="26" y="66" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="20" font-weight="800" letter-spacing="-0.02em">Мгновенно и без траты квот</text>
+
+    <!-- Big sleek metrics -->
+    <g transform="translate(26, 98)">
+      <rect width="106" height="82" rx="12" fill="#121A1B" stroke="#34D399" stroke-opacity="0.3"/>
+      <text x="53" y="44" text-anchor="middle" fill="#34D399" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="30" font-weight="800">300</text>
+      <text x="53" y="66" text-anchor="middle" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5">LRU записей</text>
+
+      <rect x="115" width="106" height="82" rx="12" fill="#141726" stroke="#818CF8" stroke-opacity="0.3"/>
+      <text x="168" y="44" text-anchor="middle" fill="#A5B4FC" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="30" font-weight="800">7д</text>
+      <text x="168" y="66" text-anchor="middle" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5">TTL хранения</text>
+
+      <rect x="230" width="106" height="82" rx="12" fill="#141726" stroke="#38BDF8" stroke-opacity="0.3"/>
+      <text x="283" y="44" text-anchor="middle" fill="#7DD3FC" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="30" font-weight="800">0ms</text>
+      <text x="283" y="66" text-anchor="middle" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5">повторный хит</text>
+    </g>
+
+    <text x="26" y="218" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.5">Переживает перезапуски Discord · Компактные ключи</text>
+  </g>
+
+  <!-- ===== ROW 2, CARD 5: TOKEN GUARD & 11 LANGS (386x260) ===== -->
+  <g transform="translate(814, 292)">
+    <g clip-path="url(#c5)">
+      <rect width="386" height="260" fill="url(#cardBg)"/>
+      <rect width="386" height="260" fill="url(#indigoGlow)"/>
+    </g>
+    <rect x="0.75" y="0.75" width="384.5" height="258.5" rx="19.25" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="1.5"/>
+
+    <text x="26" y="38" fill="#A5B4FC" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" font-weight="700" letter-spacing="0.08em">05 · ЗАЩИТА И ЯЗЫКИ</text>
+    <text x="26" y="66" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="20" font-weight="800" letter-spacing="-0.02em">Чистый Markdown и 11 языков</text>
+    <text x="26" y="90" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13">Маскирует код, эмодзи, упоминания и ссылки</text>
+    <text x="26" y="108" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13">со скобками, определяет язык без лишних трат.</text>
+
+    <g transform="translate(26, 134)">
+      <rect width="78" height="28" rx="7" fill="#1D2036" stroke="#5865F2" stroke-opacity="0.4"/>
+      <text x="39" y="18" text-anchor="middle" fill="#C7D2FE" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11">@mention</text>
+
+      <rect x="86" width="82" height="28" rx="7" fill="#1D2036" stroke="#8B5CF6" stroke-opacity="0.4"/>
+      <text x="127" y="18" text-anchor="middle" fill="#EDE9FE" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11">&lt;:emoji:&gt;</text>
+
+      <rect x="176" width="70" height="28" rx="7" fill="#1D2036" stroke="#38BDF8" stroke-opacity="0.4"/>
+      <text x="211" y="18" text-anchor="middle" fill="#E0F2FE" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11">```code</text>
+
+      <rect x="254" width="80" height="28" rx="7" fill="#1D2036" stroke="#34D399" stroke-opacity="0.4"/>
+      <text x="294" y="18" text-anchor="middle" fill="#DCFCE7" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11">url_(1)</text>
+
+      <rect y="42" width="334" height="32" rx="8" fill="#10121D" stroke="#FFFFFF" stroke-opacity="0.08"/>
+      <text x="167" y="62" text-anchor="middle" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" font-weight="600">RU · UK · EN · JA · ZH · KO · DE · ES · FR · TR · PL</text>
+    </g>
+  </g>
+</svg>
