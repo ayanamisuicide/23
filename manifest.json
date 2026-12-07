@@ -8,7 +8,7 @@
 			"id": "000000000000000000"
 		}
 	],
-	"version": "1.10.1",
+	"version": "1.11.0",
 	"unbound": {
 		"min": "1.0.0"
 	},
@@ -16,6 +16,6 @@
 	"main": "index.js",
 	"startAfterFirstFrame": true,
 	"locales": {
-		"ru": "387f9669ebc2a337ca670f6b55b6150a1cc09b3bfecfcaa534239c3a1f6b6fae"
+		"ru": "439660ad342cde905a614c5124871213a8f1b097a57744c63172434184718c9c"
 	}
 }
