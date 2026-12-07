@@ -22,9 +22,16 @@ import {
     useState
 } from "@webpack/common";
 
-import { purgeChannelAutoTranslate, translateChannelHistory } from "./autoTranslate";
+import {
+    cancelActiveBatch,
+    isBatchRunning,
+    purgeChannelAutoTranslate,
+    subscribeBatchState,
+    translateChannelHistory
+} from "./autoTranslate";
 import { getChannelDisplayInfo, getLatestDialogueContext } from "./context";
 import {
+    ChainTranslateResult,
     dismissTranslation,
     getTranslation,
     subscribeTranslation,
@@ -41,8 +48,10 @@ import {
     SparklesIcon,
     TranslateIcon
 } from "./icons";
-import { SHORT_LANGUAGES } from "./prompt";
+import { PROMPT_PRESETS, SHORT_LANGUAGES } from "./prompt";
 import {
+    getConfiguredApiKeys,
+    getDiscordMaxMessageLength,
     settings,
     toggleChannelAutoTranslate,
     toggleChannelOutgoing
@@ -51,6 +60,28 @@ import {
 export type PreviewModalResult =
     | { action: "send"; text: string; }
     | { action: "cancel"; };
+
+export type InitialTranslationResult = Extract<ChainTranslateResult, { ok: true; }>;
+
+type OutgoingTone = "default" | "casual" | "formal" | "concise";
+
+const QUICK_TONES: ReadonlyArray<{ key: OutgoingTone; label: string; prompt?: string; }> = [
+    { key: "default", label: "Обычный" },
+    ...PROMPT_PRESETS.filter(preset => preset.key !== "standard").map(preset => ({
+        key: preset.key as Exclude<OutgoingTone, "default">,
+        label: preset.label,
+        prompt: preset.prompt
+    }))
+];
+
+function resolveBackTranslateLang(outgoingLang: string): string {
+    const primary = (settings.store.targetLanguage ?? "").trim() || "Русский";
+    const secondary = (settings.store.secondaryLanguage ?? "").trim() || "English";
+    if (outgoingLang.trim().toLowerCase() === primary.toLowerCase()) {
+        return secondary;
+    }
+    return primary;
+}
 
 export function TranslationAccessory({ message }: { message: Message; }) {
     const [, forceUpdate] = useState(0);
@@ -215,6 +246,7 @@ function OutgoingPreviewModal({
     originalText,
     initialTargetLang,
     replyToMessageId,
+    initialResult,
     onDone
 }: {
     rootProps: RenderModalProps;
@@ -222,19 +254,26 @@ function OutgoingPreviewModal({
     originalText: string;
     initialTargetLang: string;
     replyToMessageId?: string;
+    initialResult?: InitialTranslationResult;
     onDone: (result: PreviewModalResult) => void;
 }) {
     const [targetLang, setTargetLang] = useState(initialTargetLang);
+    const [selectedTone, setSelectedTone] = useState<OutgoingTone>("default");
     const [retryTick, setRetryTick] = useState(0);
-    const [loading, setLoading] = useState(true);
+    const [loading, setLoading] = useState(!initialResult);
     const [submitting, setSubmitting] = useState(false);
     const [statusText, setStatusText] = useState("Перевожу сообщение...");
-    const [draft, setDraft] = useState("");
-    const [usedModel, setUsedModel] = useState("");
-    const [latencyMs, setLatencyMs] = useState<number | null>(null);
-    const [wasCached, setWasCached] = useState(false);
+    const [draft, setDraft] = useState(initialResult?.text ?? "");
+    const [usedModel, setUsedModel] = useState(initialResult?.model ?? "");
+    const [latencyMs, setLatencyMs] = useState<number | null>(initialResult?.latencyMs ?? null);
+    const [wasCached, setWasCached] = useState(Boolean(initialResult?.cached));
     const [error, setError] = useState("");
+    const [backLoading, setBackLoading] = useState(false);
+    const [backText, setBackText] = useState("");
+    const [backModel, setBackModel] = useState("");
+    const [backError, setBackError] = useState("");
     const submittedRef = useRef(false);
+    const backAbortRef = useRef<AbortController | null>(null);
 
     const dialogueSnapshot = useMemo(
         () => settings.store.contextEnabled
@@ -243,8 +282,43 @@ function OutgoingPreviewModal({
         [channelId, replyToMessageId]
     );
 
+    const tonePrompt = useMemo(
+        () => QUICK_TONES.find(item => item.key === selectedTone)?.prompt,
+        [selectedTone]
+    );
+
+    const maxLen = useMemo(() => getDiscordMaxMessageLength(), []);
+    const backLang = useMemo(() => resolveBackTranslateLang(targetLang), [targetLang]);
+
+    useEffect(() => () => {
+        backAbortRef.current?.abort();
+        backAbortRef.current = null;
+    }, []);
+
     useEffect(() => {
-        let cancelled = false;
+        const isInitialOpen = Boolean(initialResult)
+            && retryTick === 0
+            && selectedTone === "default"
+            && targetLang.trim().toLowerCase() === initialTargetLang.trim().toLowerCase();
+
+        if (isInitialOpen && initialResult) {
+            setLoading(false);
+            setError("");
+            setDraft(initialResult.text);
+            setUsedModel(initialResult.model);
+            setLatencyMs(initialResult.latencyMs);
+            setWasCached(Boolean(initialResult.cached));
+            return;
+        }
+
+        const controller = new AbortController();
+        backAbortRef.current?.abort();
+        backAbortRef.current = null;
+        setBackLoading(false);
+        setBackText("");
+        setBackModel("");
+        setBackError("");
+
         setLoading(true);
         setError("");
         setStatusText("Перевожу сообщение...");
@@ -254,15 +328,17 @@ function OutgoingPreviewModal({
             replyToMessageId,
             dialogue: dialogueSnapshot,
             explicitTargetLang: targetLang,
+            customPromptOverride: tonePrompt,
             disableTwoWay: true,
             bypassCache: retryTick > 0,
             isOutgoing: true,
             onProgress: msg => {
-                if (!cancelled) setStatusText(msg);
+                if (!controller.signal.aborted) setStatusText(msg);
             },
-            isCancelled: () => cancelled
+            isCancelled: () => controller.signal.aborted,
+            signal: controller.signal
         }).then(res => {
-            if (cancelled) return;
+            if (controller.signal.aborted) return;
             setLoading(false);
 
             if (res.ok) {
@@ -270,19 +346,69 @@ function OutgoingPreviewModal({
                 setUsedModel(res.model);
                 setLatencyMs(res.latencyMs);
                 setWasCached(Boolean(res.cached));
-            } else {
+            } else if (!res.cancelled) {
                 setError(res.error);
             }
         });
 
         return () => {
-            cancelled = true;
+            controller.abort();
         };
-    }, [channelId, replyToMessageId, dialogueSnapshot, originalText, targetLang, retryTick]);
+    }, [
+        channelId,
+        replyToMessageId,
+        dialogueSnapshot,
+        originalText,
+        targetLang,
+        initialTargetLang,
+        initialResult,
+        selectedTone,
+        tonePrompt,
+        retryTick
+    ]);
+
+    const handleBackTranslate = () => {
+        if (backLoading) {
+            backAbortRef.current?.abort();
+            backAbortRef.current = null;
+            setBackLoading(false);
+            return;
+        }
+
+        const textToCheck = draft.trim();
+        if (!textToCheck) return;
+
+        backAbortRef.current?.abort();
+        const controller = new AbortController();
+        backAbortRef.current = controller;
+        setBackLoading(true);
+        setBackText("");
+        setBackModel("");
+        setBackError("");
+
+        void translateTextWithChain(textToCheck, {
+            explicitTargetLang: backLang,
+            disableTwoWay: true,
+            isOutgoing: false,
+            skipStats: true,
+            signal: controller.signal,
+            isCancelled: () => controller.signal.aborted
+        }).then(res => {
+            if (controller.signal.aborted) return;
+            setBackLoading(false);
+            if (res.ok) {
+                setBackText(res.text);
+                setBackModel(res.model);
+            } else if (!res.cancelled) {
+                setBackError(res.error);
+            }
+        });
+    };
 
     const finish = (result: PreviewModalResult) => {
         if (submittedRef.current) return;
         submittedRef.current = true;
+        backAbortRef.current?.abort();
         setSubmitting(true);
         onDone(result);
         rootProps.onClose();
@@ -296,7 +422,10 @@ function OutgoingPreviewModal({
                 ? `${usedModel} · ${wasCached ? "из кеша" : `${((latencyMs ?? 0) / 1000).toFixed(1)}с`}`
                 : targetLang;
 
-    const canSend = !loading && !submitting && !error && draft.trim().length > 0;
+    const charCount = draft.trim().length;
+    const isOverLimit = charCount > maxLen;
+    const isNearLimit = !isOverLimit && charCount >= Math.floor(maxLen * 0.9);
+    const canSend = !loading && !submitting && !error && charCount > 0 && !isOverLimit;
     const contextCount = dialogueSnapshot.lines.length;
 
     return (
@@ -337,13 +466,32 @@ function OutgoingPreviewModal({
                         <div className="vc-gt-msg-error-text">{error}</div>
                     ) : (
                         <>
-                            <div className="vc-gt-preview-label">Перевод (можно отредактировать перед отправкой)</div>
+                            <div className="vc-gt-preview-label-row">
+                                <div className="vc-gt-preview-label">Перевод (можно отредактировать)</div>
+                                <span
+                                    className={`vc-gt-char-counter${
+                                        isOverLimit
+                                            ? " vc-gt-char-over"
+                                            : isNearLimit
+                                                ? " vc-gt-char-warn"
+                                                : ""
+                                    }`}
+                                >
+                                    {charCount} / {maxLen}
+                                </span>
+                            </div>
                             <textarea
                                 className="vc-gt-preview-textarea"
                                 rows={4}
                                 value={draft}
                                 autoFocus
-                                onChange={e => setDraft(e.target.value)}
+                                onChange={e => {
+                                    setDraft(e.target.value);
+                                    if (backText || backError) {
+                                        setBackText("");
+                                        setBackError("");
+                                    }
+                                }}
                                 onKeyDown={e => {
                                     if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && canSend) {
                                         e.preventDefault();
@@ -351,6 +499,30 @@ function OutgoingPreviewModal({
                                     }
                                 }}
                             />
+                            {isOverLimit && (
+                                <div className="vc-gt-msg-error-text">
+                                    Превышен лимит Discord ({charCount}/{maxLen}) — сократите текст перед отправкой.
+                                </div>
+                            )}
+
+                            {(backLoading || backText || backError) && (
+                                <div className="vc-gt-back-box">
+                                    <div className="vc-gt-back-head">
+                                        <span>Обратный перевод ({backLang})</span>
+                                        {backModel && <span className="vc-gt-msg-badge">{backModel}</span>}
+                                    </div>
+                                    {backLoading ? (
+                                        <div className="vc-gt-msg-loading">
+                                            <span className="vc-gt-spinner" />
+                                            <span>Проверяю смысл...</span>
+                                        </div>
+                                    ) : backError ? (
+                                        <div className="vc-gt-msg-error-text">{backError}</div>
+                                    ) : (
+                                        <div className="vc-gt-back-text">{backText}</div>
+                                    )}
+                                </div>
+                            )}
                         </>
                     )}
 
@@ -360,24 +532,50 @@ function OutgoingPreviewModal({
                     </div>
                 </div>
 
-                <div className="vc-gt-pills">
-                    {SHORT_LANGUAGES.map(lang => {
-                        const active = targetLang.trim().toLowerCase() === lang.value.toLowerCase();
-                        return (
-                            <button
-                                key={lang.value}
-                                type="button"
-                                disabled={loading || submitting}
-                                className={`vc-gt-pill${active ? " vc-gt-pill-active" : ""}`}
-                                onClick={() => {
-                                    setRetryTick(0);
-                                    setTargetLang(lang.value);
-                                }}
-                            >
-                                {lang.label}
-                            </button>
-                        );
-                    })}
+                <div className="vc-gt-preview-controls">
+                    <div className="vc-gt-preview-section-label">Язык</div>
+                    <div className="vc-gt-pills">
+                        {SHORT_LANGUAGES.map(lang => {
+                            const active = targetLang.trim().toLowerCase() === lang.value.toLowerCase();
+                            return (
+                                <button
+                                    key={lang.value}
+                                    type="button"
+                                    disabled={loading || submitting}
+                                    className={`vc-gt-pill${active ? " vc-gt-pill-active" : ""}`}
+                                    onClick={() => {
+                                        setRetryTick(0);
+                                        setTargetLang(lang.value);
+                                    }}
+                                >
+                                    {lang.label}
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
+
+                <div className="vc-gt-preview-controls">
+                    <div className="vc-gt-preview-section-label">Тон</div>
+                    <div className="vc-gt-pills">
+                        {QUICK_TONES.map(tone => {
+                            const active = selectedTone === tone.key;
+                            return (
+                                <button
+                                    key={tone.key}
+                                    type="button"
+                                    disabled={loading || submitting}
+                                    className={`vc-gt-pill vc-gt-pill-sm${active ? " vc-gt-pill-active" : ""}`}
+                                    onClick={() => {
+                                        setRetryTick(0);
+                                        setSelectedTone(tone.key);
+                                    }}
+                                >
+                                    {tone.label}
+                                </button>
+                            );
+                        })}
+                    </div>
                 </div>
 
                 <div className="vc-gt-preview-footer">
@@ -389,6 +587,14 @@ function OutgoingPreviewModal({
                             onClick={() => setRetryTick(n => n + 1)}
                         >
                             Перегенерировать
+                        </Button>
+                        <Button
+                            size="small"
+                            variant="secondary"
+                            disabled={loading || submitting || !draft.trim()}
+                            onClick={handleBackTranslate}
+                        >
+                            {backLoading ? "Стоп" : "Проверить смысл"}
                         </Button>
                         <Button
                             size="small"
@@ -429,7 +635,8 @@ export function openOutgoingPreviewModal(
     channelId: string,
     originalText: string,
     initialTargetLang: string,
-    replyToMessageId?: string
+    replyToMessageId?: string,
+    initialResult?: InitialTranslationResult
 ): Promise<PreviewModalResult> {
     return new Promise(resolve => {
         let settled = false;
@@ -452,13 +659,14 @@ export function openOutgoingPreviewModal(
                 originalText={originalText}
                 initialTargetLang={initialTargetLang}
                 replyToMessageId={replyToMessageId}
+                initialResult={initialResult}
                 onDone={resolveOnce}
             />
         ));
     });
 }
 
-function ChatBarQuickPopout({ channelId }: { channelId: string; }) {
+function ChatBarQuickPopout({ channelId, onClose }: { channelId: string; onClose?: () => void; }) {
     const store = settings.use([
         "outgoingChannels",
         "autoTranslateChannels",
@@ -466,9 +674,13 @@ function ChatBarQuickPopout({ channelId }: { channelId: string; }) {
         "outgoingConfirm",
         "autoTranslateHistory"
     ]);
+    const [, setBatchTick] = useState(0);
+
+    useEffect(() => subscribeBatchState(() => setBatchTick(n => n + 1)), []);
 
     const outgoingEnabled = (store.outgoingChannels ?? []).includes(channelId);
     const incomingEnabled = (store.autoTranslateChannels ?? []).includes(channelId);
+    const batchActive = isBatchRunning(channelId);
     const info = getChannelDisplayInfo(channelId);
 
     return (
@@ -539,6 +751,41 @@ function ChatBarQuickPopout({ channelId }: { channelId: string; }) {
                 </div>
             </div>
 
+            <div className="vc-gt-popout-actions">
+                {batchActive ? (
+                    <Button
+                        size="small"
+                        variant="dangerSecondary"
+                        className="vc-gt-popout-action-btn"
+                        onClick={() => {
+                            cancelActiveBatch(channelId);
+                        }}
+                    >
+                        Остановить перевод пачки
+                    </Button>
+                ) : (
+                    <Button
+                        size="small"
+                        variant="secondary"
+                        className="vc-gt-popout-action-btn"
+                        onClick={() => {
+                            if (getConfiguredApiKeys().length === 0) {
+                                showToast({ text: "Укажите Gemini API Key в настройках плагина.", variant: "critical" });
+                                return;
+                            }
+                            const queued = translateChannelHistory(channelId, undefined, { force: true });
+                            if (queued === 0) {
+                                showToast({ text: "Нет новых сообщений для перевода", variant: "default" });
+                            } else {
+                                onClose?.();
+                            }
+                        }}
+                    >
+                        Перевести последние сообщения
+                    </Button>
+                )}
+            </div>
+
             <div className="vc-gt-popout-section">
                 <div className="vc-gt-popout-lang-label">Язык исходящих</div>
                 <div className="vc-gt-pills">
@@ -607,7 +854,7 @@ export const GeminiChatBarButton: ChatBarButtonFactory = ({ channel, isMainChat 
             position="top"
             align="right"
             spacing={10}
-            renderPopout={() => <ChatBarQuickPopout channelId={channel.id} />}
+            renderPopout={() => <ChatBarQuickPopout channelId={channel.id} onClose={() => setOpen(false)} />}
         >
             {() => (
                 <div ref={anchorRef} className="vc-gt-chatbar-anchor">

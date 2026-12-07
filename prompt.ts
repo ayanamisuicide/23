@@ -4,10 +4,15 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-export const MAX_TRANSLATION_CACHE = 150;
+export const MAX_TRANSLATION_CACHE = 300;
+export const CACHE_ENTRY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const BATCH_MAX_ITEMS = 15;
 export const BATCH_MAX_CHARS = 4200;
 export const MAX_PROMPT_CONTEXT_LINES = 7;
+
+const MAX_PERSISTED_ENTRIES = 240;
+const MAX_PERSISTED_VALUE_CHARS = 1800;
+const MAX_PERSISTED_BYTES = 140_000;
 
 export type TranslationDirection = "incoming" | "outgoing";
 
@@ -62,6 +67,12 @@ export interface CachedTranslationEntry {
     translated: string;
     usedModel: string;
     targetLang: string;
+    savedAt?: number;
+}
+
+interface PersistedCachePayload {
+    v: 1;
+    entries: Array<[string, CachedTranslationEntry]>;
 }
 
 export interface PreparedBatchItem {
@@ -74,6 +85,24 @@ export interface PreparedBatchItem {
 
 const translationCache = new Map<string, CachedTranslationEntry>();
 const cacheListeners = new Set<() => void>();
+
+function hashString32(input: string, seed: number): string {
+    let hash = seed >>> 0;
+    for (let i = 0; i < input.length; i++) {
+        hash ^= input.charCodeAt(i);
+        hash = Math.imul(hash, 16777619);
+    }
+    return (hash >>> 0).toString(36);
+}
+
+export function compactCacheKey(key: string): string {
+    if (key.length <= 64) return key;
+
+    const h1 = hashString32(key, 2166136261);
+    const h2 = hashString32(key, 0x9e3779b9);
+    const h3 = hashString32(key.slice(-128), 0x85ebca6b);
+    return `h:${key.length}:${h1}:${h2}:${h3}`;
+}
 
 function notifyCacheState() {
     for (const cb of cacheListeners) {
@@ -98,22 +127,38 @@ export function clearTranslationCache(): void {
     notifyCacheState();
 }
 
-export function getCachedTranslation(key: string): CachedTranslationEntry | undefined {
-    const hit = translationCache.get(key);
+export function getCachedTranslation(key: string, now = Date.now()): CachedTranslationEntry | undefined {
+    const storageKey = compactCacheKey(key);
+    const hit = translationCache.get(storageKey);
     if (!hit) return undefined;
 
-    translationCache.delete(key);
-    translationCache.set(key, hit);
+    if (hit.savedAt !== undefined && now - hit.savedAt > CACHE_ENTRY_TTL_MS) {
+        translationCache.delete(storageKey);
+        notifyCacheState();
+        return undefined;
+    }
+
+    translationCache.delete(storageKey);
+    translationCache.set(storageKey, hit);
     return hit;
 }
 
 export function setCachedTranslation(
     key: string,
     value: CachedTranslationEntry,
-    maxEntries = MAX_TRANSLATION_CACHE
+    maxEntries = MAX_TRANSLATION_CACHE,
+    now = Date.now()
 ): void {
-    if (translationCache.has(key)) {
-        translationCache.delete(key);
+    const storageKey = compactCacheKey(key);
+    const entry: CachedTranslationEntry = {
+        translated: value.translated,
+        usedModel: value.usedModel,
+        targetLang: value.targetLang,
+        savedAt: value.savedAt ?? now
+    };
+
+    if (translationCache.has(storageKey)) {
+        translationCache.delete(storageKey);
     } else if (translationCache.size >= maxEntries) {
         const oldestKey = translationCache.keys().next().value;
         if (oldestKey !== undefined) {
@@ -121,8 +166,98 @@ export function setCachedTranslation(
         }
     }
 
-    translationCache.set(key, value);
+    translationCache.set(storageKey, entry);
     notifyCacheState();
+}
+
+export function exportTranslationCache(
+    maxItems = MAX_PERSISTED_ENTRIES,
+    now = Date.now()
+): string {
+    const all = Array.from(translationCache.entries());
+    const kept: Array<[string, CachedTranslationEntry]> = [];
+    let totalChars = 32;
+
+    for (let i = all.length - 1; i >= 0 && kept.length < maxItems; i--) {
+        const [key, entry] = all[i];
+
+        if (entry.savedAt !== undefined && now - entry.savedAt > CACHE_ENTRY_TTL_MS) {
+            continue;
+        }
+        if (entry.translated.length > MAX_PERSISTED_VALUE_CHARS) {
+            continue;
+        }
+
+        const approxSize = key.length + entry.translated.length + entry.usedModel.length + 64;
+        if (totalChars + approxSize > MAX_PERSISTED_BYTES) {
+            break;
+        }
+
+        totalChars += approxSize;
+        kept.push([key, entry]);
+    }
+
+    kept.reverse();
+
+    const payload: PersistedCachePayload = { v: 1, entries: kept };
+    return JSON.stringify(payload);
+}
+
+export function hydrateTranslationCache(
+    raw: string,
+    now = Date.now(),
+    maxEntries = MAX_TRANSLATION_CACHE
+): number {
+    if (!raw) return 0;
+
+    try {
+        const parsed = JSON.parse(raw) as Partial<PersistedCachePayload>;
+        if (!Array.isArray(parsed.entries)) return 0;
+
+        let loaded = 0;
+
+        for (const item of parsed.entries) {
+            if (!Array.isArray(item) || item.length !== 2) continue;
+
+            const [key, entry] = item;
+            if (
+                typeof key !== "string"
+                || !key
+                || !entry
+                || typeof entry !== "object"
+                || typeof entry.translated !== "string"
+                || typeof entry.usedModel !== "string"
+                || typeof entry.targetLang !== "string"
+            ) {
+                continue;
+            }
+
+            const savedAt = typeof entry.savedAt === "number" ? entry.savedAt : now;
+            if (now - savedAt > CACHE_ENTRY_TTL_MS) continue;
+
+            if (!translationCache.has(key)) {
+                if (translationCache.size >= maxEntries) {
+                    const oldestKey = translationCache.keys().next().value;
+                    if (oldestKey !== undefined) {
+                        translationCache.delete(oldestKey);
+                    }
+                }
+
+                translationCache.set(key, {
+                    translated: entry.translated,
+                    usedModel: entry.usedModel,
+                    targetLang: entry.targetLang,
+                    savedAt
+                });
+                loaded += 1;
+            }
+        }
+
+        if (loaded > 0) notifyCacheState();
+        return loaded;
+    } catch {
+        return 0;
+    }
 }
 
 export function buildGlossaryRules(rawGlossary: string, sourceText: string): string {

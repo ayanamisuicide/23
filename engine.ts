@@ -9,12 +9,16 @@ import type { Message } from "@vencord/discord-types";
 import { MessageActions, showToast } from "@webpack/common";
 
 import {
-    cleanApiKey,
-    fetchAvailableModels,
+    applyPreferredModel,
+    createAbortError,
+    fetchAvailableModelsForKeys,
     GeminiApiError,
     generateGeminiText,
-    getCachedModels,
+    getCachedModelsForKeys,
+    getKeyAuthCooldownRemainingMs,
     getModelCooldownRemainingMs,
+    isAbortError,
+    setKeyAuthCooldown,
     sortModelIdsByPower
 } from "./api";
 import {
@@ -41,15 +45,19 @@ import {
     setCachedTranslation
 } from "./prompt";
 import {
-    ensureChecksHydrated,
+    ensureChecksHydratedForKeys,
+    getAggregatedNoQuotaModels,
+    getAggregatedWorkingChain,
+    getConfiguredApiKeys,
     getDisabledModelsSet,
+    getDiscordMaxMessageLength,
     getPersistedNoQuotaModels,
-    getPersistedWorkingChain,
     incrementDailyUsage,
     markModelDailyExhausted,
     persistModelOutcome,
     recordBatchTranslationStat,
     recordTranslationStat,
+    schedulePersistTranslationCache,
     settings
 } from "./settings";
 
@@ -100,12 +108,18 @@ export interface BatchTranslateResult {
     usedModel?: string;
 }
 
+interface ModelKeyAttempt {
+    model: string;
+    apiKey: string;
+}
+
 const MAX_CACHED_ENTRIES = 300;
 const SPEED_TEST_SAMPLE = "Hello! Everything works smoothly and fast.";
 
 const translations = new Map<string, TranslationEntry>();
 const loadingIds = new Set<string>();
 const requestSeq = new Map<string, number>();
+const messageAbortControllers = new Map<string, AbortController>();
 const listeners = new Map<string, Set<() => void>>();
 
 function notify(messageId: string) {
@@ -141,12 +155,21 @@ export function setTranslation(messageId: string, entry: TranslationEntry) {
 
 export function dismissTranslation(messageId: string) {
     requestSeq.set(messageId, (requestSeq.get(messageId) ?? 0) + 1);
+    const controller = messageAbortControllers.get(messageId);
+    if (controller) {
+        messageAbortControllers.delete(messageId);
+        controller.abort();
+    }
     loadingIds.delete(messageId);
     translations.delete(messageId);
     notify(messageId);
 }
 
 export function clearTranslations() {
+    for (const controller of messageAbortControllers.values()) {
+        controller.abort();
+    }
+    messageAbortControllers.clear();
     translations.clear();
     loadingIds.clear();
     requestSeq.clear();
@@ -177,35 +200,87 @@ function recordErrorOutcome(apiKey: string, model: string, error: GeminiApiError
     }
 }
 
-async function resolveCandidatePool(
-    apiKey: string,
-    apiBaseUrl: string,
-    onProgress?: (statusText: string, model?: string) => void,
-    isCancelled?: () => boolean
-): Promise<{
-    toTry: string[];
-    extraFactory: () => Promise<string[]>;
-    error?: string;
-}> {
-    ensureChecksHydrated(apiKey);
-    const disabledSet = getDisabledModelsSet();
-    const noQuotaSet = new Set(getPersistedNoQuotaModels(apiKey));
+function getEligibleKeys(apiKeys: readonly string[], now = Date.now()): string[] {
+    const healthy = apiKeys.filter(key => getKeyAuthCooldownRemainingMs(key, now) === 0);
+    return healthy.length > 0 ? healthy : [...apiKeys];
+}
 
-    let catalog = getCachedModels(apiKey, apiBaseUrl);
-    if (!catalog) {
-        onProgress?.("Загружаю список моделей...");
-        catalog = await fetchAvailableModels(apiKey, false, apiBaseUrl);
-        if (isCancelled?.()) {
-            return { toTry: [], extraFactory: async () => [] };
+function buildModelKeyAttempts(
+    models: readonly string[],
+    apiKeys: readonly string[],
+    now = Date.now()
+): ModelKeyAttempt[] {
+    const eligibleKeys = getEligibleKeys(apiKeys, now);
+    const noQuotaByKey = new Map<string, Set<string>>();
+    for (const key of eligibleKeys) {
+        noQuotaByKey.set(key, new Set(getPersistedNoQuotaModels(key)));
+    }
+
+    const ready: ModelKeyAttempt[] = [];
+    const cooling: Array<ModelKeyAttempt & { remMs: number; }> = [];
+
+    for (const model of models) {
+        for (const apiKey of eligibleKeys) {
+            if (noQuotaByKey.get(apiKey)?.has(model)) continue;
+
+            const remMs = getModelCooldownRemainingMs(apiKey, model, now);
+            if (remMs === 0) {
+                ready.push({ model, apiKey });
+            } else if (Number.isFinite(remMs)) {
+                cooling.push({ model, apiKey, remMs });
+            }
         }
     }
 
-    const catalogSorted = sortModelIdsByPower(catalog.map(m => m.id)).filter(id => !noQuotaSet.has(id));
-    const persistedWorking = getPersistedWorkingChain(apiKey).filter(id => !noQuotaSet.has(id));
-    const allSorted = catalogSorted.length > 0 ? catalogSorted : persistedWorking;
-    const candidates = allSorted.filter(id => !disabledSet.has(id));
+    if (ready.length > 0) return ready;
 
-    if (allSorted.length > 0 && candidates.length === 0) {
+    if (cooling.length > 0) {
+        cooling.sort((a, b) => a.remMs - b.remMs);
+        return [{ model: cooling[0].model, apiKey: cooling[0].apiKey }];
+    }
+
+    return [];
+}
+
+async function resolveCandidatePool(
+    apiKeys: readonly string[],
+    apiBaseUrl: string,
+    onProgress?: (statusText: string, model?: string) => void,
+    isCancelled?: () => boolean,
+    signal?: AbortSignal
+): Promise<{
+    toTry: ModelKeyAttempt[];
+    extraFactory: () => Promise<ModelKeyAttempt[]>;
+    error?: string;
+    cancelled?: boolean;
+}> {
+    ensureChecksHydratedForKeys(apiKeys);
+    const disabledSet = getDisabledModelsSet();
+    const commonNoQuotaSet = new Set(getAggregatedNoQuotaModels(apiKeys));
+
+    let catalog = getCachedModelsForKeys(apiKeys, apiBaseUrl);
+    if (!catalog) {
+        onProgress?.("Загружаю список моделей...");
+        try {
+            catalog = await fetchAvailableModelsForKeys(apiKeys, false, apiBaseUrl, signal);
+        } catch (err) {
+            if (isAbortError(err) || signal?.aborted || isCancelled?.()) {
+                return { toTry: [], extraFactory: async () => [], cancelled: true };
+            }
+            throw err;
+        }
+        if (signal?.aborted || isCancelled?.()) {
+            return { toTry: [], extraFactory: async () => [], cancelled: true };
+        }
+    }
+
+    const catalogSorted = sortModelIdsByPower(catalog.map(m => m.id)).filter(id => !commonNoQuotaSet.has(id));
+    const persistedWorking = getAggregatedWorkingChain(apiKeys).filter(id => !commonNoQuotaSet.has(id));
+    const baseSorted = catalogSorted.length > 0 ? catalogSorted : persistedWorking;
+    const ordered = applyPreferredModel(baseSorted, settings.store.preferredModel);
+    const candidates = ordered.filter(id => !disabledSet.has(id));
+
+    if (ordered.length > 0 && candidates.length === 0) {
         return {
             toTry: [],
             extraFactory: async () => [],
@@ -217,40 +292,26 @@ async function resolveCandidatePool(
         return {
             toTry: [],
             extraFactory: async () => [],
-            error: "Не найдено доступных текстовых моделей для этого API-ключа."
+            error: "Не найдено доступных текстовых моделей для настроенных API-ключей."
         };
     }
 
     const now = Date.now();
-    const ready: string[] = [];
-    const cooling: Array<{ id: string; remMs: number; }> = [];
-
-    for (const id of candidates) {
-        const remMs = getModelCooldownRemainingMs(apiKey, id, now);
-        if (remMs === 0) {
-            ready.push(id);
-        } else if (Number.isFinite(remMs)) {
-            cooling.push({ id, remMs });
-        }
-    }
-
-    cooling.sort((a, b) => a.remMs - b.remMs);
-    const toTry = ready.length > 0
-        ? ready
-        : cooling.length > 0
-            ? [cooling[0].id]
-            : [];
+    const toTry = buildModelKeyAttempts(candidates, apiKeys, now);
 
     const extraFactory = async () => {
-        const triedSet = new Set(toTry);
-        const latestNoQuota = new Set(getPersistedNoQuotaModels(apiKey));
+        if (signal?.aborted || isCancelled?.()) return [];
+        const triedPairs = new Set(toTry.map(a => `${a.apiKey}\0${a.model}`));
         const latestDisabled = getDisabledModelsSet();
-        const catalog = await fetchAvailableModels(apiKey, false, apiBaseUrl).catch(() => []);
-        return sortModelIdsByPower(catalog.map(m => m.id)).filter(id =>
-            !triedSet.has(id)
-            && !latestNoQuota.has(id)
-            && !latestDisabled.has(id)
-            && getModelCooldownRemainingMs(apiKey, id) === 0
+        const latestCatalog = await fetchAvailableModelsForKeys(apiKeys, false, apiBaseUrl, signal).catch(() => []);
+        const refreshedOrder = applyPreferredModel(
+            sortModelIdsByPower(latestCatalog.map(m => m.id)),
+            settings.store.preferredModel
+        ).filter(id => !latestDisabled.has(id));
+
+        return buildModelKeyAttempts(refreshedOrder, apiKeys, Date.now()).filter(
+            attempt => !triedPairs.has(`${attempt.apiKey}\0${attempt.model}`)
+                && getModelCooldownRemainingMs(attempt.apiKey, attempt.model) === 0
         );
     };
 
@@ -266,7 +327,7 @@ async function resolveCandidatePool(
 }
 
 async function runPromptThroughChain(params: {
-    apiKey: string;
+    apiKeys: readonly string[];
     apiBaseUrl: string;
     fastMode: boolean;
     prompt: string;
@@ -274,64 +335,97 @@ async function runPromptThroughChain(params: {
     timeoutMs?: number;
     onProgress?: (statusText: string, model?: string) => void;
     isCancelled?: () => boolean;
+    signal?: AbortSignal;
 }): Promise<
     | { ok: true; text: string; model: string; latencyMs: number; usedFallback: boolean; }
     | { ok: false; error: string; model?: string; cancelled?: boolean; }
 > {
-    const { apiKey, apiBaseUrl, fastMode, prompt, responseMimeType, timeoutMs, onProgress, isCancelled } = params;
+    const {
+        apiKeys,
+        apiBaseUrl,
+        fastMode,
+        prompt,
+        responseMimeType,
+        timeoutMs,
+        onProgress,
+        isCancelled,
+        signal
+    } = params;
 
-    const tryList = async (candidates: string[], firstTried: string) => {
+    const isAborted = () => Boolean(signal?.aborted || isCancelled?.());
+    const deadKeys = new Set<string>();
+
+    const tryAttempts = async (attempts: ModelKeyAttempt[], firstModel: string) => {
         let consecutiveNetworkErrors = 0;
         let lastError: GeminiApiError | undefined;
+        let attempted = 0;
 
-        for (let i = 0; i < candidates.length; i++) {
-            if (isCancelled?.()) return { done: { ok: false as const, error: "Отменено", cancelled: true } };
+        for (let i = 0; i < attempts.length; i++) {
+            if (isAborted()) {
+                return { done: { ok: false as const, error: "Отменено", cancelled: true } };
+            }
 
-            const candidate = candidates[i];
+            const attempt = attempts[i];
+            if (deadKeys.has(attempt.apiKey)) continue;
+
+            attempted++;
             onProgress?.(
-                i === 0 && candidate === firstTried
+                attempted === 1 && attempt.model === firstModel
                     ? "Перевожу..."
-                    : `Переключаюсь на ${candidate}...`,
-                candidate
+                    : `Переключаюсь на ${attempt.model}...`,
+                attempt.model
             );
 
             const res = await generateGeminiText({
-                apiKey,
-                model: candidate,
+                apiKey: attempt.apiKey,
+                model: attempt.model,
                 prompt,
                 apiBaseUrl,
                 fastMode,
                 responseMimeType,
-                timeoutMs
+                timeoutMs,
+                signal
             });
-            if (isCancelled?.()) return { done: { ok: false as const, error: "Отменено", cancelled: true } };
+            if (isAborted() || (!res.ok && res.error.kind === "aborted")) {
+                return { done: { ok: false as const, error: "Отменено", cancelled: true } };
+            }
 
             if (res.ok) {
-                persistModelOutcome(apiKey, candidate, "ok");
-                incrementDailyUsage(apiKey, candidate);
+                persistModelOutcome(attempt.apiKey, attempt.model, "ok");
+                incrementDailyUsage(attempt.apiKey, attempt.model);
                 return {
                     done: {
                         ok: true as const,
                         text: res.text,
-                        model: candidate,
+                        model: attempt.model,
                         latencyMs: res.latencyMs,
-                        usedFallback: candidate !== firstTried
+                        usedFallback: attempt.model !== firstModel
                     }
                 };
             }
 
             lastError = res.error;
-            recordErrorOutcome(apiKey, candidate, res.error);
+            recordErrorOutcome(attempt.apiKey, attempt.model, res.error);
 
-            if (res.error.kind === "auth" || res.error.kind === "safety") {
-                return { done: { ok: false as const, error: res.error.message, model: candidate }, lastError };
+            if (res.error.kind === "safety") {
+                return { done: { ok: false as const, error: res.error.message, model: attempt.model }, lastError };
+            }
+
+            if (res.error.kind === "auth") {
+                if (res.error.isLocationBlocked || apiKeys.length <= 1) {
+                    return { done: { ok: false as const, error: res.error.message, model: attempt.model }, lastError };
+                }
+                setKeyAuthCooldown(attempt.apiKey);
+                deadKeys.add(attempt.apiKey);
+                consecutiveNetworkErrors = 0;
+                continue;
             }
 
             if (res.error.kind === "network") {
                 consecutiveNetworkErrors++;
                 if (consecutiveNetworkErrors >= 2) {
                     return {
-                        done: { ok: false as const, error: `Ошибка сети: ${res.error.message}`, model: candidate },
+                        done: { ok: false as const, error: `Ошибка сети: ${res.error.message}`, model: attempt.model },
                         lastError
                     };
                 }
@@ -344,18 +438,19 @@ async function runPromptThroughChain(params: {
     };
 
     if (settings.store.autoChain) {
-        const pool = await resolveCandidatePool(apiKey, apiBaseUrl, onProgress, isCancelled);
-        if (isCancelled?.()) return { ok: false, error: "Отменено", cancelled: true };
+        const pool = await resolveCandidatePool(apiKeys, apiBaseUrl, onProgress, isCancelled, signal);
+        if (pool.cancelled || isAborted()) return { ok: false, error: "Отменено", cancelled: true };
         if (pool.error) return { ok: false, error: pool.error };
 
-        const primaryAttempt = await tryList(pool.toTry, pool.toTry[0]);
+        const firstModel = pool.toTry[0].model;
+        const primaryAttempt = await tryAttempts(pool.toTry, firstModel);
         if (primaryAttempt.done) return primaryAttempt.done;
 
-        const extraCandidates = await pool.extraFactory();
-        if (isCancelled?.()) return { ok: false, error: "Отменено", cancelled: true };
+        const extraAttempts = await pool.extraFactory();
+        if (isAborted()) return { ok: false, error: "Отменено", cancelled: true };
 
-        if (extraCandidates.length > 0) {
-            const extraAttempt = await tryList(extraCandidates, pool.toTry[0]);
+        if (extraAttempts.length > 0) {
+            const extraAttempt = await tryAttempts(extraAttempts, firstModel);
             if (extraAttempt.done) return extraAttempt.done;
 
             const finalErr = extraAttempt.lastError ?? primaryAttempt.lastError;
@@ -381,71 +476,41 @@ async function runPromptThroughChain(params: {
     }
 
     const fallbackModel = settings.store.fallbackModel.trim();
-    onProgress?.("Перевожу...", model);
+    const eligibleKeys = getEligibleKeys(apiKeys);
+    const primaryAttempts = eligibleKeys.map(apiKey => ({ model, apiKey }));
+    const primary = await tryAttempts(primaryAttempts, model);
+    if (primary.done) return primary.done;
 
-    const primary = await generateGeminiText({
-        apiKey,
-        model,
-        prompt,
-        apiBaseUrl,
-        fastMode,
-        responseMimeType,
-        timeoutMs
-    });
-    if (isCancelled?.()) return { ok: false, error: "Отменено", cancelled: true };
-
-    if (primary.ok) {
-        persistModelOutcome(apiKey, model, "ok");
-        incrementDailyUsage(apiKey, model);
-        return { ok: true, text: primary.text, model, latencyMs: primary.latencyMs, usedFallback: false };
-    }
-
-    recordErrorOutcome(apiKey, model, primary.error);
-
-    const shouldFallback = (
-        primary.error.kind === "no_quota"
-        || primary.error.kind === "rate_limited"
-        || primary.error.kind === "overloaded"
+    const primaryErr = primary.lastError;
+    const shouldFallback = primaryErr && (
+        primaryErr.kind === "no_quota"
+        || primaryErr.kind === "rate_limited"
+        || primaryErr.kind === "overloaded"
     ) && Boolean(fallbackModel) && fallbackModel !== model;
 
     if (shouldFallback) {
-        const reason = primary.error.kind === "overloaded"
+        const reason = primaryErr.kind === "overloaded"
             ? `${model} перегружена`
             : `Нет квоты у ${model}`;
         onProgress?.(`${reason}, пробую ${fallbackModel}...`, fallbackModel);
 
-        const secondary = await generateGeminiText({
-            apiKey,
-            model: fallbackModel,
-            prompt,
-            apiBaseUrl,
-            fastMode,
-            responseMimeType,
-            timeoutMs
-        });
-        if (isCancelled?.()) return { ok: false, error: "Отменено", cancelled: true };
+        const fallbackAttempts = eligibleKeys
+            .filter(apiKey => !deadKeys.has(apiKey))
+            .map(apiKey => ({ model: fallbackModel, apiKey }));
+        const secondary = await tryAttempts(fallbackAttempts, model);
+        if (secondary.done) return secondary.done;
 
-        if (secondary.ok) {
-            persistModelOutcome(apiKey, fallbackModel, "ok");
-            incrementDailyUsage(apiKey, fallbackModel);
-            return {
-                ok: true,
-                text: secondary.text,
-                model: fallbackModel,
-                latencyMs: secondary.latencyMs,
-                usedFallback: true
-            };
-        }
-
-        recordErrorOutcome(apiKey, fallbackModel, secondary.error);
+        const secErr = secondary.lastError;
         return {
             ok: false,
-            error: `${primary.error.message}\nЗапасная модель (${fallbackModel}): ${secondary.error.message}`,
+            error: secErr
+                ? `${primaryErr.message}\nЗапасная модель (${fallbackModel}): ${secErr.message}`
+                : primaryErr.message,
             model: fallbackModel
         };
     }
 
-    return { ok: false, error: primary.error.message, model };
+    return { ok: false, error: primaryErr?.message ?? "Не удалось перевести сообщение.", model };
 }
 
 export async function translateTextWithChain(
@@ -456,19 +521,25 @@ export async function translateTextWithChain(
         replyToMessageId?: string;
         dialogue?: DialogueContext;
         explicitTargetLang?: string;
+        customPromptOverride?: string;
         disableTwoWay?: boolean;
         bypassCache?: boolean;
         isOutgoing?: boolean;
         skipStats?: boolean;
         onProgress?: (statusText: string, model?: string) => void;
         isCancelled?: () => boolean;
+        signal?: AbortSignal;
     }
 ): Promise<ChainTranslateResult> {
+    if (opts?.signal?.aborted || opts?.isCancelled?.()) {
+        return { ok: false, error: "Отменено", cancelled: true };
+    }
+
     const trimmed = text.trim();
     if (!trimmed) return { ok: false, error: "Пустой текст" };
 
-    const apiKey = cleanApiKey(settings.store.apiKey ?? "");
-    if (!apiKey) {
+    const apiKeys = getConfiguredApiKeys();
+    if (apiKeys.length === 0) {
         return { ok: false, error: "Укажите Gemini API Key в настройках плагина." };
     }
 
@@ -495,7 +566,9 @@ export async function translateTextWithChain(
             : { lines: [] }
     );
 
-    const customPrompt = settings.store.customPrompt ?? "";
+    const customPrompt = opts?.customPromptOverride !== undefined
+        ? opts.customPromptOverride
+        : (settings.store.customPrompt ?? "");
     const glossaryBlock = buildGlossaryRules(settings.store.glossary ?? "", trimmed);
     const { prompt, contextBlock } = buildSingleTranslationPrompt({
         customPrompt,
@@ -529,12 +602,13 @@ export async function translateTextWithChain(
 
     try {
         const res = await runPromptThroughChain({
-            apiKey,
+            apiKeys,
             apiBaseUrl: settings.store.apiBaseUrl ?? "",
             fastMode: Boolean(settings.store.fastMode),
             prompt,
             onProgress: opts?.onProgress,
-            isCancelled: opts?.isCancelled
+            isCancelled: opts?.isCancelled,
+            signal: opts?.signal
         });
 
         if (!res.ok) return res;
@@ -545,6 +619,7 @@ export async function translateTextWithChain(
             usedModel: res.model,
             targetLang
         });
+        schedulePersistTranslationCache();
 
         if (!opts?.skipStats) {
             recordTranslationStat(res.model, res.latencyMs, false);
@@ -560,6 +635,9 @@ export async function translateTextWithChain(
             usedFallback: res.usedFallback
         };
     } catch (err) {
+        if (isAbortError(err) || opts?.signal?.aborted || opts?.isCancelled?.()) {
+            return { ok: false, error: "Отменено", cancelled: true };
+        }
         return {
             ok: false,
             error: `Ошибка API: ${err instanceof Error ? err.message : String(err)}`
@@ -572,10 +650,15 @@ export async function translateBatchWithChain(
     targetLang: string,
     opts?: {
         onChunkTranslated?: (chunk: Map<string, BatchItemResult>) => void;
+        signal?: AbortSignal;
     }
 ): Promise<BatchTranslateResult> {
-    const apiKey = cleanApiKey(settings.store.apiKey ?? "");
-    if (!apiKey) {
+    if (opts?.signal?.aborted) {
+        throw createAbortError();
+    }
+
+    const apiKeys = getConfiguredApiKeys();
+    if (apiKeys.length === 0) {
         throw new Error("Укажите Gemini API Key в настройках плагина.");
     }
 
@@ -634,6 +717,10 @@ export async function translateBatchWithChain(
     let lastUsedModel: string | undefined;
 
     while (pendingChunks.length > 0) {
+        if (opts?.signal?.aborted) {
+            throw createAbortError();
+        }
+
         const current = pendingChunks.shift();
         if (!current) break;
 
@@ -646,19 +733,27 @@ export async function translateBatchWithChain(
         });
 
         const res = await runPromptThroughChain({
-            apiKey,
+            apiKeys,
             apiBaseUrl: settings.store.apiBaseUrl ?? "",
             fastMode,
             prompt,
             responseMimeType: "application/json",
-            timeoutMs
+            timeoutMs,
+            signal: opts?.signal
         });
 
         if (!res.ok) {
+            if (res.cancelled || opts?.signal?.aborted) {
+                throw createAbortError();
+            }
             if (isRetry && resultMap.size > 0) {
                 continue;
             }
             throw new Error(res.error);
+        }
+
+        if (opts?.signal?.aborted) {
+            throw createAbortError();
         }
 
         const parsed = parseBatchJson(res.text);
@@ -693,6 +788,7 @@ export async function translateBatchWithChain(
         }
 
         if (chunkMap.size > 0) {
+            schedulePersistTranslationCache();
             lastUsedModel = res.model;
             recordBatchTranslationStat(res.model, res.latencyMs, chunkMap.size, 0);
             opts?.onChunkTranslated?.(chunkMap);
@@ -736,7 +832,7 @@ export async function translateMessage(
         return;
     }
 
-    if (!cleanApiKey(settings.store.apiKey ?? "")) {
+    if (getConfiguredApiKeys().length === 0) {
         setTranslation(message.id, {
             status: "error",
             text: "Укажите Gemini API Key в настройках плагина.",
@@ -751,6 +847,8 @@ export async function translateMessage(
     loadingIds.add(message.id);
     const reqId = (requestSeq.get(message.id) ?? 0) + 1;
     requestSeq.set(message.id, reqId);
+    const controller = new AbortController();
+    messageAbortControllers.set(message.id, controller);
 
     try {
         const res = await translateTextWithChain(extracted.text, {
@@ -759,6 +857,7 @@ export async function translateMessage(
             explicitTargetLang: opts?.explicitTargetLang,
             bypassCache: opts?.bypassCache,
             onProgress: (statusText, model) => {
+                if (requestSeq.get(message.id) !== reqId || controller.signal.aborted) return;
                 setTranslation(message.id, {
                     status: "loading",
                     text: statusText,
@@ -767,10 +866,11 @@ export async function translateMessage(
                     channelId: message.channel_id
                 });
             },
-            isCancelled: () => requestSeq.get(message.id) !== reqId
+            isCancelled: () => requestSeq.get(message.id) !== reqId,
+            signal: controller.signal
         });
 
-        if ((!res.ok && res.cancelled) || requestSeq.get(message.id) !== reqId) return;
+        if ((!res.ok && res.cancelled) || controller.signal.aborted || requestSeq.get(message.id) !== reqId) return;
 
         if (res.ok) {
             setTranslation(message.id, {
@@ -799,6 +899,9 @@ export async function translateMessage(
             });
         }
     } finally {
+        if (messageAbortControllers.get(message.id) === controller) {
+            messageAbortControllers.delete(message.id);
+        }
         loadingIds.delete(message.id);
     }
 }
@@ -820,6 +923,16 @@ export async function translateAndEditOwnMessage(message: Message) {
 
     if (!res.ok) {
         showToast({ text: res.error, variant: "critical" });
+        return;
+    }
+
+    const maxLen = getDiscordMaxMessageLength();
+    if (res.text.length > maxLen) {
+        void copyToClipboard(res.text);
+        showToast({
+            text: `Перевод длиннее лимита Discord (${res.text.length}/${maxLen}) — скопирован в буфер`,
+            variant: "critical"
+        });
         return;
     }
 

@@ -21,20 +21,22 @@ import {
 import type { ReactNode } from "react";
 
 import {
-    cleanApiKey,
+    applyPreferredModel,
     DEFAULT_GEMINI_API_BASE,
     estimateFreeRpd,
-    fetchAvailableModels,
+    fetchAvailableModelsForKeys,
     formatCompactCount,
     formatDurationMs,
     GeminiModel,
-    getCachedModels,
-    getModelChecks,
-    getModelCooldownRemainingMs,
+    getAggregatedModelChecks,
+    getCachedModelsForKeys,
+    getMinModelCooldownRemainingMs,
     getModelTier,
     getMsUntilPacificMidnight,
+    isAbortError,
     ModelCheckResult,
     ModelTier,
+    parseApiKeys,
     sortModelIdsByPower,
     subscribeModelState,
     testModel
@@ -52,23 +54,23 @@ import {
     TrashIcon
 } from "./icons";
 import {
-    clearTranslationCache,
     getCacheSize,
     PROMPT_PRESETS,
     QUICK_LANGUAGES,
     subscribeCacheState
 } from "./prompt";
 import {
-    clearDailyExhausted,
+    clearDailyExhaustedForKeys,
+    clearPersistedTranslationCache,
     DEFAULT_MODEL,
     disableAllAutoTranslateChannels,
     disableAllOutgoingChannels,
     enableAllModels,
     enableTopThreeModels,
-    ensureChecksHydrated,
-    getDailyUsageSnapshot,
-    getPersistedNoQuotaModels,
-    getPersistedWorkingChain,
+    ensureChecksHydratedForKeys,
+    getAggregatedDailyUsageSnapshot,
+    getAggregatedNoQuotaModels,
+    getAggregatedWorkingChain,
     getTranslationStats,
     incrementDailyUsage,
     markModelDailyExhausted,
@@ -109,10 +111,11 @@ function tierBadgeInfo(tier: ModelTier): { label: string; className: string; } {
     }
 }
 
-function formatUsageBadge(modelId: string, used: number): string {
+function formatUsageBadge(modelId: string, used: number, keyCount = 1): string {
     const est = estimateFreeRpd(modelId);
-    if (est !== undefined && used <= est) {
-        return `${used} / ~${formatCompactCount(est)}`;
+    const scaledEst = est !== undefined ? est * Math.max(1, keyCount) : undefined;
+    if (scaledEst !== undefined && used <= scaledEst) {
+        return `${used} / ~${formatCompactCount(scaledEst)}`;
     }
     return used > 0 ? `${used} за день` : "";
 }
@@ -132,6 +135,8 @@ function formatModelSelectLabel(modelItem: GeminiModel, check: ModelCheckResult 
             return `✕ ${base} — нет квоты`;
         case "error":
             return `✕ ${base} — ошибка`;
+        default:
+            return base;
     }
 }
 
@@ -162,8 +167,10 @@ function SettingSwitchRow({
 export function SettingsPanel(): ReactNode {
     const store = settings.use([
         "apiKey",
+        "extraApiKeys",
         "apiBaseUrl",
         "autoChain",
+        "preferredModel",
         "model",
         "fallbackModel",
         "targetLanguage",
@@ -187,16 +194,23 @@ export function SettingsPanel(): ReactNode {
         "autoTranslateChannels",
         "workingModels",
         "noQuotaModels",
+        "quotaByKey",
         "stats"
     ]);
 
-    const trimmedKey = cleanApiKey(store.apiKey ?? "");
+    const apiKeys = useMemo(
+        () => parseApiKeys(store.apiKey ?? "", store.extraApiKeys ?? ""),
+        [store.apiKey, store.extraApiKeys]
+    );
+    const apiKeysSig = apiKeys.join("\0");
+    const hasKeys = apiKeys.length > 0;
     const apiBaseUrl = (store.apiBaseUrl ?? "").trim();
+    const pinnedModel = (store.preferredModel ?? "").trim().replace(/^models\//, "");
 
     const [tab, setTab] = useState<SettingsTab>("general");
     const [showKey, setShowKey] = useState(false);
     const [models, setModels] = useState<GeminiModel[]>(() =>
-        trimmedKey ? (getCachedModels(trimmedKey, apiBaseUrl) ?? []) : []
+        hasKeys ? (getCachedModelsForKeys(apiKeys, apiBaseUrl) ?? []) : []
     );
     const [loadingCatalog, setLoadingCatalog] = useState(false);
     const [catalogError, setCatalogError] = useState<string | null>(null);
@@ -211,12 +225,21 @@ export function SettingsPanel(): ReactNode {
 
     const requestIdRef = useRef(0);
     const scanRunIdRef = useRef(0);
+    const catalogAbortRef = useRef<AbortController | null>(null);
+    const scanAbortRef = useRef<AbortController | null>(null);
 
     useEffect(() => subscribeModelState(() => setModelTick(t => t + 1)), []);
     useEffect(() => subscribeCacheState(() => setCacheCount(getCacheSize())), []);
+    useEffect(() => () => {
+        catalogAbortRef.current?.abort();
+        scanAbortRef.current?.abort();
+    }, []);
 
-    const loadModels = useCallback(async (key: string, baseUrl: string, force = false) => {
-        if (!key) {
+    const loadModels = useCallback(async (keys: readonly string[], baseUrl: string, force = false) => {
+        catalogAbortRef.current?.abort();
+        catalogAbortRef.current = null;
+
+        if (keys.length === 0) {
             setModels([]);
             setCatalogError(null);
             setLoadingCatalog(false);
@@ -224,7 +247,7 @@ export function SettingsPanel(): ReactNode {
         }
 
         if (!force) {
-            const cached = getCachedModels(key, baseUrl);
+            const cached = getCachedModelsForKeys(keys, baseUrl);
             if (cached) {
                 setModels(cached);
                 setCatalogError(null);
@@ -234,22 +257,27 @@ export function SettingsPanel(): ReactNode {
         }
 
         const reqId = ++requestIdRef.current;
+        const controller = new AbortController();
+        catalogAbortRef.current = controller;
         setLoadingCatalog(true);
         setCatalogError(null);
 
         try {
-            const list = await fetchAvailableModels(key, force, baseUrl);
-            if (reqId !== requestIdRef.current) return;
+            const list = await fetchAvailableModelsForKeys(keys, force, baseUrl, controller.signal);
+            if (reqId !== requestIdRef.current || controller.signal.aborted) return;
             setModels(list);
             if (list.length > 0 && !settings.store.model) {
                 settings.store.model = list.find(m => m.id === DEFAULT_MODEL)?.id ?? list[0].id;
             }
         } catch (err) {
-            if (reqId !== requestIdRef.current) return;
+            if (reqId !== requestIdRef.current || controller.signal.aborted || isAbortError(err)) return;
             setModels([]);
             setCatalogError(err instanceof Error ? err.message : String(err));
         } finally {
             if (reqId === requestIdRef.current) {
+                if (catalogAbortRef.current === controller) {
+                    catalogAbortRef.current = null;
+                }
                 setLoadingCatalog(false);
             }
         }
@@ -257,52 +285,61 @@ export function SettingsPanel(): ReactNode {
 
     useEffect(() => {
         scanRunIdRef.current++;
+        scanAbortRef.current?.abort();
+        scanAbortRef.current = null;
         setScanning(false);
         setScanProgress(null);
 
-        if (!trimmedKey) {
+        const keys = apiKeysSig ? apiKeysSig.split("\0") : [];
+        if (keys.length === 0) {
             requestIdRef.current++;
+            catalogAbortRef.current?.abort();
+            catalogAbortRef.current = null;
             setModels([]);
             setCatalogError(null);
             setLoadingCatalog(false);
             return;
         }
 
-        ensureChecksHydrated(trimmedKey);
-        if (getCachedModels(trimmedKey, apiBaseUrl)) {
-            void loadModels(trimmedKey, apiBaseUrl, false);
+        ensureChecksHydratedForKeys(keys);
+        if (getCachedModelsForKeys(keys, apiBaseUrl)) {
+            void loadModels(keys, apiBaseUrl, false);
             return;
         }
 
         const timer = setTimeout(() => {
-            void loadModels(trimmedKey, apiBaseUrl, false);
+            void loadModels(keys, apiBaseUrl, false);
         }, 450);
 
         return () => {
             clearTimeout(timer);
             requestIdRef.current++;
             scanRunIdRef.current++;
+            catalogAbortRef.current?.abort();
+            scanAbortRef.current?.abort();
         };
-    }, [trimmedKey, apiBaseUrl, loadModels]);
+    }, [apiKeysSig, apiBaseUrl, loadModels]);
 
-    const checks = getModelChecks(trimmedKey);
-    const workingChain = trimmedKey ? getPersistedWorkingChain(trimmedKey) : [];
-    const noQuotaSet = new Set(trimmedKey ? getPersistedNoQuotaModels(trimmedKey) : []);
+    const checks = getAggregatedModelChecks(apiKeys);
+    const workingChain = hasKeys ? getAggregatedWorkingChain(apiKeys) : [];
+    const noQuotaSet = new Set(hasKeys ? getAggregatedNoQuotaModels(apiKeys) : []);
     const disabledSet = new Set(store.disabledModels ?? []);
-    const usage = trimmedKey
-        ? getDailyUsageSnapshot(trimmedKey)
+    const usage = hasKeys
+        ? getAggregatedDailyUsageSnapshot(apiKeys)
         : { counts: {}, exhausted: new Set<string>(), totalToday: 0 };
 
     const chainIds = useMemo(() => {
         const catalogSorted = sortModelIdsByPower(models.map(m => m.id)).filter(id => !noQuotaSet.has(id));
-        if (catalogSorted.length > 0) return catalogSorted;
-        return workingChain.filter(id => !noQuotaSet.has(id));
-    }, [workingChain, models, noQuotaSet]);
+        const base = catalogSorted.length > 0
+            ? catalogSorted
+            : workingChain.filter(id => !noQuotaSet.has(id));
+        return applyPreferredModel(base, pinnedModel);
+    }, [workingChain, models, noQuotaSet, pinnedModel]);
 
     const enabledChainIds = chainIds.filter(id => !disabledSet.has(id));
     const activeTopModel = store.autoChain
         ? (enabledChainIds.find(
-            id => !usage.exhausted.has(id) && getModelCooldownRemainingMs(trimmedKey, id) === 0
+            id => !usage.exhausted.has(id) && getMinModelCooldownRemainingMs(apiKeys, id) === 0
         ) ?? enabledChainIds[0])
         : (store.model || "").trim();
 
@@ -310,91 +347,139 @@ export function SettingsPanel(): ReactNode {
     const outgoingChannels = store.outgoingChannels ?? [];
     const autoTranslateChannels = store.autoTranslateChannels ?? [];
 
+    function handleTogglePin(modelId: string) {
+        const nextPin = pinnedModel === modelId ? "" : modelId;
+        settings.store.preferredModel = nextPin;
+        if (nextPin && disabledSet.has(nextPin)) {
+            toggleModelDisabled(nextPin, true);
+        }
+        showToast({
+            text: nextPin
+                ? `Закреплена основная модель: ${nextPin}`
+                : "Автоматический выбор основной модели",
+            variant: "default"
+        });
+    }
+
     async function handleScanModels() {
         if (scanning) {
             scanRunIdRef.current++;
+            scanAbortRef.current?.abort();
+            scanAbortRef.current = null;
             setScanning(false);
+            showToast({ text: "Проверка моделей остановлена", variant: "default" });
             return;
         }
 
-        if (!trimmedKey || loadingCatalog) return;
+        if (!hasKeys || loadingCatalog) return;
+
+        const controller = new AbortController();
+        scanAbortRef.current = controller;
 
         let catalog = models;
         if (catalog.length === 0) {
             try {
-                catalog = await fetchAvailableModels(trimmedKey, false, apiBaseUrl);
+                catalog = await fetchAvailableModelsForKeys(apiKeys, false, apiBaseUrl, controller.signal);
                 setModels(catalog);
             } catch {
+                if (scanAbortRef.current === controller) scanAbortRef.current = null;
                 return;
             }
         }
-        if (catalog.length === 0) return;
+        if (catalog.length === 0 || controller.signal.aborted) {
+            if (scanAbortRef.current === controller) scanAbortRef.current = null;
+            return;
+        }
 
         const runId = ++scanRunIdRef.current;
-        const targets = catalog.slice();
+        const pairs: Array<{ apiKey: string; modelId: string; }> = [];
+        for (const target of catalog) {
+            for (const apiKey of apiKeys) {
+                pairs.push({ apiKey, modelId: target.id });
+            }
+        }
+
         let nextIndex = 0;
         let done = 0;
-        let ok = 0;
+        const okModels = new Set<string>();
 
         setScanning(true);
-        setScanProgress({ done: 0, total: targets.length, ok: 0 });
+        setScanProgress({ done: 0, total: pairs.length, ok: 0 });
 
         const worker = async () => {
-            while (nextIndex < targets.length && scanRunIdRef.current === runId) {
-                const target = targets[nextIndex++];
-                const result = await testModel(trimmedKey, target.id, apiBaseUrl, Boolean(store.fastMode));
-                if (scanRunIdRef.current !== runId) return;
+            while (nextIndex < pairs.length && scanRunIdRef.current === runId && !controller.signal.aborted) {
+                const pair = pairs[nextIndex++];
+                const result = await testModel(
+                    pair.apiKey,
+                    pair.modelId,
+                    apiBaseUrl,
+                    Boolean(store.fastMode),
+                    controller.signal
+                );
+                if (scanRunIdRef.current !== runId || controller.signal.aborted || result.status === "aborted") {
+                    return;
+                }
 
                 if (result.status === "ok") {
-                    persistModelOutcome(trimmedKey, target.id, "ok");
-                    incrementDailyUsage(trimmedKey, target.id);
-                    ok++;
+                    persistModelOutcome(pair.apiKey, pair.modelId, "ok");
+                    incrementDailyUsage(pair.apiKey, pair.modelId);
+                    okModels.add(pair.modelId);
                 } else if (result.status === "no_quota") {
-                    persistModelOutcome(trimmedKey, target.id, "no_quota");
+                    persistModelOutcome(pair.apiKey, pair.modelId, "no_quota");
                 } else if (result.status === "rate_limited" && result.isDailyLimit) {
-                    markModelDailyExhausted(trimmedKey, target.id);
+                    markModelDailyExhausted(pair.apiKey, pair.modelId);
                 }
 
                 done++;
-                setScanProgress({ done, total: targets.length, ok });
+                setScanProgress({ done, total: pairs.length, ok: okModels.size });
             }
         };
 
-        const workerCount = Math.min(SCAN_CONCURRENCY, targets.length);
+        const workerCount = Math.min(SCAN_CONCURRENCY, pairs.length);
         await Promise.all(Array.from({ length: workerCount }, () => worker()));
 
-        if (scanRunIdRef.current === runId) {
+        if (scanAbortRef.current === controller) {
+            scanAbortRef.current = null;
+        }
+        if (scanRunIdRef.current === runId && !controller.signal.aborted) {
             setScanning(false);
-            showToast({ text: `Проверка завершена: рабочих моделей ${ok} из ${targets.length}`, variant: "success" });
+            showToast({
+                text: `Проверка завершена: рабочих моделей ${okModels.size} из ${catalog.length}`,
+                variant: "success"
+            });
         }
     }
 
     async function handleTestSingleModel() {
         const currentModel = (store.model ?? "").trim();
-        if (!trimmedKey || !currentModel || testingSingle) return;
+        if (!hasKeys || !currentModel || testingSingle) return;
 
         setTestingSingle(true);
         try {
-            const result = await testModel(trimmedKey, currentModel, apiBaseUrl, Boolean(store.fastMode));
-            if (result.status === "ok") {
-                persistModelOutcome(trimmedKey, currentModel, "ok");
-                incrementDailyUsage(trimmedKey, currentModel);
-                showToast({ text: `Модель ${currentModel} работает`, variant: "success" });
-            } else {
-                if (result.status === "no_quota") {
-                    persistModelOutcome(trimmedKey, currentModel, "no_quota");
-                } else if (result.status === "rate_limited" && result.isDailyLimit) {
-                    markModelDailyExhausted(trimmedKey, currentModel);
+            let lastMsg = "Не удалось проверить модель";
+            for (const apiKey of apiKeys) {
+                const result = await testModel(apiKey, currentModel, apiBaseUrl, Boolean(store.fastMode));
+                if (result.status === "ok") {
+                    persistModelOutcome(apiKey, currentModel, "ok");
+                    incrementDailyUsage(apiKey, currentModel);
+                    showToast({ text: `Модель ${currentModel} работает`, variant: "success" });
+                    return;
                 }
-                showToast({ text: result.message, variant: "critical" });
+                if (result.status === "no_quota") {
+                    persistModelOutcome(apiKey, currentModel, "no_quota");
+                } else if (result.status === "rate_limited" && result.isDailyLimit) {
+                    markModelDailyExhausted(apiKey, currentModel);
+                }
+                lastMsg = result.message;
             }
+            showToast({ text: lastMsg, variant: "critical" });
         } finally {
             setTestingSingle(false);
         }
     }
 
     async function handleSpeedTest() {
-        if (!trimmedKey) {
+        if (!hasKeys) {
             showToast({ text: "Сначала укажите Gemini API Key", variant: "critical" });
             return;
         }
@@ -479,16 +564,20 @@ export function SettingsPanel(): ReactNode {
         return list;
     }, [models, checks, store.model, store.fallbackModel]);
 
-    const heroStatus = !trimmedKey
+    const activeTopLabel = activeTopModel
+        ? (store.autoChain && pinnedModel === activeTopModel ? `★ ${activeTopModel}` : activeTopModel)
+        : "";
+
+    const heroStatus = !hasKeys
         ? { tone: "warn", text: "Укажите Gemini API Key, чтобы начать" }
         : store.autoChain && chainIds.length > 0 && enabledChainIds.length === 0
             ? { tone: "err", text: "Все модели выключены — включите хотя бы одну" }
-            : activeTopModel
+            : activeTopLabel
                 ? {
                     tone: "ok",
                     text: store.autoChain
-                        ? `Готов · ${enabledChainIds.length}/${chainIds.length} моделей · ${activeTopModel}`
-                        : `Готов · ${activeTopModel}`
+                        ? `Готов · ${enabledChainIds.length}/${chainIds.length} моделей · ${activeTopLabel}`
+                        : `Готов · ${activeTopLabel}`
                 }
                 : { tone: "muted", text: "Нажмите «Обновить» для загрузки каталога моделей" };
 
@@ -505,9 +594,14 @@ export function SettingsPanel(): ReactNode {
                             <span className={`vc-gt-status-pill vc-gt-status-${heroStatus.tone}`}>
                                 {heroStatus.tone === "ok" ? "Активен" : heroStatus.tone === "warn" ? "Нужен ключ" : "Внимание"}
                             </span>
+                            {apiKeys.length > 1 && (
+                                <span className="vc-gt-status-pill vc-gt-key-badge">
+                                    {apiKeys.length} ключей
+                                </span>
+                            )}
                         </div>
                         <div className="vc-gt-hero-sub">{heroStatus.text}</div>
-                        {trimmedKey && (
+                        {hasKeys && (
                             <div className="vc-gt-hero-meta">
                                 Сегодня: <strong>{usage.totalToday}</strong> запросов · сброс через {formatDurationMs(getMsUntilPacificMidnight())} (00:00 PT)
                             </div>
@@ -518,8 +612,8 @@ export function SettingsPanel(): ReactNode {
                     <button
                         type="button"
                         className="vc-gt-chip-btn"
-                        disabled={!trimmedKey || loadingCatalog || scanning}
-                        onClick={() => void loadModels(trimmedKey, apiBaseUrl, true)}
+                        disabled={!hasKeys || loadingCatalog || scanning}
+                        onClick={() => void loadModels(apiKeys, apiBaseUrl, true)}
                     >
                         <RefreshIcon width={14} height={14} className={loadingCatalog ? "vc-gt-spin" : undefined} />
                         <span>{loadingCatalog ? "Загрузка..." : "Обновить"}</span>
@@ -527,7 +621,7 @@ export function SettingsPanel(): ReactNode {
                     <button
                         type="button"
                         className="vc-gt-chip-btn vc-gt-chip-btn-brand"
-                        disabled={!trimmedKey || speedTesting}
+                        disabled={!hasKeys || speedTesting}
                         onClick={() => void handleSpeedTest()}
                     >
                         <BoltIcon width={14} height={14} />
@@ -588,6 +682,22 @@ export function SettingsPanel(): ReactNode {
                                 >
                                     {showKey ? <EyeOffIcon width={16} height={16} /> : <EyeIcon width={16} height={16} />}
                                 </button>
+                            </div>
+                        </div>
+
+                        <div className="vc-gt-field">
+                            <label className="vc-gt-label">Резервные API-ключи (по одному на строку или через запятую)</label>
+                            <textarea
+                                className="vc-gt-textarea"
+                                rows={2}
+                                placeholder={"AIzaSy... (ключ 2)\nAIzaSy... (ключ 3)"}
+                                value={store.extraApiKeys ?? ""}
+                                onChange={e => { settings.store.extraApiKeys = e.target.value; }}
+                            />
+                            <div className="vc-gt-hint">
+                                {apiKeys.length > 1
+                                    ? `Активно ключей в пуле: ${apiKeys.length} — при лимите 429 сначала переключается ключ, затем модель.`
+                                    : "Опционально: добавьте запасные ключи для автоматической ротации квот."}
                             </div>
                         </div>
 
@@ -892,7 +1002,7 @@ export function SettingsPanel(): ReactNode {
                             <Button
                                 size="small"
                                 variant={scanning ? "dangerSecondary" : "primary"}
-                                disabled={!trimmedKey || loadingCatalog || scanning}
+                                disabled={!hasKeys || loadingCatalog}
                                 onClick={() => void handleScanModels()}
                             >
                                 {scanning ? "Стоп" : "Найти рабочие"}
@@ -900,9 +1010,9 @@ export function SettingsPanel(): ReactNode {
                             <Button
                                 size="small"
                                 variant="secondary"
-                                disabled={!trimmedKey || scanning}
+                                disabled={!hasKeys || scanning}
                                 onClick={() => {
-                                    clearDailyExhausted(trimmedKey);
+                                    clearDailyExhaustedForKeys(apiKeys);
                                     showToast({ text: "Временные паузы сброшены", variant: "default" });
                                 }}
                             >
@@ -913,7 +1023,7 @@ export function SettingsPanel(): ReactNode {
                                 variant="secondary"
                                 disabled={cacheCount === 0}
                                 onClick={() => {
-                                    clearTranslationCache();
+                                    clearPersistedTranslationCache();
                                     showToast({ text: "Кеш переводов очищен", variant: "default" });
                                 }}
                             >
@@ -941,7 +1051,7 @@ export function SettingsPanel(): ReactNode {
                                     />
                                 </div>
                                 <div className="vc-gt-hint">
-                                    Проверка: {scanProgress.done}/{scanProgress.total} · рабочих: {scanProgress.ok}
+                                    Проверка: {scanProgress.done}/{scanProgress.total} · рабочих моделей: {scanProgress.ok}
                                 </div>
                             </div>
                         )}
@@ -959,18 +1069,57 @@ export function SettingsPanel(): ReactNode {
                                         Цепочка приоритета ({enabledChainIds.length}/{chainIds.length})
                                     </div>
                                     <div className="vc-gt-row-desc">
-                                        Отключай ненужные модели тумблером справа — остальные работают сверху вниз
+                                        Нажми ★ чтобы закрепить модель первой, или отключай ненужные тумблером справа
                                     </div>
                                 </div>
                                 {chainIds.length > 0 && (
                                     <div className="vc-gt-pills">
+                                        {pinnedModel && (
+                                            <button
+                                                type="button"
+                                                className="vc-gt-pill"
+                                                onClick={() => { settings.store.preferredModel = ""; }}
+                                            >
+                                                Авто ★
+                                            </button>
+                                        )}
                                         <button type="button" className="vc-gt-pill" onClick={enableAllModels}>Все</button>
                                         <button type="button" className="vc-gt-pill" onClick={() => enableTopThreeModels(chainIds)}>Топ-3</button>
                                     </div>
                                 )}
                             </div>
 
-                            {!trimmedKey ? (
+                            {hasKeys && chainIds.length > 0 && (
+                                <div className="vc-gt-field">
+                                    <div className="vc-gt-hint">
+                                        Закреплённая модель: <strong>{pinnedModel || "Авто (по рейтингу)"}</strong>
+                                    </div>
+                                    <div className="vc-gt-pills">
+                                        <button
+                                            type="button"
+                                            className={`vc-gt-pill vc-gt-pill-sm${!pinnedModel ? " vc-gt-pill-active" : ""}`}
+                                            onClick={() => { settings.store.preferredModel = ""; }}
+                                        >
+                                            Авто
+                                        </button>
+                                        {chainIds.slice(0, 5).map(id => {
+                                            const active = pinnedModel === id;
+                                            return (
+                                                <button
+                                                    key={id}
+                                                    type="button"
+                                                    className={`vc-gt-pill vc-gt-pill-sm${active ? " vc-gt-pill-active" : ""}`}
+                                                    onClick={() => handleTogglePin(id)}
+                                                >
+                                                    {active ? `★ ${id}` : id}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            )}
+
+                            {!hasKeys ? (
                                 <div className="vc-gt-empty">Укажите API Key на вкладке «Основные».</div>
                             ) : chainIds.length === 0 ? (
                                 <div className="vc-gt-empty">
@@ -980,10 +1129,11 @@ export function SettingsPanel(): ReactNode {
                                 <div className="vc-gt-model-list">
                                     {chainIds.map((id, idx) => {
                                         const enabled = !disabledSet.has(id);
-                                        const remMs = getModelCooldownRemainingMs(trimmedKey, id);
+                                        const isPinned = pinnedModel === id;
+                                        const remMs = getMinModelCooldownRemainingMs(apiKeys, id);
                                         const check = checks.get(id);
                                         const used = usage.counts[id] ?? 0;
-                                        const usageLabel = formatUsageBadge(id, used);
+                                        const usageLabel = formatUsageBadge(id, used, apiKeys.length);
                                         const tier = tierBadgeInfo(getModelTier(id));
 
                                         let statusClass = "vc-gt-model-badge-muted";
@@ -1000,7 +1150,10 @@ export function SettingsPanel(): ReactNode {
                                         }
 
                                         return (
-                                            <div key={id} className={`vc-gt-model-row${enabled ? "" : " vc-gt-model-row-off"}`}>
+                                            <div
+                                                key={id}
+                                                className={`vc-gt-model-row${enabled ? "" : " vc-gt-model-row-off"}${isPinned ? " vc-gt-model-row-pinned" : ""}`}
+                                            >
                                                 <span className="vc-gt-model-rank">{idx + 1}</span>
                                                 <div className="vc-gt-model-main">
                                                     <div className="vc-gt-model-name-row">
@@ -1012,6 +1165,14 @@ export function SettingsPanel(): ReactNode {
                                                         {usageLabel && <span className="vc-gt-model-usage">· {usageLabel}</span>}
                                                     </div>
                                                 </div>
+                                                <button
+                                                    type="button"
+                                                    className={`vc-gt-pin-btn${isPinned ? " vc-gt-pin-btn-active" : ""}`}
+                                                    title={isPinned ? "Открепить модель" : "Закрепить первой в цепочке"}
+                                                    onClick={() => handleTogglePin(id)}
+                                                >
+                                                    ★
+                                                </button>
                                                 <Switch
                                                     checked={enabled}
                                                     onChange={val => toggleModelDisabled(id, val)}
@@ -1034,7 +1195,7 @@ export function SettingsPanel(): ReactNode {
                                     placeholder="Выберите модель..."
                                     maxVisibleItems={8}
                                     closeOnSelect={true}
-                                    isDisabled={!trimmedKey}
+                                    isDisabled={!hasKeys}
                                     onChange={value => {
                                         if (typeof value === "string") settings.store.model = value;
                                     }}
@@ -1045,7 +1206,7 @@ export function SettingsPanel(): ReactNode {
                                 <Button
                                     size="small"
                                     variant="secondary"
-                                    disabled={!trimmedKey || !store.model || testingSingle}
+                                    disabled={!hasKeys || !store.model || testingSingle}
                                     onClick={() => void handleTestSingleModel()}
                                 >
                                     {testingSingle ? "Проверка..." : "Проверить модель"}
@@ -1067,7 +1228,7 @@ export function SettingsPanel(): ReactNode {
                                     placeholder="Не использовать"
                                     maxVisibleItems={8}
                                     closeOnSelect={true}
-                                    isDisabled={!trimmedKey}
+                                    isDisabled={!hasKeys}
                                     onChange={value => {
                                         if (typeof value === "string") {
                                             settings.store.fallbackModel = value === NO_FALLBACK_VALUE ? "" : value;

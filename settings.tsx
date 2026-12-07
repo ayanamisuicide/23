@@ -6,23 +6,39 @@
 
 import { definePluginSettings } from "@api/Settings";
 import { OptionType } from "@utils/types";
-import { React } from "@webpack/common";
+import { React, UserStore } from "@webpack/common";
 
 import {
     clearTemporaryCooldowns,
+    clearTemporaryCooldownsForKeys,
     getKeyFingerprint,
     getModelCooldownRemainingMs,
     getMsUntilPacificMidnight,
     getPacificDayKey,
     hydrateModelChecks,
     notifyModelState,
+    parseApiKeys,
     setModelCooldown,
     sortModelIdsByPower
 } from "./api";
-import { DEFAULT_CUSTOM_PROMPT } from "./prompt";
+import { DISCORD_MAX_MESSAGE_LENGTH, DISCORD_NITRO_MESSAGE_LENGTH } from "./outgoing";
+import {
+    clearTranslationCache,
+    DEFAULT_CUSTOM_PROMPT,
+    exportTranslationCache,
+    hydrateTranslationCache
+} from "./prompt";
 import { SettingsPanel } from "./SettingsPanel";
 
 export const DEFAULT_MODEL = "gemini-flash-latest";
+
+export interface StoredKeyQuotaState {
+    workingModels?: string[];
+    noQuotaModels?: string[];
+    dailyUsageDate?: string;
+    dailyUsageCounts?: Record<string, number>;
+    dailyExhaustedModels?: string[];
+}
 
 export interface StoredTranslationStats {
     total: number;
@@ -45,12 +61,20 @@ const EMPTY_STATS: StoredTranslationStats = {
     models: {}
 };
 
+const CACHE_PERSIST_DEBOUNCE_MS = 1500;
+let cachePersistTimer: ReturnType<typeof setTimeout> | undefined;
+let cacheHydrated = false;
+
 export const settings = definePluginSettings({
     dashboard: {
         type: OptionType.COMPONENT,
         component: () => <SettingsPanel />
     },
     apiKey: {
+        type: OptionType.CUSTOM,
+        default: ""
+    },
+    extraApiKeys: {
         type: OptionType.CUSTOM,
         default: ""
     },
@@ -61,6 +85,10 @@ export const settings = definePluginSettings({
     autoChain: {
         type: OptionType.CUSTOM,
         default: true
+    },
+    preferredModel: {
+        type: OptionType.CUSTOM,
+        default: ""
     },
     model: {
         type: OptionType.CUSTOM,
@@ -143,51 +171,104 @@ export const settings = definePluginSettings({
     dailyUsageKeyFingerprint?: string;
     dailyUsageCounts?: Record<string, number>;
     dailyExhaustedModels?: string[];
+    quotaByKey?: Record<string, StoredKeyQuotaState>;
+    translationCache?: string;
     outgoingChannels?: string[];
     autoTranslateChannels?: string[];
     stats?: StoredTranslationStats;
 }>();
 
-function ensureDailyUsageFresh(apiKey: string): boolean {
-    const fp = getKeyFingerprint(apiKey);
-    const today = getPacificDayKey();
-    if (!fp) return false;
+export function getConfiguredApiKeys(): string[] {
+    return parseApiKeys(settings.store.apiKey ?? "", settings.store.extraApiKeys ?? "");
+}
 
-    if (settings.store.dailyUsageDate !== today || settings.store.dailyUsageKeyFingerprint !== fp) {
-        settings.store.dailyUsageDate = today;
-        settings.store.dailyUsageKeyFingerprint = fp;
-        settings.store.dailyUsageCounts = {};
-        settings.store.dailyExhaustedModels = [];
+export function getDiscordMaxMessageLength(): number {
+    try {
+        const premiumType = (UserStore.getCurrentUser() as { premiumType?: number; } | undefined)?.premiumType;
+        return premiumType === 2 ? DISCORD_NITRO_MESSAGE_LENGTH : DISCORD_MAX_MESSAGE_LENGTH;
+    } catch {
+        return DISCORD_MAX_MESSAGE_LENGTH;
+    }
+}
+
+function readKeyQuotaState(fp: string): StoredKeyQuotaState {
+    if (!fp) return {};
+
+    const stored = settings.store.quotaByKey?.[fp];
+    if (stored && typeof stored === "object") {
+        return {
+            workingModels: Array.isArray(stored.workingModels) ? [...stored.workingModels] : [],
+            noQuotaModels: Array.isArray(stored.noQuotaModels) ? [...stored.noQuotaModels] : [],
+            dailyUsageDate: typeof stored.dailyUsageDate === "string" ? stored.dailyUsageDate : undefined,
+            dailyUsageCounts: stored.dailyUsageCounts && typeof stored.dailyUsageCounts === "object"
+                ? { ...stored.dailyUsageCounts }
+                : {},
+            dailyExhaustedModels: Array.isArray(stored.dailyExhaustedModels)
+                ? [...stored.dailyExhaustedModels]
+                : []
+        };
     }
 
-    return true;
+    const migrated: StoredKeyQuotaState = {};
+    if (settings.store.cachedKeyFingerprint === fp) {
+        migrated.workingModels = [...(settings.store.workingModels ?? [])];
+        migrated.noQuotaModels = [...(settings.store.noQuotaModels ?? [])];
+    }
+    if (settings.store.dailyUsageKeyFingerprint === fp) {
+        migrated.dailyUsageDate = settings.store.dailyUsageDate;
+        migrated.dailyUsageCounts = { ...(settings.store.dailyUsageCounts ?? {}) };
+        migrated.dailyExhaustedModels = [...(settings.store.dailyExhaustedModels ?? [])];
+    }
+    return migrated;
+}
+
+function writeKeyQuotaState(fp: string, next: StoredKeyQuotaState) {
+    if (!fp) return;
+    const map = { ...(settings.store.quotaByKey ?? {}), [fp]: next };
+    const keys = Object.keys(map);
+    if (keys.length > 16) {
+        for (const stale of keys.slice(0, keys.length - 16)) {
+            if (stale !== fp) delete map[stale];
+        }
+    }
+    settings.store.quotaByKey = map;
+}
+
+function ensureDailyFreshState(fp: string): StoredKeyQuotaState {
+    const today = getPacificDayKey();
+    const state = readKeyQuotaState(fp);
+    if (state.dailyUsageDate !== today) {
+        state.dailyUsageDate = today;
+        state.dailyUsageCounts = {};
+        state.dailyExhaustedModels = [];
+    }
+    return state;
 }
 
 export function incrementDailyUsage(apiKey: string, modelId: string) {
-    if (!ensureDailyUsageFresh(apiKey)) return;
-
+    const fp = getKeyFingerprint(apiKey);
     const id = modelId.trim().replace(/^models\//, "");
-    if (!id) return;
+    if (!fp || !id) return;
 
-    const current = settings.store.dailyUsageCounts ?? {};
-    settings.store.dailyUsageCounts = {
-        ...current,
-        [id]: (current[id] ?? 0) + 1
-    };
-
+    const state = ensureDailyFreshState(fp);
+    const counts = { ...(state.dailyUsageCounts ?? {}) };
+    counts[id] = (counts[id] ?? 0) + 1;
+    state.dailyUsageCounts = counts;
+    writeKeyQuotaState(fp, state);
     notifyModelState();
 }
 
 export function markModelDailyExhausted(apiKey: string, modelId: string) {
-    if (!ensureDailyUsageFresh(apiKey)) return;
-
+    const fp = getKeyFingerprint(apiKey);
     const id = modelId.trim().replace(/^models\//, "");
-    if (!id) return;
+    if (!fp || !id) return;
 
-    const exhausted = new Set(settings.store.dailyExhaustedModels ?? []);
+    const state = ensureDailyFreshState(fp);
+    const exhausted = new Set(state.dailyExhaustedModels ?? []);
     if (!exhausted.has(id)) {
         exhausted.add(id);
-        settings.store.dailyExhaustedModels = Array.from(exhausted);
+        state.dailyExhaustedModels = Array.from(exhausted);
+        writeKeyQuotaState(fp, state);
     }
 
     notifyModelState();
@@ -200,41 +281,109 @@ export function getDailyUsageSnapshot(apiKey: string): {
 } {
     const fp = getKeyFingerprint(apiKey);
     const today = getPacificDayKey();
+    if (!fp) return { counts: {}, exhausted: new Set(), totalToday: 0 };
 
-    if (!fp || settings.store.dailyUsageDate !== today || settings.store.dailyUsageKeyFingerprint !== fp) {
+    const state = readKeyQuotaState(fp);
+    if (state.dailyUsageDate !== today) {
         return { counts: {}, exhausted: new Set(), totalToday: 0 };
     }
 
-    const counts = settings.store.dailyUsageCounts ?? {};
-    const exhausted = new Set(settings.store.dailyExhaustedModels ?? []);
+    const counts = state.dailyUsageCounts ?? {};
+    const exhausted = new Set(state.dailyExhaustedModels ?? []);
     const totalToday = Object.values(counts).reduce((sum, n) => sum + n, 0);
     return { counts, exhausted, totalToday };
 }
 
+export function getAggregatedDailyUsageSnapshot(apiKeys: readonly string[]): {
+    counts: Record<string, number>;
+    exhausted: Set<string>;
+    totalToday: number;
+} {
+    if (apiKeys.length === 0) {
+        return { counts: {}, exhausted: new Set(), totalToday: 0 };
+    }
+    if (apiKeys.length === 1) {
+        return getDailyUsageSnapshot(apiKeys[0]);
+    }
+
+    const counts: Record<string, number> = {};
+    let totalToday = 0;
+    let commonExhausted: Set<string> | null = null;
+
+    for (const key of apiKeys) {
+        const snap = getDailyUsageSnapshot(key);
+        totalToday += snap.totalToday;
+        for (const [modelId, count] of Object.entries(snap.counts)) {
+            counts[modelId] = (counts[modelId] ?? 0) + count;
+        }
+
+        if (commonExhausted === null) {
+            commonExhausted = new Set(snap.exhausted);
+        } else {
+            for (const id of Array.from(commonExhausted)) {
+                if (!snap.exhausted.has(id)) {
+                    commonExhausted.delete(id);
+                }
+            }
+        }
+    }
+
+    return {
+        counts,
+        exhausted: commonExhausted ?? new Set(),
+        totalToday
+    };
+}
+
 export function clearDailyExhausted(apiKey: string) {
     const fp = getKeyFingerprint(apiKey);
-    if (fp && settings.store.dailyUsageKeyFingerprint === fp) {
-        settings.store.dailyExhaustedModels = [];
+    if (fp) {
+        const state = readKeyQuotaState(fp);
+        if ((state.dailyExhaustedModels?.length ?? 0) > 0) {
+            state.dailyExhaustedModels = [];
+            writeKeyQuotaState(fp, state);
+        }
+        if (settings.store.dailyUsageKeyFingerprint === fp) {
+            settings.store.dailyExhaustedModels = [];
+        }
     }
 
     clearTemporaryCooldowns(apiKey);
+}
+
+export function clearDailyExhaustedForKeys(apiKeys: readonly string[]) {
+    for (const key of apiKeys) {
+        const fp = getKeyFingerprint(key);
+        if (!fp) continue;
+        const state = readKeyQuotaState(fp);
+        if ((state.dailyExhaustedModels?.length ?? 0) > 0) {
+            state.dailyExhaustedModels = [];
+            writeKeyQuotaState(fp, state);
+        }
+        if (settings.store.dailyUsageKeyFingerprint === fp) {
+            settings.store.dailyExhaustedModels = [];
+        }
+    }
+
+    clearTemporaryCooldownsForKeys(apiKeys);
 }
 
 export function ensureChecksHydrated(apiKey: string) {
     const fp = getKeyFingerprint(apiKey);
     if (!fp) return;
 
-    if (settings.store.cachedKeyFingerprint === fp) {
+    const state = readKeyQuotaState(fp);
+    if ((state.workingModels?.length ?? 0) > 0 || (state.noQuotaModels?.length ?? 0) > 0) {
         hydrateModelChecks(
             apiKey,
-            settings.store.workingModels ?? [],
-            settings.store.noQuotaModels ?? []
+            state.workingModels ?? [],
+            state.noQuotaModels ?? []
         );
     }
 
     const today = getPacificDayKey();
-    if (settings.store.dailyUsageDate === today && settings.store.dailyUsageKeyFingerprint === fp) {
-        const exhausted = settings.store.dailyExhaustedModels ?? [];
+    if (state.dailyUsageDate === today) {
+        const exhausted = state.dailyExhaustedModels ?? [];
         if (exhausted.length > 0) {
             const until = Date.now() + getMsUntilPacificMidnight();
             for (const id of exhausted) {
@@ -246,19 +395,20 @@ export function ensureChecksHydrated(apiKey: string) {
     }
 }
 
+export function ensureChecksHydratedForKeys(apiKeys: readonly string[]) {
+    for (const key of apiKeys) {
+        ensureChecksHydrated(key);
+    }
+}
+
 export function persistModelOutcome(apiKey: string, modelId: string, outcome: "ok" | "no_quota") {
     const fp = getKeyFingerprint(apiKey);
     const normalizedId = modelId.trim().replace(/^models\//, "");
     if (!fp || !normalizedId) return;
 
-    if (settings.store.cachedKeyFingerprint !== fp) {
-        settings.store.cachedKeyFingerprint = fp;
-        settings.store.workingModels = [];
-        settings.store.noQuotaModels = [];
-    }
-
-    const working = new Set(settings.store.workingModels ?? []);
-    const noQuota = new Set(settings.store.noQuotaModels ?? []);
+    const state = readKeyQuotaState(fp);
+    const working = new Set(state.workingModels ?? []);
+    const noQuota = new Set(state.noQuotaModels ?? []);
 
     if (outcome === "ok") {
         working.add(normalizedId);
@@ -268,20 +418,85 @@ export function persistModelOutcome(apiKey: string, modelId: string, outcome: "o
         working.delete(normalizedId);
     }
 
-    settings.store.workingModels = sortModelIdsByPower(Array.from(working));
-    settings.store.noQuotaModels = Array.from(noQuota);
+    state.workingModels = sortModelIdsByPower(Array.from(working));
+    state.noQuotaModels = Array.from(noQuota);
+    writeKeyQuotaState(fp, state);
 }
 
 export function getPersistedWorkingChain(apiKey: string): string[] {
     const fp = getKeyFingerprint(apiKey);
-    if (!fp || settings.store.cachedKeyFingerprint !== fp) return [];
-    return sortModelIdsByPower(settings.store.workingModels ?? []);
+    if (!fp) return [];
+    return sortModelIdsByPower(readKeyQuotaState(fp).workingModels ?? []);
+}
+
+export function getAggregatedWorkingChain(apiKeys: readonly string[]): string[] {
+    const combined = new Set<string>();
+    for (const key of apiKeys) {
+        for (const id of getPersistedWorkingChain(key)) {
+            combined.add(id);
+        }
+    }
+    return sortModelIdsByPower(Array.from(combined));
 }
 
 export function getPersistedNoQuotaModels(apiKey: string): string[] {
     const fp = getKeyFingerprint(apiKey);
-    if (!fp || settings.store.cachedKeyFingerprint !== fp) return [];
-    return settings.store.noQuotaModels ?? [];
+    if (!fp) return [];
+    return readKeyQuotaState(fp).noQuotaModels ?? [];
+}
+
+export function getAggregatedNoQuotaModels(apiKeys: readonly string[]): string[] {
+    if (apiKeys.length === 0) return [];
+    if (apiKeys.length === 1) return getPersistedNoQuotaModels(apiKeys[0]);
+
+    let common: Set<string> | null = null;
+    for (const key of apiKeys) {
+        const keySet = new Set(getPersistedNoQuotaModels(key));
+        if (common === null) {
+            common = keySet;
+        } else {
+            for (const id of Array.from(common)) {
+                if (!keySet.has(id)) {
+                    common.delete(id);
+                }
+            }
+        }
+    }
+
+    return common ? Array.from(common) : [];
+}
+
+export function hydratePersistedTranslationCache(): number {
+    if (cacheHydrated) return 0;
+    cacheHydrated = true;
+    return hydrateTranslationCache(settings.store.translationCache ?? "");
+}
+
+export function schedulePersistTranslationCache() {
+    if (cachePersistTimer) {
+        clearTimeout(cachePersistTimer);
+    }
+    cachePersistTimer = setTimeout(() => {
+        cachePersistTimer = undefined;
+        settings.store.translationCache = exportTranslationCache();
+    }, CACHE_PERSIST_DEBOUNCE_MS);
+}
+
+export function flushTranslationCache() {
+    if (cachePersistTimer) {
+        clearTimeout(cachePersistTimer);
+        cachePersistTimer = undefined;
+    }
+    settings.store.translationCache = exportTranslationCache();
+}
+
+export function clearPersistedTranslationCache() {
+    if (cachePersistTimer) {
+        clearTimeout(cachePersistTimer);
+        cachePersistTimer = undefined;
+    }
+    clearTranslationCache();
+    settings.store.translationCache = "";
 }
 
 export function getDisabledModelsSet(): Set<string> {

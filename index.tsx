@@ -12,11 +12,13 @@ import definePlugin from "@utils/types";
 import type { Message } from "@vencord/discord-types";
 import { Menu, React, showToast, UserStore } from "@webpack/common";
 
-import { cleanApiKey, clearModelsCache } from "./api";
+import { clearModelsCache } from "./api";
 import {
     handleChannelSelect,
     handleLoadMessagesSuccess,
     handleMessageCreate,
+    handleMessageDelete,
+    handleMessageUpdate,
     purgeChannelAutoTranslate,
     stopAutoTranslate,
     translateChannelHistory
@@ -30,7 +32,11 @@ import {
 import { EditIcon, SparklesIcon, TranslateIcon } from "./icons";
 import { extractMessageText, parseOutgoingMessage } from "./outgoing";
 import {
-    ensureChecksHydrated,
+    ensureChecksHydratedForKeys,
+    flushTranslationCache,
+    getConfiguredApiKeys,
+    getDiscordMaxMessageLength,
+    hydratePersistedTranslationCache,
     isChannelAutoTranslateEnabled,
     isChannelOutgoingEnabled,
     settings,
@@ -82,6 +88,22 @@ const messageCtxPatch: NavContextMenuPatchCallback = (children, { message }: { m
         const outgoingEnabled = isChannelOutgoingEnabled(message.channel_id);
 
         items.push(
+            <Menu.MenuItem
+                id="vc-gemini-translate-history"
+                label="Перевести последние сообщения"
+                icon={SparklesIcon}
+                leadingAccessory={{ type: "icon", icon: SparklesIcon }}
+                action={() => {
+                    if (getConfiguredApiKeys().length === 0) {
+                        showToast({ text: "Укажите Gemini API Key в настройках плагина.", variant: "critical" });
+                        return;
+                    }
+                    const queued = translateChannelHistory(message.channel_id, undefined, { force: true });
+                    if (queued === 0) {
+                        showToast({ text: "Нет новых сообщений для перевода", variant: "default" });
+                    }
+                }}
+            />,
             <Menu.MenuItem
                 id="vc-gemini-auto-translate-toggle"
                 label={autoEnabled ? "Выключить автоперевод чата" : "Автоперевод этого чата"}
@@ -160,6 +182,8 @@ export default definePlugin({
 
     flux: {
         MESSAGE_CREATE: handleMessageCreate,
+        MESSAGE_UPDATE: handleMessageUpdate,
+        MESSAGE_DELETE: handleMessageDelete,
         CHANNEL_SELECT: handleChannelSelect,
         LOAD_MESSAGES_SUCCESS: handleLoadMessagesSuccess
     },
@@ -184,7 +208,7 @@ export default definePlugin({
             replyOptions?: { messageReference?: { message_id?: string; }; };
         } | undefined)?.replyOptions?.messageReference?.message_id;
 
-        if (!cleanApiKey(settings.store.apiKey ?? "")) {
+        if (getConfiguredApiKeys().length === 0) {
             void copyToClipboard(parsed.text);
             showToast({
                 text: "Укажите Gemini API Key в настройках плагина (оригинал скопирован в буфер).",
@@ -225,17 +249,39 @@ export default definePlugin({
             return { cancel: true };
         }
 
+        const maxLen = getDiscordMaxMessageLength();
+        if (res.text.length > maxLen) {
+            showToast({
+                text: `Перевод длиннее лимита Discord (${res.text.length}/${maxLen}) — открываю предпросмотр`,
+                variant: "default"
+            });
+            const preview = await openOutgoingPreviewModal(
+                channelId,
+                parsed.text,
+                parsed.targetLang,
+                replyToMessageId,
+                res
+            );
+            if (preview.action === "send") {
+                messageObj.content = preview.text;
+                return;
+            }
+            return { cancel: true };
+        }
+
         messageObj.content = res.text;
     },
 
     start() {
-        const key = cleanApiKey(settings.store.apiKey ?? "");
-        if (key) {
-            ensureChecksHydrated(key);
+        hydratePersistedTranslationCache();
+        const keys = getConfiguredApiKeys();
+        if (keys.length > 0) {
+            ensureChecksHydratedForKeys(keys);
         }
     },
 
     stop() {
+        flushTranslationCache();
         stopAutoTranslate();
         clearTranslations();
         clearModelsCache();

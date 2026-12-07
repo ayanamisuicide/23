@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-import { PluginNative } from "@utils/types";
+import type { PluginNative } from "@utils/types";
 
 import type { NativeHttpResult } from "./native";
 
@@ -12,6 +12,7 @@ export const DEFAULT_GEMINI_API_BASE = "https://generativelanguage.googleapis.co
 const MAX_MODEL_PAGES = 10;
 const EXCLUDED_MODEL_RE = /(?:^|-)(?:tts|image|imagen|veo|lyria|embedding|aqa|robotics|transcribe|audio|live|computer-use|deep-research|hydrogen|thinking)(?:-|$)/i;
 const DATED_PREVIEW_RE = /-(?:preview|exp)-\d{2}-\d{2,4}$/i;
+const ABORTED_STATUS = -2;
 
 type ThinkingPreference = "budget0" | "levelMinimal" | "none";
 const thinkingPrefCache = new Map<string, ThinkingPreference>();
@@ -23,7 +24,16 @@ export interface GeminiModel {
     displayName: string;
 }
 
-export type GeminiErrorKind = "no_quota" | "rate_limited" | "overloaded" | "auth" | "safety" | "not_found" | "network" | "api";
+export type GeminiErrorKind =
+    | "no_quota"
+    | "rate_limited"
+    | "overloaded"
+    | "auth"
+    | "safety"
+    | "not_found"
+    | "network"
+    | "api"
+    | "aborted";
 
 const SAFETY_BLOCK_REASONS = new Set([
     "SAFETY",
@@ -40,13 +50,14 @@ export interface GeminiApiError {
     retryAfter?: string;
     retryAfterMs?: number;
     isDailyLimit?: boolean;
+    isLocationBlocked?: boolean;
 }
 
 export type GenerateTextResult =
     | { ok: true; text: string; latencyMs: number; }
     | { ok: false; error: GeminiApiError; };
 
-export type ModelCheckStatus = "ok" | "no_quota" | "rate_limited" | "error";
+export type ModelCheckStatus = "ok" | "no_quota" | "rate_limited" | "error" | "aborted";
 
 export interface ModelCheckResult {
     status: ModelCheckStatus;
@@ -60,11 +71,39 @@ const modelsCache = new Map<string, GeminiModel[]>();
 const inFlightModelFetches = new Map<string, Promise<GeminiModel[]>>();
 const modelChecksCache = new Map<string, Map<string, ModelCheckResult>>();
 const modelCooldowns = new Map<string, Map<string, number>>();
+const keyAuthCooldowns = new Map<string, number>();
 const stateListeners = new Set<() => void>();
 const emptyChecksMap: ReadonlyMap<string, ModelCheckResult> = new Map();
 
 export function cleanApiKey(raw: string): string {
     return raw.trim().replace(/^["']+|["']+$/g, "");
+}
+
+export function parseApiKeys(primary: string, extra?: string): string[] {
+    const seen = new Set<string>();
+    const keys: string[] = [];
+
+    for (const source of [primary, extra ?? ""]) {
+        if (!source) continue;
+        for (const part of source.split(/[\r\n,;]+/)) {
+            const cleaned = cleanApiKey(part);
+            if (!cleaned || seen.has(cleaned)) continue;
+            seen.add(cleaned);
+            keys.push(cleaned);
+        }
+    }
+
+    return keys;
+}
+
+export function createAbortError(): Error {
+    const err = new Error("Отменено");
+    err.name = "AbortError";
+    return err;
+}
+
+export function isAbortError(err: unknown): boolean {
+    return err instanceof Error && err.name === "AbortError";
 }
 
 export function normalizeApiBaseUrl(raw?: string): string {
@@ -188,6 +227,16 @@ export function sortModelIdsByPower(ids: string[]): string[] {
     );
 }
 
+export function applyPreferredModel(ids: readonly string[], preferredModel?: string): string[] {
+    const target = (preferredModel ?? "").trim().replace(/^models\//, "");
+    if (!target || ids.length <= 1) return [...ids];
+
+    const index = ids.indexOf(target);
+    if (index <= 0) return [...ids];
+
+    return [ids[index], ...ids.slice(0, index), ...ids.slice(index + 1)];
+}
+
 export function buildThinkingConfig(modelId: string, fastMode: boolean): Record<string, unknown> | undefined {
     if (!fastMode) return undefined;
 
@@ -260,8 +309,66 @@ export function getCachedModels(apiKey: string, apiBaseUrl?: string): GeminiMode
     return modelsCache.get(getCacheScopeKey(apiKey, apiBaseUrl));
 }
 
+export function getCachedModelsForKeys(apiKeys: readonly string[], apiBaseUrl?: string): GeminiModel[] | undefined {
+    for (const key of apiKeys) {
+        const cached = getCachedModels(key, apiBaseUrl);
+        if (cached) return cached;
+    }
+    return undefined;
+}
+
 export function getModelChecks(apiKey: string): ReadonlyMap<string, ModelCheckResult> {
     return modelChecksCache.get(cleanApiKey(apiKey)) ?? emptyChecksMap;
+}
+
+export function getAggregatedModelChecks(apiKeys: readonly string[]): ReadonlyMap<string, ModelCheckResult> {
+    const cleaned = apiKeys.map(cleanApiKey).filter(Boolean);
+    if (cleaned.length === 0) return emptyChecksMap;
+    if (cleaned.length === 1) return getModelChecks(cleaned[0]);
+
+    const allModelIds = new Set<string>();
+    for (const key of cleaned) {
+        const checks = modelChecksCache.get(key);
+        if (!checks) continue;
+        for (const id of checks.keys()) {
+            allModelIds.add(id);
+        }
+    }
+
+    const result = new Map<string, ModelCheckResult>();
+    for (const id of allModelIds) {
+        let best: ModelCheckResult | undefined;
+        let allNoQuota = true;
+
+        for (const key of cleaned) {
+            const check = modelChecksCache.get(key)?.get(id);
+            if (!check) {
+                allNoQuota = false;
+                continue;
+            }
+            if (check.status !== "no_quota") {
+                allNoQuota = false;
+            }
+            if (check.status === "ok") {
+                best = check;
+                break;
+            }
+            if (!best || (best.status === "no_quota" && check.status !== "no_quota")) {
+                best = check;
+            } else if (best.status === "error" && check.status === "rate_limited") {
+                best = check;
+            }
+        }
+
+        if (best) {
+            if (best.status === "no_quota" && !allNoQuota) {
+                continue;
+            }
+            result.set(id, best);
+        }
+    }
+
+    return result;
 }
 
 function setModelCooldownInternal(trimmedKey: string, normalizedId: string, untilMs: number) {
@@ -297,8 +404,47 @@ export function getModelCooldownRemainingMs(apiKey: string, modelId: string, now
     return Math.max(0, until - now);
 }
 
+export function getMinModelCooldownRemainingMs(
+    apiKeys: readonly string[],
+    modelId: string,
+    now = Date.now()
+): number {
+    const cleaned = apiKeys.map(cleanApiKey).filter(Boolean);
+    if (cleaned.length === 0) return 0;
+
+    let minMs = Number.POSITIVE_INFINITY;
+    for (const key of cleaned) {
+        const rem = getModelCooldownRemainingMs(key, modelId, now);
+        if (rem === 0) return 0;
+        if (rem < minMs) minMs = rem;
+    }
+    return minMs;
+}
+
+export function setKeyAuthCooldown(apiKey: string, durationMs = 5 * 60_000, now = Date.now()) {
+    const trimmedKey = cleanApiKey(apiKey);
+    if (!trimmedKey) return;
+    keyAuthCooldowns.set(trimmedKey, now + Math.max(10_000, durationMs));
+    notifyModelState();
+}
+
+export function getKeyAuthCooldownRemainingMs(apiKey: string, now = Date.now()): number {
+    const trimmedKey = cleanApiKey(apiKey);
+    if (!trimmedKey) return 0;
+    const until = keyAuthCooldowns.get(trimmedKey);
+    if (until === undefined) return 0;
+    const rem = until - now;
+    if (rem <= 0) {
+        keyAuthCooldowns.delete(trimmedKey);
+        return 0;
+    }
+    return rem;
+}
+
 export function clearTemporaryCooldowns(apiKey: string) {
     const trimmedKey = cleanApiKey(apiKey);
+    keyAuthCooldowns.delete(trimmedKey);
+
     const map = modelCooldowns.get(trimmedKey);
     if (map) {
         for (const [modelId, until] of map.entries()) {
@@ -320,8 +466,37 @@ export function clearTemporaryCooldowns(apiKey: string) {
     notifyModelState();
 }
 
+export function clearTemporaryCooldownsForKeys(apiKeys: readonly string[]) {
+    for (const key of apiKeys) {
+        const trimmedKey = cleanApiKey(key);
+        if (!trimmedKey) continue;
+        keyAuthCooldowns.delete(trimmedKey);
+
+        const map = modelCooldowns.get(trimmedKey);
+        if (map) {
+            for (const [modelId, until] of map.entries()) {
+                if (Number.isFinite(until)) {
+                    map.delete(modelId);
+                }
+            }
+        }
+
+        const checks = modelChecksCache.get(trimmedKey);
+        if (checks) {
+            for (const [modelId, check] of checks.entries()) {
+                if (check.status === "rate_limited") {
+                    checks.delete(modelId);
+                }
+            }
+        }
+    }
+
+    notifyModelState();
+}
+
 export function clearAllCooldowns(apiKey: string) {
     const trimmedKey = cleanApiKey(apiKey);
+    keyAuthCooldowns.delete(trimmedKey);
     modelCooldowns.delete(trimmedKey);
     modelChecksCache.delete(trimmedKey);
     notifyModelState();
@@ -354,6 +529,8 @@ export function hydrateModelChecks(apiKey: string, workingModels: string[], noQu
 }
 
 export function recordModelCheck(apiKey: string, modelId: string, result: ModelCheckResult) {
+    if (result.status === "aborted") return;
+
     const trimmedKey = cleanApiKey(apiKey);
     const normalizedId = modelId.trim().replace(/^models\//, "");
     if (!trimmedKey || !normalizedId) return;
@@ -382,11 +559,13 @@ export function clearModelsCache() {
     modelsCache.clear();
     modelChecksCache.clear();
     modelCooldowns.clear();
+    keyAuthCooldowns.clear();
     notifyModelState();
 }
 
 function getNative() {
-    if (IS_WEB) return undefined;
+    if (typeof IS_WEB === "undefined" || IS_WEB) return undefined;
+    if (typeof VencordNative === "undefined") return undefined;
     return VencordNative.pluginHelpers.GeminiTranslate as PluginNative<typeof import("./native")> | undefined;
 }
 
@@ -512,6 +691,14 @@ function extractRetryAfter(data: any, rawMessage: string): { text?: string; ms?:
 }
 
 function parseApiError(status: number, body: string, model?: string): GeminiApiError {
+    if (status === ABORTED_STATUS) {
+        return {
+            kind: "aborted",
+            status,
+            message: "Отменено"
+        };
+    }
+
     if (status === -1) {
         return {
             kind: "network",
@@ -570,9 +757,11 @@ function parseApiError(status: number, body: string, model?: string): GeminiApiE
     }
 
     if (status === 401 || status === 403) {
+        const isLocationBlocked = /user location is not supported/i.test(rawMessage);
         return {
             kind: "auth",
             status,
+            isLocationBlocked,
             message: firstLine
                 ? `Ошибка доступа (${status}): ${firstLine.slice(0, 180)}`
                 : `Неверный API-ключ или нет доступа (HTTP ${status}).`
@@ -596,31 +785,85 @@ function parseApiError(status: number, body: string, model?: string): GeminiApiE
     };
 }
 
-async function fetchWebWithTimeout(url: string, init: RequestInit, timeoutMs: number): Promise<NativeHttpResult> {
+function raceWithAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+    if (!signal) return promise;
+    if (signal.aborted) {
+        promise.catch(() => {});
+        return Promise.reject(createAbortError());
+    }
+
+    return new Promise<T>((resolve, reject) => {
+        const onAbort = () => reject(createAbortError());
+        signal.addEventListener("abort", onAbort, { once: true });
+
+        promise.then(
+            value => {
+                signal.removeEventListener("abort", onAbort);
+                resolve(value);
+            },
+            err => {
+                signal.removeEventListener("abort", onAbort);
+                reject(err);
+            }
+        );
+    });
+}
+
+async function fetchWebWithTimeout(
+    url: string,
+    init: RequestInit,
+    timeoutMs: number,
+    signal?: AbortSignal
+): Promise<NativeHttpResult> {
+    if (signal?.aborted) {
+        return { status: ABORTED_STATUS, body: "Отменено" };
+    }
+
     const controller = new AbortController();
+    let externalAborted = false;
+    const onExternalAbort = () => {
+        externalAborted = true;
+        controller.abort();
+    };
+    signal?.addEventListener("abort", onExternalAbort, { once: true });
+
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
         const res = await fetch(url, { ...init, signal: controller.signal });
         return { status: res.status, body: await res.text() };
     } catch (err) {
+        if (externalAborted || signal?.aborted) {
+            return { status: ABORTED_STATUS, body: "Отменено" };
+        }
         if (err instanceof Error && err.name === "AbortError") {
             return { status: -1, body: "Превышено время ожидания ответа (таймаут)" };
         }
         return { status: -1, body: err instanceof Error ? err.message : String(err) };
     } finally {
         clearTimeout(timer);
+        signal?.removeEventListener("abort", onExternalAbort);
     }
 }
 
 async function requestModelsPage(
     apiKey: string,
     pageToken?: string,
-    apiBaseUrl?: string
+    apiBaseUrl?: string,
+    signal?: AbortSignal
 ): Promise<NativeHttpResult> {
+    if (signal?.aborted) {
+        return { status: ABORTED_STATUS, body: "Отменено" };
+    }
+
     const native = getNative();
     if (native) {
-        return native.listModels(apiKey, pageToken, apiBaseUrl);
+        try {
+            return await raceWithAbort(native.listModels(apiKey, pageToken, apiBaseUrl), signal);
+        } catch (err) {
+            if (isAbortError(err)) return { status: ABORTED_STATUS, body: "Отменено" };
+            return { status: -1, body: err instanceof Error ? err.message : String(err) };
+        }
     }
 
     const params = new URLSearchParams({ pageSize: "1000" });
@@ -635,7 +878,8 @@ async function requestModelsPage(
             method: "GET",
             headers: { "x-goog-api-key": apiKey }
         },
-        15_000
+        15_000,
+        signal
     );
 }
 
@@ -644,11 +888,24 @@ async function requestGenerateContent(
     model: string,
     payload: string,
     apiBaseUrl?: string,
-    timeoutMs = 30_000
+    timeoutMs = 30_000,
+    signal?: AbortSignal
 ): Promise<NativeHttpResult> {
+    if (signal?.aborted) {
+        return { status: ABORTED_STATUS, body: "Отменено" };
+    }
+
     const native = getNative();
     if (native) {
-        return native.generateContent(apiKey, model, payload, apiBaseUrl, timeoutMs);
+        try {
+            return await raceWithAbort(
+                native.generateContent(apiKey, model, payload, apiBaseUrl, timeoutMs),
+                signal
+            );
+        } catch (err) {
+            if (isAbortError(err)) return { status: ABORTED_STATUS, body: "Отменено" };
+            return { status: -1, body: err instanceof Error ? err.message : String(err) };
+        }
     }
 
     const base = normalizeApiBaseUrl(apiBaseUrl);
@@ -662,15 +919,19 @@ async function requestGenerateContent(
             },
             body: payload
         },
-        timeoutMs
+        timeoutMs,
+        signal
     );
 }
 
 export async function fetchAvailableModels(
     apiKey: string,
     force = false,
-    apiBaseUrl?: string
+    apiBaseUrl?: string,
+    signal?: AbortSignal
 ): Promise<GeminiModel[]> {
+    if (signal?.aborted) throw createAbortError();
+
     const trimmedKey = cleanApiKey(apiKey);
     if (!trimmedKey) return [];
 
@@ -681,7 +942,7 @@ export async function fetchAvailableModels(
 
     const existing = inFlightModelFetches.get(scopeKey);
     if (existing) {
-        return existing;
+        return raceWithAbort(existing, signal);
     }
 
     const fetchPromise = (async () => {
@@ -689,7 +950,10 @@ export async function fetchAvailableModels(
         let pageToken: string | undefined;
 
         for (let page = 0; page < MAX_MODEL_PAGES; page++) {
-            const { status, body } = await requestModelsPage(trimmedKey, pageToken, apiBaseUrl);
+            const { status, body } = await requestModelsPage(trimmedKey, pageToken, apiBaseUrl, signal);
+            if (status === ABORTED_STATUS || signal?.aborted) {
+                throw createAbortError();
+            }
             if (status < 200 || status >= 300) {
                 throw new Error(parseApiError(status, body).message);
             }
@@ -736,12 +1000,51 @@ export async function fetchAvailableModels(
     inFlightModelFetches.set(scopeKey, fetchPromise);
 
     try {
-        return await fetchPromise;
+        return await raceWithAbort(fetchPromise, signal);
     } finally {
         if (inFlightModelFetches.get(scopeKey) === fetchPromise) {
             inFlightModelFetches.delete(scopeKey);
         }
     }
+}
+
+export async function fetchAvailableModelsForKeys(
+    apiKeys: readonly string[],
+    force = false,
+    apiBaseUrl?: string,
+    signal?: AbortSignal
+): Promise<GeminiModel[]> {
+    if (signal?.aborted) throw createAbortError();
+
+    const cleaned = apiKeys.map(cleanApiKey).filter(Boolean);
+    if (cleaned.length === 0) return [];
+
+    if (!force) {
+        const cached = getCachedModelsForKeys(cleaned, apiBaseUrl);
+        if (cached) return cached;
+    }
+
+    let lastError: unknown;
+    for (const key of cleaned) {
+        if (signal?.aborted) throw createAbortError();
+        try {
+            const list = await fetchAvailableModels(key, force, apiBaseUrl, signal);
+            for (const otherKey of cleaned) {
+                if (otherKey !== key) {
+                    modelsCache.set(getCacheScopeKey(otherKey, apiBaseUrl), list);
+                }
+            }
+            return list;
+        } catch (err) {
+            if (isAbortError(err) || signal?.aborted) throw createAbortError();
+            lastError = err;
+            if (err instanceof Error && /user location is not supported/i.test(err.message)) {
+                throw err;
+            }
+        }
+    }
+
+    throw lastError instanceof Error ? lastError : new Error("Не удалось загрузить список моделей");
 }
 
 function buildProbePayload(thinkingConfig?: Record<string, unknown>): string {
@@ -769,8 +1072,13 @@ export async function testModel(
     apiKey: string,
     model: string,
     apiBaseUrl?: string,
-    fastMode = true
+    fastMode = true,
+    signal?: AbortSignal
 ): Promise<ModelCheckResult> {
+    if (signal?.aborted) {
+        return { status: "aborted", message: "Отменено" };
+    }
+
     const trimmedKey = cleanApiKey(apiKey);
     const normalizedModel = model.trim().replace(/^models\//, "");
 
@@ -780,8 +1088,13 @@ export async function testModel(
         normalizedModel,
         buildProbePayload(initialThinking),
         apiBaseUrl,
-        12_000
+        12_000,
+        signal
     );
+
+    if (response.status === ABORTED_STATUS || signal?.aborted) {
+        return { status: "aborted", message: "Отменено" };
+    }
 
     if (response.status === 400 && initialThinking && isThinkingConfigError(response.body)) {
         const alt = getAlternativeThinkingConfig(initialThinking);
@@ -791,8 +1104,12 @@ export async function testModel(
                 normalizedModel,
                 buildProbePayload(alt.config),
                 apiBaseUrl,
-                12_000
+                12_000,
+                signal
             );
+            if (response.status === ABORTED_STATUS || signal?.aborted) {
+                return { status: "aborted", message: "Отменено" };
+            }
             if (response.status >= 200 && response.status < 300) {
                 thinkingPrefCache.set(normalizedModel, alt.pref);
             }
@@ -805,8 +1122,12 @@ export async function testModel(
                 normalizedModel,
                 buildProbePayload(undefined),
                 apiBaseUrl,
-                12_000
+                12_000,
+                signal
             );
+            if (response.status === ABORTED_STATUS || signal?.aborted) {
+                return { status: "aborted", message: "Отменено" };
+            }
         }
     }
 
@@ -820,6 +1141,9 @@ export async function testModel(
             : { status: "error", message: "Некорректный ответ API (не JSON)" };
     } else {
         const err = parseApiError(status, body, normalizedModel);
+        if (err.kind === "aborted") {
+            return { status: "aborted", message: "Отменено" };
+        }
         if (err.kind === "no_quota") {
             result = { status: "no_quota", message: err.message };
         } else if (err.kind === "rate_limited" || err.kind === "overloaded") {
@@ -851,7 +1175,15 @@ export async function generateGeminiText(params: {
     responseMimeType?: string;
     timeoutMs?: number;
     temperature?: number;
+    signal?: AbortSignal;
 }): Promise<GenerateTextResult> {
+    if (params.signal?.aborted) {
+        return {
+            ok: false,
+            error: { kind: "aborted", status: ABORTED_STATUS, message: "Отменено" }
+        };
+    }
+
     const trimmedKey = cleanApiKey(params.apiKey);
     const normalizedModel = params.model.trim().replace(/^models\//, "");
     const startedAt = Date.now();
@@ -879,8 +1211,16 @@ export async function generateGeminiText(params: {
         normalizedModel,
         buildPayload(initialThinking, params.responseMimeType),
         params.apiBaseUrl,
-        timeoutMs
+        timeoutMs,
+        params.signal
     );
+
+    if (response.status === ABORTED_STATUS || params.signal?.aborted) {
+        return {
+            ok: false,
+            error: { kind: "aborted", status: ABORTED_STATUS, message: "Отменено" }
+        };
+    }
 
     if (response.status === 400 && initialThinking && isThinkingConfigError(response.body)) {
         const alt = getAlternativeThinkingConfig(initialThinking);
@@ -890,8 +1230,15 @@ export async function generateGeminiText(params: {
                 normalizedModel,
                 buildPayload(alt.config, params.responseMimeType),
                 params.apiBaseUrl,
-                timeoutMs
+                timeoutMs,
+                params.signal
             );
+            if (response.status === ABORTED_STATUS || params.signal?.aborted) {
+                return {
+                    ok: false,
+                    error: { kind: "aborted", status: ABORTED_STATUS, message: "Отменено" }
+                };
+            }
             if (response.status >= 200 && response.status < 300) {
                 thinkingPrefCache.set(normalizedModel, alt.pref);
             }
@@ -912,14 +1259,24 @@ export async function generateGeminiText(params: {
             normalizedModel,
             buildPayload(undefined, undefined),
             params.apiBaseUrl,
-            timeoutMs
+            timeoutMs,
+            params.signal
         );
+        if (response.status === ABORTED_STATUS || params.signal?.aborted) {
+            return {
+                ok: false,
+                error: { kind: "aborted", status: ABORTED_STATUS, message: "Отменено" }
+            };
+        }
     }
 
     const { status, body } = response;
 
     if (status < 200 || status >= 300) {
         const error = parseApiError(status, body, normalizedModel);
+        if (error.kind === "aborted") {
+            return { ok: false, error };
+        }
         if (error.kind === "no_quota") {
             recordModelCheck(trimmedKey, normalizedModel, { status: "no_quota", message: error.message });
         } else if (error.kind === "rate_limited") {

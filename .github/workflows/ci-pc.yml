@@ -1,0 +1,142 @@
+name: PC Plugin CI
+
+on:
+  push:
+    branches: [pc]
+  pull_request:
+    branches: [pc]
+
+jobs:
+  test-and-typecheck:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run unit tests
+        run: node --experimental-strip-types --test tests/*.test.mjs
+
+      - name: Typecheck TS/TSX files
+        run: |
+          npm install --no-save typescript@5 @types/react@18
+          cat <<'EOF' > /tmp/vencord-stubs.d.ts
+          declare const IS_WEB: boolean;
+          declare const VencordNative: {
+              pluginHelpers: Record<string, any>;
+              native: { openExternal(url: string): Promise<void>; };
+          };
+          declare module "*.css" {}
+          declare module "electron" {
+              export interface IpcMainInvokeEvent {}
+              export const net: { fetch?: typeof fetch };
+          }
+          declare module "@utils/types" {
+              import type { ComponentType } from "react";
+              export type PluginNative<T> = {
+                  [K in keyof T]: T[K] extends (event: any, ...args: infer A) => infer R ? (...args: A) => R : never;
+              };
+              export type IconComponent = ComponentType<{ width?: number; height?: number; className?: string; }>;
+              export const OptionType: { COMPONENT: number; CUSTOM: number; };
+              export default function definePlugin(def: any): any;
+          }
+          declare module "@utils/clipboard" {
+              export function copyToClipboard(text: string): Promise<void>;
+          }
+          declare module "@vencord/discord-types" {
+              export interface Message {
+                  id: string;
+                  channel_id: string;
+                  content: string;
+                  author?: { id?: string; username?: string; globalName?: string; bot?: boolean; };
+                  embeds?: any[];
+                  timestamp?: any;
+                  messageSnapshots?: Array<{ message?: { content?: string; embeds?: any[]; }; }>;
+              }
+              export interface RenderModalProps {
+                  onClose: () => void;
+                  transitionState?: number;
+              }
+          }
+          declare module "@api/Settings" {
+              export function definePluginSettings<T extends Record<string, any>>(def: T): {
+                  store: Record<string, any>;
+                  use: (keys?: readonly string[]) => Record<string, any>;
+                  withPrivateSettings: <P extends Record<string, any>>() => {
+                      store: { [K in keyof T]: T[K] extends { default: infer D } ? D : any } & P;
+                      use: (keys?: ReadonlyArray<keyof T | keyof P>) => ({ [K in keyof T]: T[K] extends { default: infer D } ? D : any } & P);
+                  };
+              };
+          }
+          declare module "@api/ContextMenu" {
+              export type NavContextMenuPatchCallback = (children: any[], props: any) => void;
+              export function findGroupChildrenByChildId(id: string, children: any[]): any[] | null;
+          }
+          declare module "@api/ChatButtons" {
+              import type { ComponentType, MouseEvent, ReactNode } from "react";
+              export const ChatBarButton: ComponentType<{
+                  tooltip?: string;
+                  onClick?: (e: MouseEvent) => void;
+                  onContextMenu?: (e: MouseEvent) => void;
+                  children?: ReactNode;
+              }>;
+              export type ChatBarButtonFactory = ComponentType<{ channel: { id: string; }; isMainChat: boolean; }>;
+          }
+          declare module "@components/Button" {
+              import type { ComponentType, ReactNode } from "react";
+              export const Button: ComponentType<{
+                  size?: string;
+                  variant?: string;
+                  disabled?: boolean;
+                  className?: string;
+                  onClick?: () => void;
+                  children?: ReactNode;
+              }>;
+          }
+          declare module "@components/Icons" {
+              import type { ComponentType } from "react";
+              export const OpenExternalIcon: ComponentType<{ className?: string; }>;
+          }
+          declare module "@components/Switch" {
+              import type { ComponentType } from "react";
+              export const Switch: ComponentType<{
+                  checked: boolean;
+                  disabled?: boolean;
+                  onChange: (value: boolean) => void;
+              }>;
+          }
+          declare module "@webpack" {
+              export function findStoreLazy(name: string): any;
+          }
+          declare module "@webpack/common" {
+              import * as ReactNS from "react";
+              export const React: typeof ReactNS;
+              export const useCallback: typeof ReactNS.useCallback;
+              export const useEffect: typeof ReactNS.useEffect;
+              export const useMemo: typeof ReactNS.useMemo;
+              export const useRef: typeof ReactNS.useRef;
+              export const useState: typeof ReactNS.useState;
+              export const ChannelStore: any;
+              export const GuildStore: any;
+              export const MessageActions: { editMessage(channelId: string, messageId: string, body: { content: string; }): Promise<void>; };
+              export const MessageStore: any;
+              export const SelectedChannelStore: { getChannelId(): string | undefined; };
+              export const UserStore: {
+                  getCurrentUser(): { id?: string; premiumType?: number; } | undefined;
+                  getUser(id: string): { username?: string; globalName?: string; } | undefined;
+              };
+              export const Menu: { MenuItem: ReactNS.ComponentType<any>; };
+              export const Modal: ReactNS.ComponentType<any>;
+              export const Parser: { parse(text: string): ReactNS.ReactNode; };
+              export const Popout: ReactNS.ComponentType<any>;
+              export const SearchableSelect: ReactNS.ComponentType<any>;
+              export function openModal(render: (props: any) => ReactNS.ReactNode): void;
+              export function showToast(opts: { text: string; variant?: string; }): void;
+          }
+          EOF
+          npx tsc --noEmit --strict --noImplicitAny false --target ES2022 --module ESNext --moduleResolution bundler --jsx react --skipLibCheck --lib ES2022,DOM /tmp/vencord-stubs.d.ts *.ts *.tsx

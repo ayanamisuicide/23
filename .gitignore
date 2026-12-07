@@ -1,0 +1,5 @@
+node_modules/
+dist/
+src/unbound-*.d.ts
+*.log
+.DS_Store
