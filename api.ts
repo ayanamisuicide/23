@@ -1,0 +1,709 @@
+/*
+ * Vencord, a Discord client mod
+ * Copyright (c) 2026 Vendicated and contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+import { PluginNative } from "@utils/types";
+
+import type { NativeHttpResult } from "./native";
+import { protectDiscordTokens, restoreDiscordTokens } from "./outgoing";
+
+const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta";
+const MAX_MODEL_PAGES = 10;
+const EXCLUDED_MODEL_RE = /(?:^|-)(?:tts|image|imagen|veo|lyria|embedding|aqa|robotics|transcribe|audio|live|computer-use|deep-research|hydrogen)(?:-|$)/i;
+
+export interface GeminiModel {
+    id: string;
+    displayName: string;
+}
+
+export type GeminiErrorKind = "no_quota" | "rate_limited" | "overloaded" | "auth" | "not_found" | "network" | "api";
+
+export interface GeminiApiError {
+    kind: GeminiErrorKind;
+    status: number;
+    message: string;
+    retryAfter?: string;
+    retryAfterMs?: number;
+    isDailyLimit?: boolean;
+}
+
+export type TranslateResult =
+    | { ok: true; text: string; }
+    | { ok: false; error: GeminiApiError; };
+
+export type ModelCheckStatus = "ok" | "no_quota" | "rate_limited" | "error";
+
+export interface ModelCheckResult {
+    status: ModelCheckStatus;
+    message: string;
+    retryAfter?: string;
+    retryAfterMs?: number;
+    isDailyLimit?: boolean;
+}
+
+const modelsCache = new Map<string, GeminiModel[]>();
+const modelChecksCache = new Map<string, Map<string, ModelCheckResult>>();
+const modelCooldowns = new Map<string, Map<string, number>>();
+const stateListeners = new Set<() => void>();
+const emptyChecksMap: ReadonlyMap<string, ModelCheckResult> = new Map();
+
+export function notifyModelState() {
+    for (const cb of stateListeners) {
+        cb();
+    }
+}
+
+export function subscribeModelState(cb: () => void): () => void {
+    stateListeners.add(cb);
+    return () => {
+        stateListeners.delete(cb);
+    };
+}
+
+export function isTextChatModel(modelId: string): boolean {
+    return !EXCLUDED_MODEL_RE.test(modelId);
+}
+
+export function getKeyFingerprint(apiKey: string): string {
+    const trimmed = apiKey.trim();
+    if (!trimmed) return "";
+
+    let hash = 2166136261;
+    for (let i = 0; i < trimmed.length; i++) {
+        hash ^= trimmed.charCodeAt(i);
+        hash = Math.imul(hash, 16777619);
+    }
+
+    return `${trimmed.length}:${(hash >>> 0).toString(36)}`;
+}
+
+export function getModelRank(id: string): number {
+    const lower = id.toLowerCase();
+    const isPreview = /(?:^|-)(?:preview|exp|experimental)(?:-|$)/.test(lower);
+    const isLatestAlias = /-latest$/.test(lower);
+    const stabilityBonus = (isPreview ? -2 : 0) + (isLatestAlias ? -3 : 0);
+
+    if (lower.startsWith("gemini-")) {
+        const verMatch = /^gemini-(\d+(?:\.\d+)?)/.exec(lower);
+        const version = verMatch ? parseFloat(verMatch[1]) : 0;
+        const isLite = /(?:^|-)lite(?:-|$)/.test(lower);
+        const isFlash = /(?:^|-)flash(?:-|$)/.test(lower);
+        const isPro = /(?:^|-)(?:pro|ultra)(?:-|$)/.test(lower);
+        const isGen4Top = version >= 4 && !isFlash && !isLite;
+
+        if (isGen4Top || isPro) {
+            const tierBonus = /(?:ultra|argon|carbon|neon)/.test(lower)
+                ? 30
+                : isPro
+                    ? 25
+                    : 20;
+            return 50_000 + Math.round(version * 100) + tierBonus + stabilityBonus;
+        }
+
+        if (isFlash && !isLite) {
+            return 40_000 + Math.round(version * 100) + stabilityBonus;
+        }
+
+        if (isLite) {
+            return 30_000 + Math.round(version * 100) + stabilityBonus;
+        }
+
+        return 25_000 + Math.round(version * 100) + stabilityBonus;
+    }
+
+    if (lower.startsWith("gemma-")) {
+        const verMatch = /^gemma-(\d+(?:\.\d+)?)/.exec(lower);
+        const version = verMatch ? parseFloat(verMatch[1]) : 0;
+        const paramMatch = /-(\d+)b(?:-|$)/.exec(lower);
+        const params = paramMatch ? parseInt(paramMatch[1], 10) : 0;
+        return 10_000 + Math.round(version * 1000) + params + stabilityBonus;
+    }
+
+    return 1_000 + stabilityBonus;
+}
+
+export function sortModelIdsByPower(ids: string[]): string[] {
+    const unique = Array.from(new Set(
+        ids
+            .map(id => id.trim().replace(/^models\//, ""))
+            .filter(id => Boolean(id) && isTextChatModel(id))
+    ));
+
+    return unique.sort((a, b) =>
+        getModelRank(b) - getModelRank(a) || b.localeCompare(a, undefined, { numeric: true })
+    );
+}
+
+export function getCachedModels(apiKey: string): GeminiModel[] | undefined {
+    return modelsCache.get(apiKey.trim());
+}
+
+export function getModelChecks(apiKey: string): ReadonlyMap<string, ModelCheckResult> {
+    return modelChecksCache.get(apiKey.trim()) ?? emptyChecksMap;
+}
+
+function setModelCooldownInternal(trimmedKey: string, normalizedId: string, untilMs: number) {
+    if (!trimmedKey || !normalizedId) return;
+
+    let map = modelCooldowns.get(trimmedKey);
+    if (untilMs <= 0) {
+        map?.delete(normalizedId);
+        return;
+    }
+
+    if (!map) {
+        map = new Map();
+        modelCooldowns.set(trimmedKey, map);
+    }
+
+    map.set(normalizedId, untilMs);
+}
+
+export function setModelCooldown(apiKey: string, modelId: string, untilMs: number) {
+    const trimmedKey = apiKey.trim();
+    const normalizedId = modelId.trim().replace(/^models\//, "");
+    setModelCooldownInternal(trimmedKey, normalizedId, untilMs);
+    notifyModelState();
+}
+
+export function getModelCooldownRemainingMs(apiKey: string, modelId: string, now = Date.now()): number {
+    const trimmedKey = apiKey.trim();
+    const normalizedId = modelId.trim().replace(/^models\//, "");
+    const until = modelCooldowns.get(trimmedKey)?.get(normalizedId);
+    if (until === undefined) return 0;
+    if (!Number.isFinite(until)) return Number.POSITIVE_INFINITY;
+    return Math.max(0, until - now);
+}
+
+export function clearTemporaryCooldowns(apiKey: string) {
+    const trimmedKey = apiKey.trim();
+    const map = modelCooldowns.get(trimmedKey);
+    if (!map) return;
+
+    for (const [modelId, until] of map.entries()) {
+        if (Number.isFinite(until)) {
+            map.delete(modelId);
+        }
+    }
+
+    const checks = modelChecksCache.get(trimmedKey);
+    if (checks) {
+        for (const [modelId, check] of checks.entries()) {
+            if (check.status === "rate_limited") {
+                checks.delete(modelId);
+            }
+        }
+    }
+
+    notifyModelState();
+}
+
+export function clearAllCooldowns(apiKey: string) {
+    const trimmedKey = apiKey.trim();
+    modelCooldowns.delete(trimmedKey);
+    modelChecksCache.delete(trimmedKey);
+    notifyModelState();
+}
+
+export function hydrateModelChecks(apiKey: string, workingModels: string[], noQuotaModels: string[]) {
+    const trimmedKey = apiKey.trim();
+    if (!trimmedKey) return;
+
+    let checks = modelChecksCache.get(trimmedKey);
+    if (!checks) {
+        checks = new Map();
+        modelChecksCache.set(trimmedKey, checks);
+    }
+
+    for (const rawId of workingModels) {
+        const id = rawId.trim().replace(/^models\//, "");
+        if (!id || !isTextChatModel(id) || checks.has(id)) continue;
+        checks.set(id, { status: "ok", message: "Модель работает" });
+    }
+
+    for (const rawId of noQuotaModels) {
+        const id = rawId.trim().replace(/^models\//, "");
+        if (!id || checks.has(id)) continue;
+        checks.set(id, { status: "no_quota", message: "Нет квоты (limit: 0)" });
+        setModelCooldownInternal(trimmedKey, id, Number.POSITIVE_INFINITY);
+    }
+
+    notifyModelState();
+}
+
+export function recordModelCheck(apiKey: string, modelId: string, result: ModelCheckResult) {
+    const trimmedKey = apiKey.trim();
+    const normalizedId = modelId.trim().replace(/^models\//, "");
+    if (!trimmedKey || !normalizedId) return;
+
+    let map = modelChecksCache.get(trimmedKey);
+    if (!map) {
+        map = new Map();
+        modelChecksCache.set(trimmedKey, map);
+    }
+
+    map.set(normalizedId, result);
+
+    if (result.status === "ok") {
+        setModelCooldownInternal(trimmedKey, normalizedId, 0);
+    } else if (result.status === "no_quota") {
+        setModelCooldownInternal(trimmedKey, normalizedId, Number.POSITIVE_INFINITY);
+    } else if (result.status === "rate_limited") {
+        const delayMs = Math.max(15_000, result.retryAfterMs ?? 60_000);
+        setModelCooldownInternal(trimmedKey, normalizedId, Date.now() + delayMs);
+    }
+
+    notifyModelState();
+}
+
+export function clearModelsCache() {
+    modelsCache.clear();
+    modelChecksCache.clear();
+    modelCooldowns.clear();
+    notifyModelState();
+}
+
+function getNative() {
+    if (IS_WEB) return undefined;
+    return VencordNative.pluginHelpers.GeminiTranslate as PluginNative<typeof import("./native")> | undefined;
+}
+
+function parseJsonSafe(body: string): any {
+    try {
+        return JSON.parse(body);
+    } catch {
+        return null;
+    }
+}
+
+export function getPacificDayKey(now = new Date()): string {
+    try {
+        return new Intl.DateTimeFormat("en-CA", {
+            timeZone: "America/Los_Angeles",
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit"
+        }).format(now);
+    } catch {
+        return now.toISOString().slice(0, 10);
+    }
+}
+
+export function getMsUntilPacificMidnight(now = new Date()): number {
+    try {
+        const parts = new Intl.DateTimeFormat("en-US", {
+            timeZone: "America/Los_Angeles",
+            hour12: false,
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit"
+        }).formatToParts(now);
+
+        const hour = Number(parts.find(p => p.type === "hour")?.value ?? 0) % 24;
+        const minute = Number(parts.find(p => p.type === "minute")?.value ?? 0);
+        const second = Number(parts.find(p => p.type === "second")?.value ?? 0);
+        const elapsedSec = (hour * 3600) + (minute * 60) + second;
+        return Math.max(60_000, (86_400 - elapsedSec) * 1000);
+    } catch {
+        return 12 * 3600 * 1000;
+    }
+}
+
+export function estimateFreeRpd(modelId: string): number | undefined {
+    const lower = modelId.toLowerCase();
+    if (lower.startsWith("gemma-")) {
+        return 14_400;
+    }
+
+    if (lower.startsWith("gemini-")) {
+        if (/(?:^|-)lite(?:-|$)/.test(lower)) {
+            return 500;
+        }
+        if (/(?:^|-)flash(?:-|$)/.test(lower)) {
+            return 20;
+        }
+    }
+
+    return undefined;
+}
+
+export function formatCompactCount(count: number): string {
+    if (count >= 1000) {
+        const k = count / 1000;
+        return `${Number.isInteger(k) ? k : k.toFixed(1)}K`;
+    }
+
+    return String(count);
+}
+
+export function formatDurationMs(ms: number): string {
+    const totalSec = Math.max(1, Math.ceil(ms / 1000));
+    if (totalSec >= 3600) {
+        const hours = Math.floor(totalSec / 3600);
+        const minutes = Math.floor((totalSec % 3600) / 60);
+        return minutes > 0 ? `${hours}ч ${minutes}м` : `${hours}ч`;
+    }
+
+    if (totalSec >= 60) {
+        const minutes = Math.floor(totalSec / 60);
+        const seconds = totalSec % 60;
+        return seconds > 0 ? `${minutes}м ${seconds}с` : `${minutes}м`;
+    }
+
+    return `${totalSec}с`;
+}
+
+function parseRetryDelayMs(raw: string): number | undefined {
+    const compound = /^(?:(\d+)h)?(?:(\d+)m)?(\d+(?:\.\d+)?)s$/i.exec(raw.trim());
+    if (!compound) return undefined;
+
+    const hours = Number(compound[1] ?? 0);
+    const minutes = Number(compound[2] ?? 0);
+    const seconds = Number(compound[3] ?? 0);
+    const totalMs = Math.round(((hours * 3600) + (minutes * 60) + seconds) * 1000);
+    return Number.isFinite(totalMs) && totalMs > 0 ? totalMs : undefined;
+}
+
+function formatRetryDelay(raw: string): string {
+    const ms = parseRetryDelayMs(raw);
+    return ms !== undefined ? formatDurationMs(ms) : raw;
+}
+
+function extractRetryAfter(data: any, rawMessage: string): { text?: string; ms?: number; } {
+    const details = Array.isArray(data?.error?.details) ? data.error.details : [];
+    for (const detail of details) {
+        if (typeof detail?.retryDelay === "string" && detail.retryDelay) {
+            return {
+                text: formatRetryDelay(detail.retryDelay),
+                ms: parseRetryDelayMs(detail.retryDelay)
+            };
+        }
+    }
+
+    const match = /Please retry in ([0-9a-z.]+s)/i.exec(rawMessage);
+    if (!match) return {};
+
+    return {
+        text: formatRetryDelay(match[1]),
+        ms: parseRetryDelayMs(match[1])
+    };
+}
+
+function parseApiError(status: number, body: string, model?: string): GeminiApiError {
+    if (status === -1) {
+        return {
+            kind: "network",
+            status,
+            message: body || "Ошибка сети"
+        };
+    }
+
+    const data = parseJsonSafe(body);
+    const rawMessage = typeof data?.error?.message === "string" ? data.error.message : "";
+    const { text: retryAfter, ms: retryAfterMs } = extractRetryAfter(data, rawMessage);
+    const firstLine = rawMessage.split(/\r?\n/)[0]?.trim() || "";
+
+    if (status === 429 || data?.error?.status === "RESOURCE_EXHAUSTED") {
+        if (/\blimit:\s*0\b/i.test(rawMessage)) {
+            return {
+                kind: "no_quota",
+                status,
+                message: `Нет квоты (limit: 0) для ${model ?? "этой модели"} на текущем тарифе. Выберите другую модель (например, Flash) или проверьте биллинг.`
+            };
+        }
+
+        const isDailyLimit = /per day|requests_per_day/i.test(rawMessage)
+            || (retryAfterMs !== undefined && retryAfterMs >= 30 * 60 * 1000);
+        const effectiveRetryMs = isDailyLimit && !retryAfterMs
+            ? getMsUntilPacificMidnight()
+            : retryAfterMs;
+        const effectiveRetryText = retryAfter ?? (effectiveRetryMs !== undefined ? formatDurationMs(effectiveRetryMs) : undefined);
+
+        return {
+            kind: "rate_limited",
+            status,
+            retryAfter: effectiveRetryText,
+            retryAfterMs: effectiveRetryMs,
+            isDailyLimit,
+            message: isDailyLimit
+                ? `Дневной лимит запросов исчерпан (429)${model ? ` для ${model}` : ""}${effectiveRetryText ? ` — сброс через ${effectiveRetryText}` : ""}.`
+                : `Превышен лимит запросов (429)${model ? ` для ${model}` : ""}${effectiveRetryText ? ` — повторите через ${effectiveRetryText}` : ""}.`
+        };
+    }
+
+    if (
+        status === 502
+        || status === 503
+        || status === 504
+        || data?.error?.status === "UNAVAILABLE"
+        || /high demand|overloaded|temporarily unavailable/i.test(rawMessage)
+    ) {
+        return {
+            kind: "overloaded",
+            status,
+            retryAfter,
+            retryAfterMs,
+            message: `Модель${model ? ` ${model}` : ""} временно перегружена (HTTP ${status})${retryAfter ? ` — повторите через ${retryAfter}` : ""}.`
+        };
+    }
+
+    if (status === 401 || status === 403) {
+        return {
+            kind: "auth",
+            status,
+            message: firstLine
+                ? `Ошибка доступа (${status}): ${firstLine.slice(0, 180)}`
+                : `Неверный API-ключ или нет доступа (HTTP ${status}).`
+        };
+    }
+
+    if (status === 404) {
+        return {
+            kind: "not_found",
+            status,
+            message: `Модель ${model ?? ""} не найдена (404). Выберите другую модель в настройках.`
+        };
+    }
+
+    return {
+        kind: "api",
+        status,
+        message: firstLine
+            ? firstLine.slice(0, 200)
+            : `HTTP ${status}${body ? `: ${body.slice(0, 150)}` : ""}`
+    };
+}
+
+async function requestModelsPage(apiKey: string, pageToken?: string): Promise<NativeHttpResult> {
+    const native = getNative();
+    if (native) {
+        return native.listModels(apiKey, pageToken);
+    }
+
+    const params = new URLSearchParams({ pageSize: "1000" });
+    if (pageToken) {
+        params.set("pageToken", pageToken);
+    }
+
+    try {
+        const res = await fetch(`${GEMINI_API_BASE}/models?${params.toString()}`, {
+            method: "GET",
+            headers: { "x-goog-api-key": apiKey }
+        });
+
+        return { status: res.status, body: await res.text() };
+    } catch (err) {
+        return { status: -1, body: String(err) };
+    }
+}
+
+async function requestGenerateContent(apiKey: string, model: string, payload: string): Promise<NativeHttpResult> {
+    const native = getNative();
+    if (native) {
+        return native.generateContent(apiKey, model, payload);
+    }
+
+    try {
+        const res = await fetch(`${GEMINI_API_BASE}/models/${encodeURIComponent(model)}:generateContent`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "x-goog-api-key": apiKey
+            },
+            body: payload
+        });
+
+        return { status: res.status, body: await res.text() };
+    } catch (err) {
+        return { status: -1, body: String(err) };
+    }
+}
+
+export async function fetchAvailableModels(apiKey: string, force = false): Promise<GeminiModel[]> {
+    const trimmedKey = apiKey.trim();
+    if (!trimmedKey) return [];
+
+    if (!force && modelsCache.has(trimmedKey)) {
+        return modelsCache.get(trimmedKey)!;
+    }
+
+    const collected = new Map<string, GeminiModel>();
+    let pageToken: string | undefined;
+
+    for (let page = 0; page < MAX_MODEL_PAGES; page++) {
+        const { status, body } = await requestModelsPage(trimmedKey, pageToken);
+        if (status < 200 || status >= 300) {
+            throw new Error(parseApiError(status, body).message);
+        }
+
+        const data = parseJsonSafe(body);
+        if (!data || typeof data !== "object") {
+            throw new Error("Некорректный ответ API (не JSON)");
+        }
+
+        const rawModels = Array.isArray(data.models) ? data.models : [];
+        for (const item of rawModels) {
+            if (typeof item?.name !== "string") continue;
+            if (!Array.isArray(item.supportedGenerationMethods) || !item.supportedGenerationMethods.includes("generateContent")) {
+                continue;
+            }
+
+            const id = item.name.replace(/^models\//, "");
+            if (!isTextChatModel(id)) continue;
+
+            if (!collected.has(id)) {
+                collected.set(id, {
+                    id,
+                    displayName: typeof item.displayName === "string" && item.displayName ? item.displayName : id
+                });
+            }
+        }
+
+        if (typeof data.nextPageToken === "string" && data.nextPageToken) {
+            pageToken = data.nextPageToken;
+        } else {
+            break;
+        }
+    }
+
+    const sorted = Array.from(collected.values()).sort((a, b) =>
+        getModelRank(b.id) - getModelRank(a.id) || b.id.localeCompare(a.id, undefined, { numeric: true })
+    );
+
+    modelsCache.set(trimmedKey, sorted);
+    notifyModelState();
+    return sorted;
+}
+
+export async function testModel(apiKey: string, model: string): Promise<ModelCheckResult> {
+    const trimmedKey = apiKey.trim();
+    const normalizedModel = model.trim().replace(/^models\//, "");
+
+    const payload = JSON.stringify({
+        contents: [{ parts: [{ text: "OK" }] }],
+        generationConfig: {
+            maxOutputTokens: 4,
+            temperature: 0
+        }
+    });
+
+    const { status, body } = await requestGenerateContent(trimmedKey, normalizedModel, payload);
+    let result: ModelCheckResult;
+
+    if (status >= 200 && status < 300) {
+        const data = parseJsonSafe(body);
+        result = data && typeof data === "object"
+            ? { status: "ok", message: "Модель работает" }
+            : { status: "error", message: "Некорректный ответ API (не JSON)" };
+    } else {
+        const err = parseApiError(status, body, normalizedModel);
+        if (err.kind === "no_quota") {
+            result = { status: "no_quota", message: err.message };
+        } else if (err.kind === "rate_limited" || err.kind === "overloaded") {
+            result = {
+                status: "rate_limited",
+                message: err.message,
+                retryAfter: err.retryAfter,
+                retryAfterMs: err.retryAfterMs,
+                isDailyLimit: err.isDailyLimit
+            };
+        } else {
+            if (err.kind === "not_found") {
+                setModelCooldown(trimmedKey, normalizedModel, Number.POSITIVE_INFINITY);
+            }
+            result = { status: "error", message: err.message };
+        }
+    }
+
+    recordModelCheck(trimmedKey, normalizedModel, result);
+    return result;
+}
+
+export async function translateText(apiKey: string, model: string, targetLanguage: string, text: string): Promise<TranslateResult> {
+    const trimmedKey = apiKey.trim();
+    const normalizedModel = model.trim().replace(/^models\//, "");
+    const protectedText = protectDiscordTokens(text);
+    if (!protectedText.hasTranslatable) {
+        return { ok: true, text };
+    }
+
+    const placeholderRule = protectedText.tokens.length > 0
+        ? "\nПлейсхолдеры вида [[T0]], [[T1]] оставляй строго без изменений."
+        : "";
+
+    const prompt = `Переведи следующее сообщение из чата Discord на ${targetLanguage} язык.
+Сохраняй живой разговорный стиль, игровой/интернет-сленг, иронию и контекст переписки.
+Не переводи дословно как робот, адаптируй смысл так, чтобы он звучал естественно для носителя.${placeholderRule}
+Выдай ТОЛЬКО готовый перевод без кавычек, вступлений и комментариев.
+
+Текст:
+${protectedText.masked}`;
+
+    const payload = JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: {
+            temperature: 0.3
+        }
+    });
+
+    const { status, body } = await requestGenerateContent(trimmedKey, normalizedModel, payload);
+    if (status < 200 || status >= 300) {
+        const error = parseApiError(status, body, normalizedModel);
+        if (error.kind === "no_quota") {
+            recordModelCheck(trimmedKey, normalizedModel, { status: "no_quota", message: error.message });
+        } else if (error.kind === "rate_limited") {
+            recordModelCheck(trimmedKey, normalizedModel, {
+                status: "rate_limited",
+                message: error.message,
+                retryAfter: error.retryAfter,
+                retryAfterMs: error.retryAfterMs,
+                isDailyLimit: error.isDailyLimit
+            });
+        } else if (error.kind === "overloaded") {
+            const delayMs = Math.max(45_000, error.retryAfterMs ?? 60_000);
+            setModelCooldown(trimmedKey, normalizedModel, Date.now() + delayMs);
+        } else if (error.kind === "not_found") {
+            setModelCooldown(trimmedKey, normalizedModel, Number.POSITIVE_INFINITY);
+        }
+
+        return { ok: false, error };
+    }
+
+    const data = parseJsonSafe(body);
+    if (!data || typeof data !== "object") {
+        return {
+            ok: false,
+            error: {
+                kind: "api",
+                status,
+                message: "Некорректный ответ API (не JSON)"
+            }
+        };
+    }
+
+    const parts = data.candidates?.[0]?.content?.parts;
+    const translated = Array.isArray(parts)
+        ? parts
+            .filter((part: any) => !part?.thought && typeof part?.text === "string")
+            .map((part: any) => part.text)
+            .join("")
+            .trim()
+        : "";
+
+    if (!translated) {
+        const reason = data.promptFeedback?.blockReason || data.candidates?.[0]?.finishReason;
+        return {
+            ok: false,
+            error: {
+                kind: "api",
+                status,
+                message: reason ? `Пустой ответ от модели (${reason})` : "Пустой ответ от модели"
+            }
+        };
+    }
+
+    recordModelCheck(trimmedKey, normalizedModel, { status: "ok", message: "Модель работает" });
+    return { ok: true, text: restoreDiscordTokens(translated, protectedText.tokens) };
+}
