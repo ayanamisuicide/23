@@ -126,9 +126,10 @@ pnpm build --dev
 **iOS (Unbound):**
 ```bash
 npm ci
-npm test           # 52 юнит-теста
-npm run typecheck  # TypeScript strict check
-npm run build      # Rollup сборка в dist/index.js
+npm test              # юнит-тесты (включая проверку версии в SVG/README)
+npm run typecheck     # TypeScript strict check
+npm run sync:version  # синхронизировать версию из manifest.json в SVG и README
+npm run build         # Rollup сборка в dist/index.js
 ```
 
 **PC (Vencord):**
