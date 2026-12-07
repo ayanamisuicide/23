@@ -132,7 +132,7 @@ function redrawOriginalText() {
         var _param = _sliced_to_array(param, 2), messageId = _param[0], channelId = _param[1].channelId;
         return redraw(channelId, messageId);
     })).then(rendersHandled).then(()=>pendingRenders.clear());
-}const locales = unbound.i18n.createLocales({"TRANSLATE":"Translate with Gemini","SHOW_ORIGINAL":"Show Original","TRANSLATING":"Gemini is translating...","TRANSLATED_TITLE":"Translated ({model})","TRANSLATE_ERROR":"Translation Error","COPIED":"Copied to clipboard","COPY":"Copy translation","RETRY":"Translate again","CLOSE":"Close","SECTION_AUTH":"API & Language","API_KEY":"Gemini API Key","API_KEY_PLACEHOLDER":"AIzaSy... (from Google AI Studio)","API_BASE_URL":"API Base URL (optional)","API_BASE_URL_SUB":"Leave empty for Google API, or enter your proxy / Worker URL","API_BASE_URL_PLACEHOLDER":"https://generativelanguage.googleapis.com/v1beta","TARGET_LANG":"Target Language","TARGET_LANG_PLACEHOLDER":"Russian","SECTION_DISPLAY":"Display Mode","DISPLAY_INLINE":"In the message","DISPLAY_INLINE_SUB":"Adds translation below the message with Show Original toggle","DISPLAY_SHEET":"Animated sheet","DISPLAY_SHEET_SUB":"Opens a bottom sheet with animation, model badge and copy button","DISPLAY_TOAST":"Toast & clipboard","DISPLAY_TOAST_SUB":"Copies translation and shows a notification","SECTION_MODELS":"Models & Quota Rotation","EXCLUDED_KEYWORDS":"Exclude models (comma-separated)","EXCLUDED_PLACEHOLDER":"hydrogen, embedding, imagen, image, veo, tts","AUTO_REFRESH":"Auto-refresh model list","AUTO_REFRESH_SUB":"Refresh available models from API every 6 hours","FAST_MODE":"Fast translation (minimal thinking)","FAST_MODE_SUB":"Reduces Gemini 2.5/3 thinking delay and rotates after 10s timeout","SYNC_MODELS":"Sync model pool now","SYNC_MODELS_LOADING":"Refreshing model list...","SYNC_MODELS_EMPTY":"Not loaded yet — tap to fetch","SYNC_MODELS_POOL":"Active pool ({count}): {models}","SYNC_MODELS_SUMMARY":"Enabled {enabled} of {total} • strongest to weakest","SYNC_MODELS_DONE":"Found models: {count}","SYNC_NO_KEY":"Enter your Gemini API Key first","MODELS_ENABLE_ALL":"Enable all models","MODELS_ENABLE_TOP":"Keep only top 3 strongest","MODELS_DISABLE_ALL":"Disable all models","SECTION_MODEL_LIST":"Models: strongest to weakest ({enabled}/{total})","SECTION_MODEL_LIST_EMPTY":"Models: strongest to weakest","MODEL_LIST_EMPTY_TITLE":"No models loaded yet","MODEL_LIST_EMPTY_SUB":"Tap here to fetch models from Gemini API","MODEL_COOLDOWN":"cooldown {sec}s","ALL_MODELS_DISABLED":"All models are disabled in plugin settings. Enable at least one model.","TIER_ULTRA":"Ultra","TIER_PRO":"Pro","TIER_THINKING":"Thinking","TIER_FLASH":"Flash","TIER_LITE":"Flash-Lite","TIER_NANO":"Nano","TIER_OTHER":"Standard","SECTION_PROMPT":"Prompt","CUSTOM_PROMPT":"System instruction","MODEL_BADGE":"Model: {model} • {lang}"});
+}const locales = unbound.i18n.createLocales({"TRANSLATE":"Translate with Gemini","SHOW_ORIGINAL":"Show Original","TRANSLATING":"Gemini is translating...","TRANSLATED_TITLE":"Translated ({model})","TRANSLATE_ERROR":"Translation Error","COPIED":"Copied to clipboard","COPY":"Copy translation","RETRY":"Translate again","CLOSE":"Close","HIDE_ORIGINAL":"Hide original","ORIGINAL_LABEL":"Original","TAB_GENERAL":"General","TAB_MODELS":"Models ({enabled})","TAB_MODELS_SHORT":"Models","TAB_MORE":"More","HERO_READY":"Ready • {enabled}/{total} models • {top}","HERO_NO_KEY":"Add your Gemini API Key to get started","HERO_NO_MODELS":"Tap «Sync» to load available models","HERO_ALL_DISABLED":"All models are disabled — enable at least one","HERO_SYNC_BTN":"Sync models","HERO_UPDATE_BTN":"Updates","HERO_INSTALL_UPDATE_BTN":"Update → v{version}","UPDATE_BADGE_NEW":"NEW","QUICK_LANG_TITLE":"Quick target language","SECTION_APPEARANCE":"Display & Output","DISPLAY_INLINE_SHORT":"Inline","DISPLAY_SHEET_SHORT":"Sheet","DISPLAY_TOAST_SHORT":"Toast","MODELS_QUICK_ALL":"All","MODELS_QUICK_TOP3":"Top 3","MODELS_QUICK_NONE":"None","SECTION_PROMPT_PRESETS":"Translation style","PROMPT_PRESET_STANDARD":"Standard","PROMPT_PRESET_CASUAL":"Casual & slang","PROMPT_PRESET_FORMAL":"Formal","PROMPT_PRESET_CONCISE":"Concise","SECTION_UPDATES":"Plugin Updates","AUTO_UPDATE":"Auto-update on startup","AUTO_UPDATE_SUB":"Automatically check GitHub and install newer plugin versions","CHECK_UPDATE":"Check for updates","INSTALL_UPDATE":"Install update v{version}","UPDATE_STATUS_IDLE":"Installed v{version} • tap to check GitHub","UPDATE_STATUS_LATEST":"Up to date (v{version})","UPDATE_STATUS_AVAILABLE":"v{version} available — tap to update now","UPDATE_CHECKING":"Checking for updates...","UPDATE_INSTALLING":"Installing Gemini Translate v{version}...","UPDATE_DONE":"Updated to v{version}!","UPDATE_UP_TO_DATE":"Already on the latest version (v{version})","UPDATE_ERROR":"Update check failed","SECTION_AUTH":"API & Language","API_KEY":"Gemini API Key","API_KEY_PLACEHOLDER":"AIzaSy... (from Google AI Studio)","API_BASE_URL":"API Base URL (optional)","API_BASE_URL_SUB":"Leave empty for Google API, or enter your proxy / Worker URL","API_BASE_URL_PLACEHOLDER":"https://generativelanguage.googleapis.com/v1beta","TARGET_LANG":"Target Language","TARGET_LANG_PLACEHOLDER":"Russian","SECTION_DISPLAY":"Display Mode","DISPLAY_INLINE":"In the message","DISPLAY_INLINE_SUB":"Adds translation below the message with Show Original toggle","DISPLAY_SHEET":"Animated sheet","DISPLAY_SHEET_SUB":"Opens a bottom sheet with animation, model badge and copy button","DISPLAY_TOAST":"Toast & clipboard","DISPLAY_TOAST_SUB":"Copies translation and shows a notification","SECTION_MODELS":"Models & Quota Rotation","EXCLUDED_KEYWORDS":"Exclude models (comma-separated)","EXCLUDED_PLACEHOLDER":"hydrogen, embedding, imagen, image, veo, tts","AUTO_REFRESH":"Auto-refresh model list","AUTO_REFRESH_SUB":"Refresh available models from API every 6 hours","FAST_MODE":"Fast translation (minimal thinking)","FAST_MODE_SUB":"Reduces Gemini 2.5/3 thinking delay and rotates after 10s timeout","SYNC_MODELS":"Sync model pool now","SYNC_MODELS_LOADING":"Refreshing model list...","SYNC_MODELS_EMPTY":"Not loaded yet — tap to fetch","SYNC_MODELS_POOL":"Active pool ({count}): {models}","SYNC_MODELS_SUMMARY":"Enabled {enabled} of {total} • strongest to weakest","SYNC_MODELS_DONE":"Found models: {count}","SYNC_NO_KEY":"Enter your Gemini API Key first","MODELS_ENABLE_ALL":"Enable all models","MODELS_ENABLE_TOP":"Keep only top 3 strongest","MODELS_DISABLE_ALL":"Disable all models","SECTION_MODEL_LIST":"Models: strongest to weakest ({enabled}/{total})","SECTION_MODEL_LIST_EMPTY":"Models: strongest to weakest","MODEL_LIST_EMPTY_TITLE":"No models loaded yet","MODEL_LIST_EMPTY_SUB":"Tap here to fetch models from Gemini API","MODEL_COOLDOWN":"cooldown {sec}s","ALL_MODELS_DISABLED":"All models are disabled in plugin settings. Enable at least one model.","TIER_ULTRA":"Ultra","TIER_PRO":"Pro","TIER_THINKING":"Thinking","TIER_FLASH":"Flash","TIER_LITE":"Flash-Lite","TIER_NANO":"Nano","TIER_OTHER":"Standard","SECTION_PROMPT":"Prompt","CUSTOM_PROMPT":"System instruction","MODEL_BADGE":"Model: {model} • {lang}"});
 const messages = locales.messages;
 const format = locales.format;
 const useMessages = locales.useMessages;const defined = unbound.storage.define({
@@ -204,6 +204,12 @@ const useMessages = locales.useMessages;const defined = unbound.storage.define({
 			"hidden": true,
 			"default": true
 		},
+		"autoUpdate": {
+			"kind": "boolean",
+			"displayAs": "switch",
+			"hidden": true,
+			"default": true
+		},
 		"customPrompt": {
 			"kind": "string",
 			"displayAs": "multiline",
@@ -214,7 +220,163 @@ const useMessages = locales.useMessages;const defined = unbound.storage.define({
 });
 const settings = defined.values;
 const useSetting = defined.useSetting;
-defined.reset;var DEFAULT_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+defined.reset;var DIST_BASE_URL = 'https://raw.githubusercontent.com/ayanamisuicide/23/dist';
+var MANIFEST_URL = `${DIST_BASE_URL}/manifest.json`;
+var FALLBACK_ID = 'ayanami.gemini-translate';
+var FALLBACK_VERSION = '1.4.0';
+var LAST_CHECK_KEY = '_lastUpdateCheckAt';
+var REMOTE_VERSION_KEY = '_remoteVersion';
+var AUTO_CHECK_INTERVAL_MS = 30 * 60 * 1000;
+var START_DELAY_MS = 6000;
+var FETCH_TIMEOUT_MS = 10000;
+function getBucket$1() {
+    return unbound.storage.getBucket();
+}
+function getAddonId() {
+    return typeof addon !== 'undefined' && addon?.id ? addon.id : FALLBACK_ID;
+}
+function getCurrentVersion() {
+    return typeof addon !== 'undefined' && addon?.version ? addon.version : FALLBACK_VERSION;
+}
+function compareSemver(a, b) {
+    var parse = (version)=>version.replace(/^v/i, '').split('-')[0].split('.').map((part)=>Number.parseInt(part, 10) || 0);
+    var left = parse(a);
+    var right = parse(b);
+    var length = Math.max(left.length, right.length, 3);
+    for(var i = 0; i < length; i++){
+        var diff = (left[i] ?? 0) - (right[i] ?? 0);
+        if (diff !== 0) return diff;
+    }
+    return 0;
+}
+async function fetchNoCache(url) {
+    var separator = url.includes('?') ? '&' : '?';
+    var target = `${url}${separator}t=${Date.now()}`;
+    var init = {
+        cache: 'no-store'
+    };
+    if (typeof AbortController === 'undefined') {
+        return fetch(target, init);
+    }
+    var controller = new AbortController();
+    var timer = setTimeout(()=>controller.abort(), FETCH_TIMEOUT_MS);
+    try {
+        return await fetch(target, {
+            ...init,
+            signal: controller.signal
+        });
+    } finally{
+        clearTimeout(timer);
+    }
+}
+function getCachedUpdateInfo() {
+    var currentVersion = getCurrentVersion();
+    var remoteVersion = getBucket$1().get(REMOTE_VERSION_KEY, '');
+    if (!remoteVersion) return null;
+    return {
+        currentVersion,
+        remoteVersion,
+        hasUpdate: compareSemver(remoteVersion, currentVersion) > 0
+    };
+}
+async function checkForUpdate() {
+    var res = await fetchNoCache(MANIFEST_URL);
+    if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+    }
+    var remoteManifest = await res.json();
+    var currentVersion = getCurrentVersion();
+    var remoteVersion = (remoteManifest.version ?? '').trim();
+    if (!remoteVersion) {
+        throw new Error('Remote manifest has no version');
+    }
+    var bucket = getBucket$1();
+    bucket.set(LAST_CHECK_KEY, Date.now());
+    bucket.set(REMOTE_VERSION_KEY, remoteVersion);
+    return {
+        currentVersion,
+        remoteVersion,
+        hasUpdate: compareSemver(remoteVersion, currentVersion) > 0,
+        remoteManifest
+    };
+}
+async function applyRemoteUpdate(remoteManifest) {
+    var addonId = getAddonId();
+    var targetVersion = (remoteManifest.version ?? '').trim();
+    // 1. Try Unbound's native plugin updater first (persists to disk & reloads cleanly).
+    try {
+        var nativeUpdated = await unbound.plugins.update(addonId);
+        if (nativeUpdated) {
+            return true;
+        }
+    } catch (unused) {
+    // Fall through to direct install from manifest URL.
+    }
+    // 2. Try reinstalling directly from the dist manifest URL (persists to disk).
+    try {
+        var installed = await unbound.plugins.install(MANIFEST_URL);
+        var runningVersion = installed?.version ?? unbound.plugins.get(addonId)?.version ?? '';
+        if (runningVersion && targetVersion && compareSemver(runningVersion, targetVersion) >= 0) {
+            return true;
+        }
+    } catch (unused) {
+    // Fall through to live bundle reload.
+    }
+    // 3. Fallback: fetch the new bundle and hot-reload in place.
+    var mainFile = (remoteManifest.main ?? 'index.js').replace(/^\/+/, '');
+    var bundleRes = await fetchNoCache(`${DIST_BASE_URL}/${mainFile}`);
+    if (!bundleRes.ok) {
+        throw new Error(`Failed to download ${mainFile} (HTTP ${bundleRes.status})`);
+    }
+    var bundleCode = await bundleRes.text();
+    if (!bundleCode || bundleCode.length < 100) {
+        throw new Error('Downloaded bundle is empty');
+    }
+    var reloadResult = await unbound.plugins.reload(addonId, bundleCode, {
+        id: addonId,
+        main: mainFile
+    });
+    if (!reloadResult.ok) {
+        throw reloadResult.error;
+    }
+    return true;
+}
+async function checkAndApplyUpdate() {
+    var checked = await checkForUpdate();
+    if (!checked.hasUpdate) {
+        return {
+            updated: false,
+            info: checked
+        };
+    }
+    await applyRemoteUpdate(checked.remoteManifest);
+    return {
+        updated: true,
+        info: checked
+    };
+}
+function scheduleAutoUpdate() {
+    if (!settings.autoUpdate) return;
+    setTimeout(()=>{
+        if (!settings.autoUpdate) return;
+        var bucket = getBucket$1();
+        var lastCheck = bucket.get(LAST_CHECK_KEY, 0);
+        var cached = getCachedUpdateInfo();
+        if (!cached?.hasUpdate && Date.now() - lastCheck < AUTO_CHECK_INTERVAL_MS) {
+            return;
+        }
+        void checkAndApplyUpdate().then((param)=>{
+            var updated = param.updated, info = param.info;
+            if (updated) {
+                unbound.toasts.show({
+                    title: format('UPDATE_DONE', {
+                        version: info.remoteVersion
+                    })
+                });
+            }
+        }).catch(()=>undefined);
+    }, START_DELAY_MS);
+}var DEFAULT_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 var CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 var MODELS_KEY = '_cachedModels';
 var MODELS_UPDATED_KEY = '_cachedModelsAt';
@@ -652,21 +814,22 @@ async function translateWithAutoQuota(text) {
     var _useState1 = _sliced_to_array(React.useState(null), 2), result = _useState1[0], setResult = _useState1[1];
     var _useState2 = _sliced_to_array(React.useState(null), 2), error = _useState2[0], setError = _useState2[1];
     var _useState3 = _sliced_to_array(React.useState(0), 2), attempt = _useState3[0], setAttempt = _useState3[1];
+    var _useState4 = _sliced_to_array(React.useState(false), 2), showOriginal = _useState4[0], setShowOriginal = _useState4[1];
     var opacity = React.useRef(new ReactNative.Animated.Value(0)).current;
-    var translateY = React.useRef(new ReactNative.Animated.Value(14)).current;
+    var translateY = React.useRef(new ReactNative.Animated.Value(12)).current;
     var pulse = React.useRef(new ReactNative.Animated.Value(0.45)).current;
     React.useEffect(()=>{
         if (!loading) return;
         var loop = ReactNative.Animated.loop(ReactNative.Animated.sequence([
             ReactNative.Animated.timing(pulse, {
                 toValue: 1,
-                duration: 650,
+                duration: 600,
                 easing: ReactNative.Easing.inOut(ReactNative.Easing.ease),
                 useNativeDriver: true
             }),
             ReactNative.Animated.timing(pulse, {
                 toValue: 0.45,
-                duration: 650,
+                duration: 600,
                 easing: ReactNative.Easing.inOut(ReactNative.Easing.ease),
                 useNativeDriver: true
             })
@@ -682,7 +845,7 @@ async function translateWithAutoQuota(text) {
         setLoading(true);
         setError(null);
         opacity.setValue(0);
-        translateY.setValue(14);
+        translateY.setValue(12);
         void translateWithAutoQuota(text).then((res)=>{
             if (cancelled) return;
             setResult(res);
@@ -690,13 +853,13 @@ async function translateWithAutoQuota(text) {
             ReactNative.Animated.parallel([
                 ReactNative.Animated.timing(opacity, {
                     toValue: 1,
-                    duration: 240,
+                    duration: 220,
                     easing: ReactNative.Easing.out(ReactNative.Easing.cubic),
                     useNativeDriver: true
                 }),
                 ReactNative.Animated.spring(translateY, {
                     toValue: 0,
-                    tension: 90,
+                    tension: 95,
                     friction: 11,
                     useNativeDriver: true
                 })
@@ -715,9 +878,7 @@ async function translateWithAutoQuota(text) {
         opacity,
         translateY
     ]);
-    var ActionSheetRow = unbound.metro.components.BottomSheets.ActionSheetRow;
-    var copyIcon = unbound.assets.getIdByName('CopyIcon');
-    var retryIcon = unbound.assets.getIdByName('RetryIcon');
+    var languageIcon = unbound.assets.getIdByName('LanguageIcon');
     async function handleCopy() {
         if (!result) return;
         await unbound.metro.common.Clipboard.setString(result.translated);
@@ -729,35 +890,74 @@ async function translateWithAutoQuota(text) {
     return /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.ActionSheet, null, /*#__PURE__*/ React.createElement(ReactNative.View, {
         style: {
             paddingHorizontal: 16,
-            paddingTop: 10,
-            paddingBottom: 16
+            paddingTop: 12,
+            paddingBottom: 20
+        }
+    }, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Stack, {
+        direction: "horizontal",
+        align: "center",
+        spacing: 12
+    }, /*#__PURE__*/ React.createElement(ReactNative.View, {
+        style: {
+            width: 36,
+            height: 36,
+            borderRadius: 10,
+            backgroundColor: '#5865F2',
+            alignItems: 'center',
+            justifyContent: 'center'
+        }
+    }, languageIcon ? /*#__PURE__*/ React.createElement(ReactNative.Image, {
+        source: languageIcon,
+        style: {
+            width: 20,
+            height: 20,
+            tintColor: '#ffffff'
+        }
+    }) : null), /*#__PURE__*/ React.createElement(ReactNative.View, {
+        style: {
+            flex: 1
         }
     }, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Text, {
-        variant: "heading-lg/semibold"
-    }, messages.TRANSLATE), loading ? /*#__PURE__*/ React.createElement(ReactNative.Animated.View, {
+        variant: "heading-md/bold",
+        color: "mobile-text-heading-primary"
+    }, "Gemini Translate"), /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Text, {
+        variant: "text-xs/normal",
+        color: "text-muted"
+    }, result ? format('MODEL_BADGE', {
+        model: result.usedModel,
+        lang: result.targetLang
+    }) : messages.TRANSLATING)), result ? /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Badge, {
+        type: {
+            text: result.targetLang
+        },
+        variant: "primary"
+    }) : null), /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Card, {
+        variant: "secondary",
+        border: "subtle",
+        radius: 14,
+        style: {
+            padding: 14,
+            marginTop: 14
+        }
+    }, loading ? /*#__PURE__*/ React.createElement(ReactNative.Animated.View, {
         style: {
             opacity: pulse,
             flexDirection: 'row',
             alignItems: 'center',
             gap: 12,
-            paddingVertical: 20
+            paddingVertical: 12
         }
     }, /*#__PURE__*/ React.createElement(ReactNative.ActivityIndicator, null), /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Text, {
-        variant: "text-md/normal"
-    }, messages.TRANSLATING)) : error ? /*#__PURE__*/ React.createElement(ReactNative.View, {
-        style: {
-            paddingVertical: 14
-        }
+        variant: "text-md/normal",
+        color: "text-muted"
+    }, messages.TRANSLATING)) : error ? /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Stack, {
+        spacing: 4
     }, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Text, {
         variant: "text-md/semibold",
-        style: {
-            color: '#f23f42'
-        }
+        color: "text-feedback-critical"
     }, messages.TRANSLATE_ERROR), /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Text, {
         variant: "text-sm/normal",
-        style: {
-            marginTop: 4
-        }
+        color: "text-muted"
     }, error)) : result ? /*#__PURE__*/ React.createElement(ReactNative.Animated.View, {
         style: {
             opacity,
@@ -765,36 +965,59 @@ async function translateWithAutoQuota(text) {
                 {
                     translateY
                 }
-            ],
-            paddingTop: 12,
-            paddingBottom: 6
+            ]
         }
     }, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Text, {
-        variant: "text-sm/normal",
-        style: {
-            opacity: 0.65
-        }
-    }, format('MODEL_BADGE', {
-        model: result.usedModel,
-        lang: result.targetLang
-    })), /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Text, {
         variant: "text-md/normal",
+        color: "text-default"
+    }, result.translated), showOriginal ? /*#__PURE__*/ React.createElement(ReactNative.View, {
+        style: {
+            marginTop: 12,
+            paddingTop: 10,
+            borderTopWidth: 1,
+            borderTopColor: 'rgba(128, 132, 142, 0.25)'
+        }
+    }, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Text, {
+        variant: "text-xs/semibold",
+        color: "text-muted",
+        style: {
+            marginBottom: 4
+        }
+    }, messages.ORIGINAL_LABEL), /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Text, {
+        variant: "text-sm/normal",
+        color: "text-muted"
+    }, text)) : null) : null), /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Stack, {
+        direction: "horizontal",
+        spacing: 8,
+        style: {
+            marginTop: 14
+        }
+    }, result ? /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Button, {
+        variant: "primary",
+        size: "md",
+        text: messages.COPY,
+        onPress: ()=>void handleCopy(),
+        style: {
+            flex: 1
+        }
+    }) : null, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Button, {
+        variant: "secondary",
+        size: "md",
+        text: messages.RETRY,
+        disabled: loading,
+        onPress: ()=>setAttempt((n)=>n + 1),
+        style: {
+            flex: 1
+        }
+    })), result ? /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Button, {
+        variant: "tertiary",
+        size: "sm",
+        text: showOriginal ? messages.HIDE_ORIGINAL : messages.SHOW_ORIGINAL,
+        onPress: ()=>setShowOriginal((prev)=>!prev),
         style: {
             marginTop: 8
         }
-    }, result.translated)) : null), /*#__PURE__*/ React.createElement(ActionSheetRow.Group, null, result ? /*#__PURE__*/ React.createElement(ActionSheetRow, {
-        label: messages.COPY,
-        icon: copyIcon ? /*#__PURE__*/ React.createElement(ActionSheetRow.Icon, {
-            source: copyIcon
-        }) : undefined,
-        onPress: ()=>void handleCopy()
-    }) : null, /*#__PURE__*/ React.createElement(ActionSheetRow, {
-        label: messages.RETRY,
-        icon: retryIcon ? /*#__PURE__*/ React.createElement(ActionSheetRow.Icon, {
-            source: retryIcon
-        }) : undefined,
-        onPress: ()=>setAttempt((n)=>n + 1)
-    })));
+    }) : null));
 }
 function openTranslateSheet(text) {
     var ActionSheets = unbound.metro.api.ActionSheets;
@@ -1022,7 +1245,51 @@ function patchMessageRows() {
         return CHANGE_TYPE_UPDATE;
     });
     markInlineAvailable();
-}function tierLabel(tier) {
+}var QUICK_LANGUAGES = [
+    {
+        value: 'Russian',
+        label: 'Русский'
+    },
+    {
+        value: 'English',
+        label: 'English'
+    },
+    {
+        value: 'Ukrainian',
+        label: 'Українська'
+    },
+    {
+        value: 'German',
+        label: 'Deutsch'
+    },
+    {
+        value: 'Spanish',
+        label: 'Español'
+    },
+    {
+        value: 'Japanese',
+        label: '日本語'
+    }
+];
+var PROMPT_PRESETS = [
+    {
+        key: 'standard',
+        prompt: 'Translate the message accurately preserving tone, slang, and formatting. Return ONLY the translated text without quotes or explanations.'
+    },
+    {
+        key: 'casual',
+        prompt: 'Translate the message into natural, casual everyday language keeping Discord slang, humor, and emojis. Return ONLY the translated text.'
+    },
+    {
+        key: 'formal',
+        prompt: 'Translate the message cleanly in a clear, polite, and natural style preserving formatting. Return ONLY the translated text.'
+    },
+    {
+        key: 'concise',
+        prompt: 'Translate the message concisely and clearly, keeping the exact meaning without filler. Return ONLY the translated text.'
+    }
+];
+function tierLabel(tier) {
     switch(tier){
         case 'ultra':
             return messages.TIER_ULTRA;
@@ -1040,6 +1307,18 @@ function patchMessageRows() {
             return messages.TIER_OTHER;
     }
 }
+function promptPresetLabel(key) {
+    switch(key){
+        case 'casual':
+            return messages.PROMPT_PRESET_CASUAL;
+        case 'formal':
+            return messages.PROMPT_PRESET_FORMAL;
+        case 'concise':
+            return messages.PROMPT_PRESET_CONCISE;
+        default:
+            return messages.PROMPT_PRESET_STANDARD;
+    }
+}
 function SettingsPanel() {
     useMessages();
     var apiKey = useSetting('apiKey');
@@ -1049,11 +1328,33 @@ function SettingsPanel() {
     var disabledModels = useSetting('disabledModels');
     var autoRefreshModels = useSetting('autoRefreshModels');
     var fastMode = useSetting('fastMode');
+    var autoUpdate = useSetting('autoUpdate');
     var customPrompt = useSetting('customPrompt');
-    var _useState = _sliced_to_array(React.useState(()=>getCachedModels()), 2), models = _useState[0], setModels = _useState[1];
-    var _useState1 = _sliced_to_array(React.useState(false), 2), syncing = _useState1[0], setSyncing = _useState1[1];
+    var _useState = _sliced_to_array(React.useState('general'), 2), tab = _useState[0], setTab = _useState[1];
+    var _useState1 = _sliced_to_array(React.useState(()=>getCachedModels()), 2), models = _useState1[0], setModels = _useState1[1];
+    var _useState2 = _sliced_to_array(React.useState(false), 2), syncing = _useState2[0], setSyncing = _useState2[1];
+    var _useState3 = _sliced_to_array(React.useState(false), 2), updating = _useState3[0], setUpdating = _useState3[1];
+    var _useState4 = _sliced_to_array(React.useState(()=>getCachedUpdateInfo()), 2), updateInfo = _useState4[0], setUpdateInfo = _useState4[1];
+    var currentVersion = getCurrentVersion();
     var disabledSet = new Set(disabledModels);
-    var enabledCount = models.filter((model)=>!disabledSet.has(model.shortId)).length;
+    var enabledModels = models.filter((model)=>!disabledSet.has(model.shortId));
+    var enabledCount = enabledModels.length;
+    var hasKey = Boolean(cleanApiKey(apiKey));
+    var languageIcon = unbound.assets.getIdByName('LanguageIcon');
+    var sparklesIcon = unbound.assets.getIdByName('SparklesIcon');
+    var wandIcon = unbound.assets.getIdByName('MagicWandIcon');
+    var clockIcon = unbound.assets.getIdByName('ClockIcon');
+    var refreshIcon = unbound.assets.getIdByName('RefreshIcon');
+    var downloadIcon = unbound.assets.getIdByName('DownloadIcon');
+    React.useEffect(()=>{
+        var cancelled = false;
+        void checkForUpdate().then((info)=>{
+            if (!cancelled) setUpdateInfo(info);
+        }).catch(()=>undefined);
+        return ()=>{
+            cancelled = true;
+        };
+    }, []);
     async function handleManualSync() {
         var key = cleanApiKey(settings.apiKey);
         if (!key) {
@@ -1085,6 +1386,38 @@ function SettingsPanel() {
             setSyncing(false);
         }
     }
+    async function handleUpdatePress() {
+        setUpdating(true);
+        unbound.toasts.show({
+            title: updateInfo?.hasUpdate ? format('UPDATE_INSTALLING', {
+                version: updateInfo.remoteVersion
+            }) : messages.UPDATE_CHECKING
+        });
+        try {
+            var result = await checkAndApplyUpdate();
+            setUpdateInfo(result.info);
+            if (result.updated) {
+                unbound.toasts.show({
+                    title: format('UPDATE_DONE', {
+                        version: result.info.remoteVersion
+                    })
+                });
+            } else {
+                unbound.toasts.show({
+                    title: format('UPDATE_UP_TO_DATE', {
+                        version: result.info.currentVersion
+                    })
+                });
+            }
+        } catch (error) {
+            unbound.toasts.show({
+                title: messages.UPDATE_ERROR,
+                content: error instanceof Error ? error.message : String(error)
+            });
+        } finally{
+            setUpdating(false);
+        }
+    }
     function toggleModel(shortId, enabled) {
         var next = new Set(settings.disabledModels);
         if (enabled) next.delete(shortId);
@@ -1102,6 +1435,13 @@ function SettingsPanel() {
     function disableAllModels() {
         settings.disabledModels = models.map((model)=>model.shortId);
     }
+    var statusColor = !hasKey || !models.length ? 'text-feedback-warning' : enabledCount === 0 ? 'text-feedback-critical' : 'text-feedback-positive';
+    var statusText = !hasKey ? messages.HERO_NO_KEY : !models.length ? messages.HERO_NO_MODELS : enabledCount === 0 ? messages.HERO_ALL_DISABLED : format('HERO_READY', {
+        enabled: enabledCount,
+        total: models.length,
+        top: enabledModels[0].shortId
+    });
+    var displayDescription = display === 'sheet' ? messages.DISPLAY_SHEET_SUB : display === 'toast' ? messages.DISPLAY_TOAST_SUB : messages.DISPLAY_INLINE_SUB;
     var syncSubtitle = models.length ? format('SYNC_MODELS_SUMMARY', {
         enabled: enabledCount,
         total: models.length
@@ -1110,7 +1450,128 @@ function SettingsPanel() {
         enabled: enabledCount,
         total: models.length
     }) : messages.SECTION_MODEL_LIST_EMPTY;
-    return /*#__PURE__*/ React.createElement(unbound.ui.Page, null, /*#__PURE__*/ React.createElement(unbound.ui.Section, {
+    var updateSubLabel = updateInfo ? updateInfo.hasUpdate ? format('UPDATE_STATUS_AVAILABLE', {
+        version: updateInfo.remoteVersion
+    }) : format('UPDATE_STATUS_LATEST', {
+        version: updateInfo.currentVersion
+    }) : format('UPDATE_STATUS_IDLE', {
+        version: currentVersion
+    });
+    return /*#__PURE__*/ React.createElement(unbound.ui.Page, null, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Stack, {
+        spacing: 12
+    }, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Card, {
+        variant: "secondary",
+        border: "subtle",
+        radius: 16,
+        style: {
+            padding: 14
+        }
+    }, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Stack, {
+        spacing: 12
+    }, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Stack, {
+        direction: "horizontal",
+        align: "center",
+        spacing: 12
+    }, /*#__PURE__*/ React.createElement(ReactNative.View, {
+        style: {
+            width: 44,
+            height: 44,
+            borderRadius: 12,
+            backgroundColor: '#5865F2',
+            alignItems: 'center',
+            justifyContent: 'center'
+        }
+    }, languageIcon ? /*#__PURE__*/ React.createElement(ReactNative.Image, {
+        source: languageIcon,
+        style: {
+            width: 24,
+            height: 24,
+            tintColor: '#ffffff'
+        }
+    }) : null), /*#__PURE__*/ React.createElement(ReactNative.View, {
+        style: {
+            flex: 1
+        }
+    }, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Stack, {
+        direction: "horizontal",
+        align: "center",
+        spacing: 6
+    }, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Text, {
+        variant: "heading-md/bold",
+        color: "mobile-text-heading-primary"
+    }, "Gemini Translate"), /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Badge, {
+        type: {
+            text: `v${currentVersion}`
+        },
+        variant: "primary"
+    }), updateInfo?.hasUpdate ? /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Badge, {
+        type: {
+            text: messages.UPDATE_BADGE_NEW
+        },
+        variant: "expressive"
+    }) : null), /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Text, {
+        variant: "text-sm/normal",
+        color: statusColor,
+        style: {
+            marginTop: 2
+        }
+    }, statusText))), /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Stack, {
+        direction: "horizontal",
+        spacing: 8
+    }, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Button, {
+        variant: "primary",
+        size: "sm",
+        text: messages.HERO_SYNC_BTN,
+        loading: syncing,
+        disabled: syncing,
+        onPress: ()=>void handleManualSync(),
+        style: {
+            flex: 1
+        }
+    }), /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Button, {
+        variant: updateInfo?.hasUpdate ? 'active' : 'secondary',
+        size: "sm",
+        text: updateInfo?.hasUpdate ? format('HERO_INSTALL_UPDATE_BTN', {
+            version: updateInfo.remoteVersion
+        }) : messages.HERO_UPDATE_BTN,
+        loading: updating,
+        disabled: updating,
+        onPress: ()=>void handleUpdatePress(),
+        style: {
+            flex: 1
+        }
+    })))), /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Stack, {
+        direction: "horizontal",
+        spacing: 8
+    }, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Button, {
+        variant: tab === 'general' ? 'primary' : 'secondary',
+        size: "sm",
+        text: messages.TAB_GENERAL,
+        onPress: ()=>setTab('general'),
+        style: {
+            flex: 1
+        }
+    }), /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Button, {
+        variant: tab === 'models' ? 'primary' : 'secondary',
+        size: "sm",
+        text: models.length ? format('TAB_MODELS', {
+            enabled: enabledCount
+        }) : messages.TAB_MODELS_SHORT,
+        onPress: ()=>setTab('models'),
+        style: {
+            flex: 1
+        }
+    }), /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Button, {
+        variant: tab === 'more' ? 'primary' : 'secondary',
+        size: "sm",
+        text: updateInfo?.hasUpdate ? `${messages.TAB_MORE} •` : messages.TAB_MORE,
+        onPress: ()=>setTab('more'),
+        style: {
+            flex: 1
+        }
+    }))), tab === 'general' ? /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Stack, {
+        spacing: 20
+    }, /*#__PURE__*/ React.createElement(unbound.ui.Section, {
         title: messages.SECTION_AUTH
     }, /*#__PURE__*/ React.createElement(unbound.ui.SecretRow, {
         label: messages.API_KEY,
@@ -1123,99 +1584,201 @@ function SettingsPanel() {
         placeholder: messages.API_BASE_URL_PLACEHOLDER,
         value: apiBaseUrl,
         onChange: (value)=>settings.apiBaseUrl = value
-    }), /*#__PURE__*/ React.createElement(unbound.ui.InputRow, {
+    })), /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Stack, {
+        spacing: 10
+    }, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Card, {
+        variant: "secondary",
+        border: "subtle",
+        radius: 16,
+        style: {
+            padding: 14
+        }
+    }, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Text, {
+        variant: "text-sm/semibold",
+        color: "text-muted",
+        style: {
+            marginBottom: 10
+        }
+    }, messages.QUICK_LANG_TITLE), /*#__PURE__*/ React.createElement(ReactNative.View, {
+        style: {
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            gap: 8
+        }
+    }, QUICK_LANGUAGES.map((lang)=>{
+        var selected = targetLang.trim().toLowerCase() === lang.value.toLowerCase();
+        return /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Button, {
+            key: lang.value,
+            variant: selected ? 'primary' : 'secondary',
+            size: "sm",
+            text: lang.label,
+            onPress: ()=>settings.targetLang = lang.value
+        });
+    }))), /*#__PURE__*/ React.createElement(unbound.ui.Section, null, /*#__PURE__*/ React.createElement(unbound.ui.InputRow, {
         label: messages.TARGET_LANG,
         placeholder: messages.TARGET_LANG_PLACEHOLDER,
         value: targetLang,
         onChange: (value)=>settings.targetLang = value
-    })), /*#__PURE__*/ React.createElement(unbound.ui.RadioRow, {
-        title: messages.SECTION_DISPLAY,
+    }))), /*#__PURE__*/ React.createElement(unbound.ui.Section, {
+        title: messages.SECTION_APPEARANCE
+    }, /*#__PURE__*/ React.createElement(unbound.ui.SegmentedRow, {
+        label: messages.SECTION_DISPLAY,
+        subLabel: displayDescription,
         value: display,
         options: [
             {
                 value: 'inline',
-                label: messages.DISPLAY_INLINE,
-                subLabel: messages.DISPLAY_INLINE_SUB
+                label: messages.DISPLAY_INLINE_SHORT
             },
             {
                 value: 'sheet',
-                label: messages.DISPLAY_SHEET,
-                subLabel: messages.DISPLAY_SHEET_SUB
+                label: messages.DISPLAY_SHEET_SHORT
             },
             {
                 value: 'toast',
-                label: messages.DISPLAY_TOAST,
-                subLabel: messages.DISPLAY_TOAST_SUB
+                label: messages.DISPLAY_TOAST_SHORT
             }
         ],
         onChange: (value)=>settings.display = value
-    }), /*#__PURE__*/ React.createElement(unbound.ui.Section, {
+    }))) : null, tab === 'models' ? /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Stack, {
+        spacing: 16
+    }, /*#__PURE__*/ React.createElement(unbound.ui.Section, {
         title: messages.SECTION_MODELS
-    }, /*#__PURE__*/ React.createElement(unbound.ui.Row, {
-        label: messages.SYNC_MODELS,
-        subLabel: syncSubtitle,
-        disabled: syncing,
-        onPress: ()=>void handleManualSync()
-    }), /*#__PURE__*/ React.createElement(unbound.ui.SwitchRow, {
+    }, /*#__PURE__*/ React.createElement(unbound.ui.SwitchRow, {
+        icon: sparklesIcon,
         label: messages.FAST_MODE,
         subLabel: messages.FAST_MODE_SUB,
         value: fastMode,
         onValueChange: (value)=>settings.fastMode = value
     }), /*#__PURE__*/ React.createElement(unbound.ui.SwitchRow, {
+        icon: clockIcon,
         label: messages.AUTO_REFRESH,
         subLabel: messages.AUTO_REFRESH_SUB,
         value: autoRefreshModels,
         onValueChange: (value)=>settings.autoRefreshModels = value
-    })), /*#__PURE__*/ React.createElement(unbound.ui.Section, {
+    }), /*#__PURE__*/ React.createElement(unbound.ui.Row, {
+        icon: refreshIcon,
+        label: messages.SYNC_MODELS,
+        subLabel: syncSubtitle,
+        disabled: syncing,
+        onPress: ()=>void handleManualSync()
+    })), models.length > 0 ? /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Stack, {
+        direction: "horizontal",
+        spacing: 8
+    }, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Button, {
+        variant: "secondary",
+        size: "sm",
+        text: messages.MODELS_QUICK_ALL,
+        onPress: enableAllModels,
+        style: {
+            flex: 1
+        }
+    }), /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Button, {
+        variant: "secondary",
+        size: "sm",
+        text: messages.MODELS_QUICK_TOP3,
+        onPress: enableTopThreeModels,
+        style: {
+            flex: 1
+        }
+    }), /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Button, {
+        variant: "secondary",
+        size: "sm",
+        text: messages.MODELS_QUICK_NONE,
+        onPress: disableAllModels,
+        style: {
+            flex: 1
+        }
+    })) : null, /*#__PURE__*/ React.createElement(unbound.ui.Section, {
         title: modelListTitle
     }, models.length === 0 ? /*#__PURE__*/ React.createElement(unbound.ui.Row, {
+        icon: refreshIcon,
         label: messages.MODEL_LIST_EMPTY_TITLE,
         subLabel: messages.MODEL_LIST_EMPTY_SUB,
         disabled: syncing,
         onPress: ()=>void handleManualSync()
-    }) : [
-        /*#__PURE__*/ React.createElement(unbound.ui.Row, {
-            key: "__enable_all",
-            label: messages.MODELS_ENABLE_ALL,
-            onPress: enableAllModels
-        }),
-        /*#__PURE__*/ React.createElement(unbound.ui.Row, {
-            key: "__enable_top",
-            label: messages.MODELS_ENABLE_TOP,
-            onPress: enableTopThreeModels
-        }),
-        /*#__PURE__*/ React.createElement(unbound.ui.Row, {
-            key: "__disable_all",
-            label: messages.MODELS_DISABLE_ALL,
-            onPress: disableAllModels
-        }),
-        ...models.map((model, index)=>{
-            var cooldownSec = getModelCooldownSeconds(model.shortId);
-            var details = [
-                model.shortId,
-                tierLabel(model.tier),
-                cooldownSec > 0 ? format('MODEL_COOLDOWN', {
-                    sec: cooldownSec
-                }) : null
-            ].filter(Boolean).join(' • ');
-            return /*#__PURE__*/ React.createElement(unbound.ui.SwitchRow, {
-                key: model.shortId,
-                label: `#${index + 1} · ${model.displayName}`,
-                subLabel: details,
-                value: !disabledSet.has(model.shortId),
-                onValueChange: (enabled)=>toggleModel(model.shortId, enabled)
-            });
-        })
-    ]), /*#__PURE__*/ React.createElement(unbound.ui.Section, {
+    }) : models.map((model, index)=>{
+        var cooldownSec = getModelCooldownSeconds(model.shortId);
+        var details = [
+            model.shortId,
+            tierLabel(model.tier),
+            cooldownSec > 0 ? format('MODEL_COOLDOWN', {
+                sec: cooldownSec
+            }) : null
+        ].filter(Boolean).join(' • ');
+        return /*#__PURE__*/ React.createElement(unbound.ui.SwitchRow, {
+            key: model.shortId,
+            icon: model.tier === 'lite' ? wandIcon : sparklesIcon,
+            label: `#${index + 1} · ${model.displayName}`,
+            subLabel: details,
+            value: !disabledSet.has(model.shortId),
+            onValueChange: (enabled)=>toggleModel(model.shortId, enabled)
+        });
+    }))) : null, tab === 'more' ? /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Stack, {
+        spacing: 20
+    }, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Stack, {
+        spacing: 10
+    }, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Card, {
+        variant: "secondary",
+        border: "subtle",
+        radius: 16,
+        style: {
+            padding: 14
+        }
+    }, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Text, {
+        variant: "text-sm/semibold",
+        color: "text-muted",
+        style: {
+            marginBottom: 10
+        }
+    }, messages.SECTION_PROMPT_PRESETS), /*#__PURE__*/ React.createElement(ReactNative.View, {
+        style: {
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            gap: 8
+        }
+    }, PROMPT_PRESETS.map((preset)=>{
+        var selected = customPrompt.trim() === preset.prompt;
+        return /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Button, {
+            key: preset.key,
+            variant: selected ? 'primary' : 'secondary',
+            size: "sm",
+            text: promptPresetLabel(preset.key),
+            onPress: ()=>settings.customPrompt = preset.prompt
+        });
+    }))), /*#__PURE__*/ React.createElement(unbound.ui.Section, {
         title: messages.SECTION_PROMPT
     }, /*#__PURE__*/ React.createElement(unbound.ui.MultilineRow, {
         label: messages.CUSTOM_PROMPT,
         value: customPrompt,
         onChange: (value)=>settings.customPrompt = value
-    })));
+    }))), /*#__PURE__*/ React.createElement(unbound.ui.Section, {
+        title: messages.SECTION_UPDATES
+    }, /*#__PURE__*/ React.createElement(unbound.ui.SwitchRow, {
+        icon: downloadIcon,
+        label: messages.AUTO_UPDATE,
+        subLabel: messages.AUTO_UPDATE_SUB,
+        value: autoUpdate,
+        onValueChange: (value)=>settings.autoUpdate = value
+    }), /*#__PURE__*/ React.createElement(unbound.ui.Row, {
+        icon: refreshIcon,
+        label: updateInfo?.hasUpdate ? format('INSTALL_UPDATE', {
+            version: updateInfo.remoteVersion
+        }) : messages.CHECK_UPDATE,
+        subLabel: updateSubLabel,
+        trailing: /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Badge, {
+            type: {
+                text: updateInfo?.hasUpdate ? `v${updateInfo.remoteVersion}` : `v${currentVersion}`
+            },
+            variant: updateInfo?.hasUpdate ? 'expressive' : 'secondary'
+        }),
+        disabled: updating,
+        onPress: ()=>void handleUpdatePress()
+    }))) : null);
 }function start() {
     patchActionSheets();
     patchMessageRows();
+    scheduleAutoUpdate();
 }
 async function stop() {
     await redrawOriginalText();
