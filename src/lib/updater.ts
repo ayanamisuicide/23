@@ -51,7 +51,7 @@ export function getCurrentVersion(): string {
 async function fetchNoCache(url: string): Promise<Response> {
 	const separator = url.includes('?') ? '&' : '?';
 	const target = `${url}${separator}t=${Date.now()}`;
-	const init: RequestInit = { cache: 'no-store' };
+	const init: RequestInit = { headers: { 'Cache-Control': 'no-cache' } };
 
 	if (typeof AbortController === 'undefined') {
 		return fetch(target, init);
