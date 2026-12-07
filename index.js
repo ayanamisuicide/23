@@ -3656,6 +3656,7 @@ function getMessageStore() {
     }
 }
 var translations = new Map();
+var lastTranslatedOriginals = new Map();
 var pendingRenders = new Set();
 var internalRedrawCounts = new Map();
 var active = false;
@@ -3664,6 +3665,23 @@ var pendingAnimTimer;
 var pendingFrame = 0;
 function isInternalRedraw(messageId) {
     return (internalRedrawCounts.get(messageId) ?? 0) > 0;
+}
+function rememberLastTranslatedOriginal(messageId, original) {
+    if (lastTranslatedOriginals.has(messageId)) {
+        lastTranslatedOriginals.delete(messageId);
+    } else if (lastTranslatedOriginals.size >= MAX_INLINE_TRANSLATIONS) {
+        var oldestId = lastTranslatedOriginals.keys().next().value;
+        if (oldestId !== undefined) {
+            lastTranslatedOriginals.delete(oldestId);
+        }
+    }
+    lastTranslatedOriginals.set(messageId, original);
+}
+function getLastTranslatedOriginal(messageId) {
+    return lastTranslatedOriginals.get(messageId);
+}
+function clearLastTranslatedOriginal(messageId) {
+    lastTranslatedOriginals.delete(messageId);
 }
 function hasAnyPending() {
     for (var entry of translations.values()){
@@ -3745,6 +3763,7 @@ function redraw(channelId, messageId) {
             }
         })).finally(clearInternalFlag);
     } catch (unused) {
+        pendingRenders.delete(messageId);
         clearInternalFlag();
         return Promise.resolve();
     }
@@ -3759,6 +3778,7 @@ function setTranslation(messageId, entry) {
         }
     }
     translations.set(messageId, entry);
+    rememberLastTranslatedOriginal(messageId, entry.original);
 }
 function isInlineAvailable() {
     return active;
@@ -3832,6 +3852,7 @@ function showInline(channelId, messageId, original, result) {
 }
 function hideInline(messageId) {
     var item = translations.get(messageId);
+    lastTranslatedOriginals.delete(messageId);
     if (!item) return;
     translations.delete(messageId);
     void redraw(item.channelId, messageId);
@@ -3845,6 +3866,7 @@ function redrawOriginalText() {
         ...translations
     ];
     translations.clear();
+    lastTranslatedOriginals.clear();
     return Promise.allSettled(shown.map((param)=>{
         var _param = _sliced_to_array(param, 2), messageId = _param[0], channelId = _param[1].channelId;
         return redraw(channelId, messageId);
@@ -3874,9 +3896,20 @@ var batchGeneration = 0;
 var queue = [];
 var batchQueue = [];
 var inFlight = new Set();
+var activeQueueAborts = new Map();
 var attemptedHistory = new Set();
 var editedContentSeen = new Map();
 var waveTimers = new Set();
+var deferredTimers = new Set();
+function scheduleDeferred(fn) {
+    var generation = runGeneration;
+    var timer = setTimeout(()=>{
+        deferredTimers.delete(timer);
+        if (generation !== runGeneration) return;
+        fn();
+    }, 0);
+    deferredTimers.add(timer);
+}
 function getBatchLimit() {
     var parsed = Number.parseInt(settings.autoTranslateBatchSize ?? '20', 10);
     if (!Number.isFinite(parsed)) return 20;
@@ -3898,13 +3931,23 @@ function rememberAttempted(key) {
     attemptedHistory.add(key);
 }
 function rememberEditedContent(messageId, content) {
-    if (editedContentSeen.size >= MAX_ATTEMPTED_CACHE) {
+    if (editedContentSeen.has(messageId)) {
+        editedContentSeen.delete(messageId);
+    } else if (editedContentSeen.size >= MAX_ATTEMPTED_CACHE) {
         var oldest = editedContentSeen.keys().next().value;
         if (oldest !== undefined) {
             editedContentSeen.delete(oldest);
         }
     }
     editedContentSeen.set(messageId, content);
+}
+function readStoredMessage(channelId, messageId) {
+    try {
+        var store = unbound.flux.getStore('Message');
+        return store?.getMessage?.(channelId, messageId);
+    } catch (unused) {
+        return undefined;
+    }
 }
 function readChannelMessages(channelId) {
     try {
@@ -3924,11 +3967,31 @@ function getCurrentUserId() {
 function isChannelAutoTranslated(channelId) {
     return (settings.autoTranslateChannels ?? []).includes(channelId);
 }
+function cancelQueuedMessage(messageId) {
+    var activeEntry = activeQueueAborts.get(messageId);
+    if (activeEntry) {
+        activeQueueAborts.delete(messageId);
+        activeEntry.controller?.abort();
+    }
+    for(var i = queue.length - 1; i >= 0; i--){
+        if (queue[i].messageId === messageId) {
+            queue.splice(i, 1);
+        }
+    }
+    inFlight.delete(messageId);
+}
 function purgeChannelQueues(channelId) {
     for(var i = queue.length - 1; i >= 0; i--){
         if (!channelId || queue[i].channelId === channelId) {
             inFlight.delete(queue[i].messageId);
             queue.splice(i, 1);
+        }
+    }
+    for (var ref of activeQueueAborts.entries()){
+        var _ref = _sliced_to_array(ref, 2), messageId = _ref[0], entry = _ref[1];
+        if (!channelId || entry.channelId === channelId) {
+            activeQueueAborts.delete(messageId);
+            entry.controller?.abort();
         }
     }
     for(var i1 = batchQueue.length - 1; i1 >= 0; i1--){
@@ -4035,9 +4098,12 @@ function applyChunkStaggered(channelId, originals, chunk, generation, currentBat
         for (var ref of slice){
             var _ref = _sliced_to_array(ref, 2), messageId = _ref[0], result = _ref[1];
             var original = originals.get(messageId);
-            if (original !== undefined) {
-                showInline(channelId, messageId, original, result);
+            if (original === undefined) continue;
+            var stored = readStoredMessage(channelId, messageId);
+            if (stored && typeof stored.content === 'string' && stored.content !== original) {
+                continue;
             }
+            showInline(channelId, messageId, original, result);
         }
         offset += RENDER_WAVE_SIZE;
         if (offset < entries.length) {
@@ -4238,6 +4304,11 @@ function drainBatchQueue() {
             toast.close();
         }
     }).finally(()=>{
+        var _loop = function(item) {
+            if (!activeQueueAborts.has(item.id) && !queue.some((queued)=>queued.messageId === item.id)) {
+                inFlight.delete(item.id);
+            }
+        };
         if (generation !== runGeneration) return;
         stopProgressIndicator(false);
         if (activeBatchToast === toast) {
@@ -4248,9 +4319,7 @@ function drainBatchQueue() {
         }
         activeBatchChannelId = undefined;
         activeBatchForced = false;
-        for (var item of job.items){
-            inFlight.delete(item.id);
-        }
+        for (var item of job.items)_loop(item);
         batchRunning = false;
         drainBatchQueue();
     });
@@ -4287,15 +4356,28 @@ function drainQueue() {
         activeCount += 1;
         var targetLang = (settings.targetLang ?? '').trim() || 'Russian';
         var dialogue = getRecentDialogueContext(item.channelId, item.messageId);
+        var controller = typeof AbortController !== 'undefined' ? new AbortController() : undefined;
+        var activeEntry = {
+            channelId: item.channelId,
+            controller
+        };
+        activeQueueAborts.set(item.messageId, activeEntry);
         showInlinePending(item.channelId, item.messageId, item.rawContent, messages.INLINE_TRANSLATING);
         void translateWithAutoQuota(item.content, {
             targetLang,
             disableTwoWay: true,
             contextLines: dialogue.lines,
             replyContext: dialogue.replyLine,
-            mode: 'incoming'
+            mode: 'incoming',
+            signal: controller?.signal
         }).then((result)=>{
-            if (generation !== runGeneration) return;
+            if (generation !== runGeneration || controller?.signal.aborted || activeQueueAborts.get(item.messageId) !== activeEntry) {
+                return;
+            }
+            var stored = readStoredMessage(item.channelId, item.messageId);
+            if (stored && typeof stored.content === 'string' && stored.content !== item.rawContent) {
+                return;
+            }
             rememberAttempted(`${targetLang}:${item.messageId}`);
             if (isInlineAvailable() && isChannelAutoTranslated(item.channelId)) {
                 showInline(item.channelId, item.messageId, item.rawContent, result);
@@ -4303,13 +4385,21 @@ function drainQueue() {
                 clearInlinePending(item.messageId);
             }
         }).catch((error)=>{
-            if (generation !== runGeneration) return;
+            if (generation !== runGeneration || controller?.signal.aborted || activeQueueAborts.get(item.messageId) !== activeEntry || isExternalAbortError(error, controller?.signal)) {
+                return;
+            }
             clearInlinePending(item.messageId);
             logger.warn(`Auto-translate skipped for ${item.messageId}: ${error instanceof Error ? error.message : String(error)}`);
         }).finally(()=>{
+            var isCurrent = activeQueueAborts.get(item.messageId) === activeEntry;
+            if (isCurrent) {
+                activeQueueAborts.delete(item.messageId);
+            }
             if (generation !== runGeneration) return;
             activeCount = Math.max(0, activeCount - 1);
-            inFlight.delete(item.messageId);
+            if (isCurrent && !queue.some((queued)=>queued.messageId === item.messageId)) {
+                inFlight.delete(item.messageId);
+            }
             drainQueue();
         });
     };
@@ -4346,52 +4436,72 @@ function startAutoTranslate() {
         if (!hasTranslatableText(content)) return;
         var targetLang = (settings.targetLang ?? '').trim() || 'Russian';
         if (isAlreadyInTargetScript(content, targetLang)) return;
-        enqueue({
-            channelId,
-            messageId,
-            rawContent,
-            content
+        // Defer outside active Flux dispatch so showInlinePending -> redraw() never throws.
+        scheduleDeferred(()=>{
+            if (!isChannelAutoTranslated(channelId) || !isInlineAvailable()) return;
+            if (isShownInline(messageId) || inFlight.has(messageId)) return;
+            enqueue({
+                channelId,
+                messageId,
+                rawContent,
+                content
+            });
         });
     });
-    var unsubUpdate = unbound.flux.onAction('MESSAGE_UPDATE', (param)=>{
-        var message = param.message;
-        var updated = message;
+    var unsubUpdate = unbound.flux.onAction('MESSAGE_UPDATE', (rawAction)=>{
+        var action = rawAction;
+        var updated = action?.message;
         var messageId = updated?.id;
-        var channelId = updated?.channel_id;
+        var channelId = action?.channelId ?? updated?.channel_id ?? updated?.channelId;
+        // Must check synchronously while redraw()'s flux.dispatch is on the call stack.
         if (!messageId || !channelId || isInternalRedraw(messageId)) return;
-        if (typeof updated.content !== 'string') return;
         if (!isChannelAutoTranslated(channelId)) return;
         if (!isInlineAvailable() || !getConfiguredApiKeys().length) return;
-        var rawContent = updated.content;
-        var content = rawContent.trim();
-        var existing = getTranslation(messageId);
-        if (existing) {
-            if (existing.original === rawContent) return;
-            forgetTranslation(messageId);
-        } else {
-            if (!updated.edited_timestamp) return;
-            if (editedContentSeen.get(messageId) === rawContent) return;
-        }
-        rememberEditedContent(messageId, rawContent);
-        if (!content || inFlight.has(messageId)) return;
-        if (settings.skipBotMessages && updated.author?.bot) return;
-        var currentUserId = getCurrentUserId();
-        if (currentUserId && updated.author?.id === currentUserId) return;
-        if (!hasTranslatableText(content)) return;
-        var targetLang = (settings.targetLang ?? '').trim() || 'Russian';
-        attemptedHistory.delete(`${targetLang}:${messageId}`);
-        if (isAlreadyInTargetScript(content, targetLang)) return;
-        enqueue({
-            channelId,
-            messageId,
-            rawContent,
-            content
+        var actionContent = typeof updated?.content === 'string' ? updated.content : undefined;
+        var actionEdited = Boolean(updated?.edited_timestamp || updated?.editedTimestamp);
+        var actionAuthor = updated?.author;
+        var syncPrevOriginal = getTranslation(messageId)?.original ?? getLastTranslatedOriginal(messageId);
+        // Defer so MessageStore finishes updating and redraw() runs outside FluxDispatcher.dispatch().
+        scheduleDeferred(()=>{
+            if (!isChannelAutoTranslated(channelId) || !isInlineAvailable()) return;
+            var stored = readStoredMessage(channelId, messageId);
+            var rawContent = typeof stored?.content === 'string' ? stored.content : actionContent ?? '';
+            var content = rawContent.trim();
+            var author = actionAuthor?.id ? actionAuthor : stored?.author ?? actionAuthor;
+            var isEdited = actionEdited || Boolean(stored?.edited_timestamp || stored?.editedTimestamp);
+            var prevOriginal = syncPrevOriginal ?? getTranslation(messageId)?.original ?? getLastTranslatedOriginal(messageId);
+            if (prevOriginal !== undefined) {
+                if (prevOriginal === rawContent) return;
+                forgetTranslation(messageId);
+                clearLastTranslatedOriginal(messageId);
+            } else {
+                if (!isEdited) return;
+                if (editedContentSeen.get(messageId) === rawContent) return;
+            }
+            rememberEditedContent(messageId, rawContent);
+            cancelQueuedMessage(messageId);
+            if (!content) return;
+            if (settings.skipBotMessages && author?.bot) return;
+            var currentUserId = getCurrentUserId();
+            if (currentUserId && author?.id === currentUserId) return;
+            if (!hasTranslatableText(content)) return;
+            var targetLang = (settings.targetLang ?? '').trim() || 'Russian';
+            attemptedHistory.delete(`${targetLang}:${messageId}`);
+            if (isAlreadyInTargetScript(content, targetLang)) return;
+            enqueue({
+                channelId,
+                messageId,
+                rawContent,
+                content
+            });
         });
     });
     var unsubDelete = unbound.flux.onAction('MESSAGE_DELETE', (param)=>{
         var id = param.id;
         if (!id) return;
+        cancelQueuedMessage(id);
         forgetTranslation(id);
+        clearLastTranslatedOriginal(id);
         editedContentSeen.delete(id);
     });
     var unsubSelect = unbound.flux.onAction('CHANNEL_SELECT', (param)=>{
@@ -4419,8 +4529,10 @@ function startAutoTranslate() {
             return;
         }
         var chunkMessages = Array.isArray(action.messages) ? action.messages : undefined;
-        translateChannelHistory(channelId, {
-            rawMessages: chunkMessages
+        scheduleDeferred(()=>{
+            translateChannelHistory(channelId, {
+                rawMessages: chunkMessages
+            });
         });
     });
     unsubscribes = [
@@ -4444,6 +4556,10 @@ function stopAutoTranslate() {
     batchGeneration += 1;
     activeBatchAbortController?.abort();
     activeBatchAbortController = undefined;
+    for (var entry of activeQueueAborts.values()){
+        entry.controller?.abort();
+    }
+    activeQueueAborts.clear();
     for (var unsub of unsubscribes){
         unsub();
     }
@@ -4460,6 +4576,10 @@ function stopAutoTranslate() {
         clearTimeout(timer);
     }
     waveTimers.clear();
+    for (var timer1 of deferredTimers){
+        clearTimeout(timer1);
+    }
+    deferredTimers.clear();
     stopProgressIndicator(true);
     activeBatchChannelId = undefined;
     activeBatchForced = false;
@@ -4471,7 +4591,7 @@ function stopAutoTranslate() {
     editedContentSeen.clear();
     batchRunning = false;
 }var id = "ayanami.gemini-translate";
-var version = "1.11.0";
+var version = "1.11.1";
 var manifest = {
 	id: id,
 	version: version};function compareSemver(a, b) {
@@ -4894,9 +5014,9 @@ async function applyMessageEdit(channelId, messageId, nextContent, usedModel) {
         return;
     }
     try {
-        await actions.editMessage(channelId, messageId, {
-            content: nextContent
-        });
+        await runWithOutgoingSendBypass(()=>actions.editMessage?.(channelId, messageId, {
+                content: nextContent
+            }));
         unbound.toasts.show({
             title: usedModel ? format('OUTGOING_EDITED', {
                 model: usedModel
@@ -6430,6 +6550,7 @@ function parseOutgoingMessage(rawContent, options) {
         text: rawContent
     };
 }var cleanupOutgoingPatch;
+var cleanupOutgoingEditPatch;
 var channelSendQueues = new Map();
 var activeOutgoingTimers = new Set();
 function extractReplyMessageId(rest) {
@@ -6458,6 +6579,8 @@ function enqueueChannelSend(channelId, task) {
 function unpatchOutgoingMessages() {
     cleanupOutgoingPatch?.();
     cleanupOutgoingPatch = undefined;
+    cleanupOutgoingEditPatch?.();
+    cleanupOutgoingEditPatch = undefined;
     channelSendQueues.clear();
     for (var timer of activeOutgoingTimers){
         clearInterval(timer);
@@ -6633,6 +6756,136 @@ function patchOutgoingMessages() {
             }
         });
     });
+    if (typeof actions.editMessage === 'function') {
+        cleanupOutgoingEditPatch = unbound.patcher.instead(actions, 'editMessage', (param)=>{
+            var args = param.args, self = param.this, original = param.original;
+            var callOriginal = (nextArgs)=>runWithOutgoingSendBypass(()=>original.apply(self, nextArgs));
+            if (isBypassingOutgoingSend()) {
+                return callOriginal(args);
+            }
+            var _args = _to_array(args), channelId = _args[0], messageId = _args[1], message = _args[2], rest = _args.slice(3);
+            if (!channelId || !messageId || !message || typeof message.content !== 'string') {
+                return callOriginal(args);
+            }
+            var parsed = parseOutgoingMessage(message.content, {
+                channelEnabled: isChannelOutgoingTranslated(channelId),
+                prefixEnabled: settings.outgoingPrefixEnabled ?? true,
+                outgoingLang: settings.outgoingLang ?? 'English'
+            });
+            if (parsed.action === 'passthrough') {
+                return callOriginal(args);
+            }
+            if (parsed.action === 'raw') {
+                return callOriginal([
+                    channelId,
+                    messageId,
+                    {
+                        ...message,
+                        content: parsed.text
+                    },
+                    ...rest
+                ]);
+            }
+            var editWithContent = (content)=>callOriginal([
+                    channelId,
+                    messageId,
+                    {
+                        ...message,
+                        content
+                    },
+                    ...rest
+                ]);
+            if (!getConfiguredApiKeys().length) {
+                void unbound.metro.common.Clipboard.setString(parsed.text);
+                unbound.toasts.show({
+                    title: messages.SYNC_NO_KEY,
+                    content: messages.OUTGOING_COPIED_BACKUP
+                });
+                return Promise.resolve();
+            }
+            if (settings.outgoingConfirm) {
+                openOutgoingSheet({
+                    channelId,
+                    messageId,
+                    mode: 'edit',
+                    originalText: parsed.text,
+                    initialTargetLang: parsed.targetLang,
+                    onConfirmSend: (translatedText)=>{
+                        void editWithContent(translatedText);
+                    },
+                    onSendOriginal: ()=>{
+                        void editWithContent(parsed.text);
+                    }
+                });
+                return Promise.resolve();
+            }
+            return enqueueChannelSend(channelId, async ()=>{
+                var toast = unbound.toasts.show({
+                    id: `gemini-outgoing-edit-${channelId}`,
+                    icon: settings.animationsEnabled === false ? 'LanguageIcon' : ToastSparkleIcon,
+                    title: format('OUTGOING_TRANSLATING_TO', {
+                        lang: parsed.targetLang
+                    })
+                });
+                try {
+                    var result = await translateOutgoingText(channelId, parsed.text, parsed.targetLang, {
+                        messageId
+                    });
+                    var maxLen = getDiscordMaxMessageLength();
+                    if (result.translated.length > maxLen) {
+                        hapticError();
+                        toast.update({
+                            title: format('OUTGOING_OVER_LIMIT_TOAST', {
+                                max: maxLen
+                            }),
+                            duration: 3200
+                        });
+                        openOutgoingSheet({
+                            channelId,
+                            messageId,
+                            mode: 'edit',
+                            originalText: parsed.text,
+                            initialTargetLang: parsed.targetLang,
+                            initialResult: result,
+                            onConfirmSend: (translatedText)=>{
+                                void editWithContent(translatedText);
+                            },
+                            onSendOriginal: ()=>{
+                                void editWithContent(parsed.text);
+                            }
+                        });
+                        return undefined;
+                    }
+                    hapticSuccess();
+                    toast.update({
+                        title: format('OUTGOING_EDITED', {
+                            model: result.usedModel
+                        }),
+                        duration: 1400
+                    });
+                    return await editWithContent(result.translated);
+                } catch (error) {
+                    hapticError();
+                    void unbound.metro.common.Clipboard.setString(parsed.text);
+                    toast.update({
+                        title: messages.TRANSLATE_ERROR,
+                        content: `${messages.OUTGOING_COPIED_BACKUP}: ${error instanceof Error ? error.message : String(error)}`,
+                        duration: 6000,
+                        buttons: [
+                            {
+                                content: messages.OUTGOING_SEND_ORIGINAL,
+                                variant: 'secondary',
+                                onPress: ()=>{
+                                    toast.close();
+                                    void editWithContent(parsed.text);
+                                }
+                            }
+                        ]
+                    });
+                }
+            });
+        });
+    }
 }function ChatsTab(param) {
     var icons = param.icons, onAddCurrentChannel = param.onAddCurrentChannel, onAddCurrentOutgoingChannel = param.onAddCurrentOutgoingChannel;
     useMessages();
