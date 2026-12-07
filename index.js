@@ -48,7 +48,7 @@ function _array_with_holes(arr) {
     if (n === "Arguments" || /^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(n)) return _array_like_to_array(o, minLen);
 }function _sliced_to_array(arr, i) {
     return _array_with_holes(arr) || _iterable_to_array_limit(arr, i) || _unsupported_iterable_to_array(arr, i) || _non_iterable_rest();
-}const locales = unbound.i18n.createLocales({"TRANSLATE":"Translate with Gemini","TRANSLATE_EMBED":"Translate embed with Gemini","SHOW_ORIGINAL":"Show Original","TRANSLATING":"Gemini is translating...","TRANSLATED_TITLE":"Translated ({model})","TRANSLATE_ERROR":"Translation Error","COPIED":"Copied to clipboard","COPY":"Copy translation","RETRY":"Translate again","CLOSE":"Close","HIDE_ORIGINAL":"Hide original","ORIGINAL_LABEL":"Original","TAB_GENERAL":"General","TAB_MODELS":"Models ({enabled})","TAB_MODELS_SHORT":"Models","TAB_MORE":"More","HERO_READY":"Ready • {enabled}/{total} models • {top}","HERO_NO_KEY":"Add your Gemini API Key to get started","HERO_NO_MODELS":"Tap «Sync» to load available models","HERO_ALL_DISABLED":"All models are disabled — enable at least one","HERO_SYNC_BTN":"Sync models","HERO_UPDATE_BTN":"Updates","HERO_INSTALL_UPDATE_BTN":"Update → v{version}","UPDATE_BADGE_NEW":"NEW","QUICK_LANG_TITLE":"Quick target language","SECTION_APPEARANCE":"Display & Output","DISPLAY_INLINE_SHORT":"Inline","DISPLAY_SHEET_SHORT":"Sheet","DISPLAY_TOAST_SHORT":"Toast","MODELS_QUICK_ALL":"All","MODELS_QUICK_TOP3":"Top 3","MODELS_QUICK_NONE":"None","SECTION_PROMPT_PRESETS":"Translation style","PROMPT_PRESET_STANDARD":"Standard","PROMPT_PRESET_CASUAL":"Casual & slang","PROMPT_PRESET_FORMAL":"Formal","PROMPT_PRESET_CONCISE":"Concise","SECTION_UPDATES":"Plugin Updates","AUTO_UPDATE":"Auto-update on startup","AUTO_UPDATE_SUB":"Automatically check GitHub and install newer plugin versions","CHECK_UPDATE":"Check for updates","INSTALL_UPDATE":"Install update v{version}","UPDATE_STATUS_IDLE":"Installed v{version} • tap to check GitHub","UPDATE_STATUS_LATEST":"Up to date (v{version})","UPDATE_STATUS_AVAILABLE":"v{version} available — tap to update now","UPDATE_CHECKING":"Checking for updates...","UPDATE_INSTALLING":"Installing Gemini Translate v{version}...","UPDATE_DONE":"Updated to v{version}!","UPDATE_UP_TO_DATE":"Already on the latest version (v{version})","UPDATE_ERROR":"Update check failed","AUTO_COPY":"Auto-copy inline translations","AUTO_COPY_SUB":"Also copy text to clipboard when translating inline in chat","SHOW_MODEL_TAG":"Show model & language tag","SHOW_MODEL_TAG_SUB":"Append (model -> lang) footer under inline translations","SPEED_TEST":"Run speed test","SPEED_TEST_SUB":"Check latency and active model with a short sample","SPEED_TEST_RUNNING":"Testing translation speed...","SPEED_TEST_RESULT":"{model} • {ms} ms","SPEED_TEST_TOAST":"{model} • {ms} ms — {text}","CLEAR_CACHE":"Clear translation cache","CLEAR_CACHE_SUB":"Cached translations: {count}","CACHE_CLEARED":"Translation cache cleared","MODEL_BADGE_CACHED":"Model: {model} • {lang} • cached","MODEL_BADGE_TIMED":"Model: {model} • {lang} • {sec}s","NOTHING_TO_TRANSLATE":"Nothing to translate (only links, mentions, or emojis)","AUTO_TRANSLATE_ENABLE_CHAT":"Auto-translate this chat","AUTO_TRANSLATE_DISABLE_CHAT":"Stop auto-translating chat","AUTO_TRANSLATE_ON_TOAST":"Auto-translate enabled for this chat","AUTO_TRANSLATE_OFF_TOAST":"Auto-translate disabled for this chat","SECTION_AUTO_TRANSLATE":"Auto-Translate Channels","SKIP_BOTS":"Skip bot messages","SKIP_BOTS_SUB":"Avoid wasting quota on bots during channel auto-translate","AUTO_TRANSLATE_HISTORY":"Translate existing messages","AUTO_TRANSLATE_HISTORY_SUB":"Batch-translate recent messages immediately when enabling or opening a chat","AUTO_TRANSLATE_ON_SCROLL":"Translate when scrolling up","AUTO_TRANSLATE_ON_SCROLL_SUB":"Auto-translate older messages in batches as you scroll up","AUTO_TRANSLATE_BATCH_SIZE":"Messages per batch","AUTO_TRANSLATE_BATCH_SIZE_SUB":"How many recent messages to translate in one API request","BATCH_10":"10","BATCH_20":"20","BATCH_30":"30","AUTO_TRANSLATE_BATCH_START":"Translating recent {count} messages...","AUTO_TRANSLATE_BATCH_DONE":"Translated {count} messages ({model})","AUTO_TRANSLATE_PROGRESS_TITLE":"Translating chat ({done}/{total})...","AUTO_TRANSLATE_PICKING_MODEL":"Selecting Gemini model...","AUTO_TRANSLATE_USING_MODEL":"Model: {model}","AUTO_TRANSLATE_RETRY_MODEL":"Switching to {model}...","AUTO_TRANSLATE_BATCH_TIME":"Done in {sec}s","AUTO_TRANSLATE_FROM_CACHE":"Loaded instantly from cache","INLINE_TRANSLATING":"⏳ Translating...","ADD_CURRENT_CHANNEL":"Enable for current chat","ADD_CURRENT_CHANNEL_SUB":"Add the chat currently open in Discord","NO_ACTIVE_CHANNEL":"Open a chat first","CHANNEL_ALREADY_ADDED":"Auto-translate is already enabled for this chat","DISABLE_ALL_CHANNELS":"Disable auto-translate everywhere","AUTO_TRANSLATE_EMPTY":"No chats enabled — long-press any message to toggle","SMART_TWO_WAY":"Smart two-way translation","SMART_TWO_WAY_SUB":"If text is already in target language, translate to secondary language","SECONDARY_LANG":"Secondary language","SECONDARY_LANG_PLACEHOLDER":"English","CONTEXT_ENABLED":"Context-aware translation","CONTEXT_ENABLED_SUB":"Use 2-3 previous messages to understand short slang and references","SECTION_GLOSSARY":"Glossary","GLOSSARY_LABEL":"Terms & rules (one per line)","GLOSSARY_SUB":"Keep untouched (e.g. Ayanami) or map (e.g. buff = бафф)","GLOSSARY_PLACEHOLDER":"Unbound\nAyanami\nbuff = бафф","SECTION_STATS":"Translation Statistics","STATS_TOTAL":"Translated","STATS_CACHED":"From cache","STATS_AVG_SPEED":"Avg speed","STATS_TOP_MODEL":"Most used: {model} ({count})","STATS_EMPTY":"No translations recorded yet","STATS_RESET":"Reset statistics","STATS_RESET_DONE":"Statistics reset","SECTION_AUTH":"API & Language","API_KEY":"Gemini API Key","API_KEY_PLACEHOLDER":"AIzaSy... (from Google AI Studio)","API_BASE_URL":"API Base URL (optional)","API_BASE_URL_SUB":"Leave empty for Google API, or enter your proxy / Worker URL","API_BASE_URL_PLACEHOLDER":"https://generativelanguage.googleapis.com/v1beta","TARGET_LANG":"Target Language","TARGET_LANG_PLACEHOLDER":"Russian","SECTION_DISPLAY":"Display Mode","DISPLAY_INLINE":"In the message","DISPLAY_INLINE_SUB":"Adds translation below the message with Show Original toggle","DISPLAY_SHEET":"Animated sheet","DISPLAY_SHEET_SUB":"Opens a bottom sheet with animation, model badge and copy button","DISPLAY_TOAST":"Toast & clipboard","DISPLAY_TOAST_SUB":"Copies translation and shows a notification","SECTION_MODELS":"Models & Quota Rotation","EXCLUDED_KEYWORDS":"Exclude models (comma-separated)","EXCLUDED_PLACEHOLDER":"hydrogen, embedding, imagen, image, veo, tts","AUTO_REFRESH":"Auto-refresh model list","AUTO_REFRESH_SUB":"Refresh available models from API every 6 hours","FAST_MODE":"Fast translation (minimal thinking)","FAST_MODE_SUB":"Reduces Gemini 2.5/3 thinking delay and rotates after 10s timeout","SYNC_MODELS":"Sync model pool now","SYNC_MODELS_LOADING":"Refreshing model list...","SYNC_MODELS_EMPTY":"Not loaded yet — tap to fetch","SYNC_MODELS_POOL":"Active pool ({count}): {models}","SYNC_MODELS_SUMMARY":"Enabled {enabled} of {total} • strongest to weakest","SYNC_MODELS_DONE":"Found models: {count}","SYNC_NO_KEY":"Enter your Gemini API Key first","MODELS_ENABLE_ALL":"Enable all models","MODELS_ENABLE_TOP":"Keep only top 3 strongest","MODELS_DISABLE_ALL":"Disable all models","SECTION_MODEL_LIST":"Models: strongest to weakest ({enabled}/{total})","SECTION_MODEL_LIST_EMPTY":"Models: strongest to weakest","MODEL_LIST_EMPTY_TITLE":"No models loaded yet","MODEL_LIST_EMPTY_SUB":"Tap here to fetch models from Gemini API","MODEL_COOLDOWN":"cooldown {sec}s","ALL_MODELS_DISABLED":"All models are disabled in plugin settings. Enable at least one model.","TIER_ULTRA":"Ultra","TIER_PRO":"Pro","TIER_THINKING":"Thinking","TIER_FLASH":"Flash","TIER_LITE":"Flash-Lite","TIER_NANO":"Nano","TIER_OTHER":"Standard","SECTION_PROMPT":"Prompt","CUSTOM_PROMPT":"System instruction","MODEL_BADGE":"Model: {model} • {lang}"});
+}const locales = unbound.i18n.createLocales({"TRANSLATE":"Translate with Gemini","TRANSLATE_EMBED":"Translate embed with Gemini","SHOW_ORIGINAL":"Show Original","TRANSLATING":"Gemini is translating...","TRANSLATED_TITLE":"Translated ({model})","TRANSLATE_ERROR":"Translation Error","COPIED":"Copied to clipboard","COPY":"Copy translation","RETRY":"Translate again","HIDE_ORIGINAL":"Hide original","ORIGINAL_LABEL":"Original","TAB_GENERAL":"General","TAB_MODELS":"Models ({enabled})","TAB_MODELS_SHORT":"Models","TAB_MORE":"More","HERO_READY":"Ready • {enabled}/{total} models • {top}","HERO_NO_KEY":"Add your Gemini API Key to get started","HERO_NO_MODELS":"Tap «Sync» to load available models","HERO_ALL_DISABLED":"All models are disabled — enable at least one","HERO_SYNC_BTN":"Sync models","HERO_UPDATE_BTN":"Updates","HERO_INSTALL_UPDATE_BTN":"Update → v{version}","UPDATE_BADGE_NEW":"NEW","QUICK_LANG_TITLE":"Quick target language","SECTION_APPEARANCE":"Display & Output","DISPLAY_INLINE_SHORT":"Inline","DISPLAY_SHEET_SHORT":"Sheet","DISPLAY_TOAST_SHORT":"Toast","MODELS_QUICK_ALL":"All","MODELS_QUICK_TOP3":"Top 3","MODELS_QUICK_NONE":"None","SECTION_PROMPT_PRESETS":"Translation style","PROMPT_PRESET_STANDARD":"Standard","PROMPT_PRESET_CASUAL":"Casual & slang","PROMPT_PRESET_FORMAL":"Formal","PROMPT_PRESET_CONCISE":"Concise","SECTION_UPDATES":"Plugin Updates","AUTO_UPDATE":"Auto-update on startup","AUTO_UPDATE_SUB":"Automatically check GitHub and install newer plugin versions","CHECK_UPDATE":"Check for updates","INSTALL_UPDATE":"Install update v{version}","UPDATE_STATUS_IDLE":"Installed v{version} • tap to check GitHub","UPDATE_STATUS_LATEST":"Up to date (v{version})","UPDATE_STATUS_AVAILABLE":"v{version} available — tap to update now","UPDATE_CHECKING":"Checking for updates...","UPDATE_INSTALLING":"Installing Gemini Translate v{version}...","UPDATE_DONE":"Updated to v{version}!","UPDATE_UP_TO_DATE":"Already on the latest version (v{version})","UPDATE_ERROR":"Update check failed","AUTO_COPY":"Auto-copy inline translations","AUTO_COPY_SUB":"Also copy text to clipboard when translating inline in chat","SHOW_MODEL_TAG":"Show model & language tag","SHOW_MODEL_TAG_SUB":"Append (model -> lang) footer under inline translations","SPEED_TEST":"Run speed test","SPEED_TEST_SUB":"Check latency and active model with a short sample","SPEED_TEST_RUNNING":"Testing translation speed...","SPEED_TEST_RESULT":"{model} • {ms} ms","SPEED_TEST_TOAST":"{model} • {ms} ms — {text}","CLEAR_CACHE":"Clear translation cache","CLEAR_CACHE_SUB":"Cached translations: {count}","CACHE_CLEARED":"Translation cache cleared","MODEL_BADGE_CACHED":"Model: {model} • {lang} • cached","MODEL_BADGE_TIMED":"Model: {model} • {lang} • {sec}s","NOTHING_TO_TRANSLATE":"Nothing to translate (only links, mentions, or emojis)","AUTO_TRANSLATE_ENABLE_CHAT":"Auto-translate this chat","AUTO_TRANSLATE_DISABLE_CHAT":"Stop auto-translating chat","AUTO_TRANSLATE_ON_TOAST":"Auto-translate enabled for this chat","AUTO_TRANSLATE_OFF_TOAST":"Auto-translate disabled for this chat","SECTION_AUTO_TRANSLATE":"Auto-Translate Channels","SKIP_BOTS":"Skip bot messages","SKIP_BOTS_SUB":"Avoid wasting quota on bots during channel auto-translate","AUTO_TRANSLATE_HISTORY":"Translate existing messages","AUTO_TRANSLATE_HISTORY_SUB":"Batch-translate recent messages immediately when enabling or opening a chat","AUTO_TRANSLATE_ON_SCROLL":"Translate when scrolling up","AUTO_TRANSLATE_ON_SCROLL_SUB":"Auto-translate older messages in batches as you scroll up","AUTO_TRANSLATE_BATCH_SIZE":"Messages per batch","AUTO_TRANSLATE_BATCH_SIZE_SUB":"How many recent messages to translate in one API request","BATCH_10":"10","BATCH_20":"20","BATCH_30":"30","AUTO_TRANSLATE_BATCH_DONE":"Translated {count} messages ({model})","AUTO_TRANSLATE_PROGRESS_TITLE":"Translating chat ({done}/{total})...","AUTO_TRANSLATE_PICKING_MODEL":"Selecting Gemini model...","AUTO_TRANSLATE_USING_MODEL":"Model: {model}","AUTO_TRANSLATE_RETRY_MODEL":"Switching to {model}...","AUTO_TRANSLATE_BATCH_TIME":"Done in {sec}s","AUTO_TRANSLATE_FROM_CACHE":"Loaded instantly from cache","INLINE_TRANSLATING":"⏳ Translating...","ADD_CURRENT_CHANNEL":"Enable for current chat","ADD_CURRENT_CHANNEL_SUB":"Add the chat currently open in Discord","NO_ACTIVE_CHANNEL":"Open a chat first","CHANNEL_ALREADY_ADDED":"Auto-translate is already enabled for this chat","DISABLE_ALL_CHANNELS":"Disable auto-translate everywhere","AUTO_TRANSLATE_EMPTY":"No chats enabled — long-press any message to toggle","SMART_TWO_WAY":"Smart two-way translation","SMART_TWO_WAY_SUB":"If text is already in target language, translate to secondary language","SECONDARY_LANG":"Secondary language","SECONDARY_LANG_PLACEHOLDER":"English","CONTEXT_ENABLED":"Context-aware translation","CONTEXT_ENABLED_SUB":"Use 2-3 previous messages to understand short slang and references","SECTION_GLOSSARY":"Glossary","GLOSSARY_LABEL":"Terms & rules (one per line)","GLOSSARY_SUB":"Keep untouched (e.g. Ayanami) or map (e.g. buff = бафф)","GLOSSARY_PLACEHOLDER":"Unbound\nAyanami\nbuff = бафф","SECTION_STATS":"Translation Statistics","STATS_TOTAL":"Translated","STATS_CACHED":"From cache","STATS_AVG_SPEED":"Avg speed","STATS_TOP_MODEL":"Most used: {model} ({count})","STATS_EMPTY":"No translations recorded yet","STATS_RESET":"Reset statistics","STATS_RESET_DONE":"Statistics reset","SECTION_AUTH":"API & Language","API_KEY":"Gemini API Key","API_KEY_PLACEHOLDER":"AIzaSy... (from Google AI Studio)","API_BASE_URL":"API Base URL (optional)","API_BASE_URL_SUB":"Leave empty for Google API, or enter your proxy / Worker URL","API_BASE_URL_PLACEHOLDER":"https://generativelanguage.googleapis.com/v1beta","TARGET_LANG":"Target Language","TARGET_LANG_PLACEHOLDER":"Russian","SECTION_DISPLAY":"Display Mode","DISPLAY_INLINE":"In the message","DISPLAY_INLINE_SUB":"Adds translation below the message with Show Original toggle","DISPLAY_SHEET":"Animated sheet","DISPLAY_SHEET_SUB":"Opens a bottom sheet with animation, model badge and copy button","DISPLAY_TOAST":"Toast & clipboard","DISPLAY_TOAST_SUB":"Copies translation and shows a notification","SECTION_MODELS":"Models & Quota Rotation","AUTO_REFRESH":"Auto-refresh model list","AUTO_REFRESH_SUB":"Refresh available models from API every 6 hours","FAST_MODE":"Fast translation (minimal thinking)","FAST_MODE_SUB":"Reduces Gemini 2.5/3 thinking delay and rotates after 10s timeout","SYNC_MODELS":"Sync model pool now","SYNC_MODELS_LOADING":"Refreshing model list...","SYNC_MODELS_EMPTY":"Not loaded yet — tap to fetch","SYNC_MODELS_SUMMARY":"Enabled {enabled} of {total} • strongest to weakest","SYNC_MODELS_DONE":"Found models: {count}","SYNC_NO_KEY":"Enter your Gemini API Key first","SECTION_MODEL_LIST":"Models: strongest to weakest ({enabled}/{total})","SECTION_MODEL_LIST_EMPTY":"Models: strongest to weakest","MODEL_LIST_EMPTY_TITLE":"No models loaded yet","MODEL_LIST_EMPTY_SUB":"Tap here to fetch models from Gemini API","MODEL_COOLDOWN":"cooldown {sec}s","ALL_MODELS_DISABLED":"All models are disabled in plugin settings. Enable at least one model.","TIER_ULTRA":"Ultra","TIER_PRO":"Pro","TIER_THINKING":"Thinking","TIER_FLASH":"Flash","TIER_LITE":"Flash-Lite","TIER_NANO":"Nano","TIER_OTHER":"Standard","SECTION_PROMPT":"Prompt","CUSTOM_PROMPT":"System instruction"});
 const messages = locales.messages;
 const format = locales.format;
 const useMessages = locales.useMessages;const defined = unbound.storage.define({
@@ -115,12 +115,6 @@ const useMessages = locales.useMessages;const defined = unbound.storage.define({
 					"title": "DISPLAY_TOAST"
 				}
 			]
-		},
-		"excludedKeywords": {
-			"kind": "string",
-			"displayAs": "input",
-			"hidden": true,
-			"default": "hydrogen, embedding, imagen, image, veo, tts, audio, robotics, computer-use, aqa"
 		},
 		"disabledModels": {
 			"kind": "array",
@@ -339,19 +333,24 @@ function extractMessageText(message) {
         text: '',
         isEmbedOnly: false
     };
+}function toMessageArray(collection) {
+    if (!collection) return [];
+    if (Array.isArray(collection)) return [
+        ...collection
+    ];
+    if ('_array' in collection && Array.isArray(collection._array)) return [
+        ...collection._array
+    ];
+    if ('toArray' in collection && typeof collection.toArray === 'function') {
+        var arr = collection.toArray();
+        return Array.isArray(arr) ? [
+            ...arr
+        ] : [];
+    }
+    return [];
 }var MAX_CONTEXT_LOOKBACK = 6;
 var MAX_LINE_CHARS = 180;
 var MAX_AGE_MS = 15 * 60 * 1000;
-function toMessageArray$1(collection) {
-    if (!collection) return [];
-    if (Array.isArray(collection)) return collection;
-    if (Array.isArray(collection._array)) return collection._array;
-    if (typeof collection.toArray === 'function') {
-        var arr = collection.toArray();
-        return Array.isArray(arr) ? arr : [];
-    }
-    return [];
-}
 function parseTimestampMs(raw) {
     if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
     if (typeof raw === 'string') {
@@ -369,7 +368,7 @@ function getRecentContext(channelId, messageId) {
     if (!settings.contextEnabled || !channelId || !messageId) return [];
     try {
         var store = unbound.flux.getStore('Message');
-        var list = toMessageArray$1(store?.getMessages?.(channelId));
+        var list = toMessageArray(store?.getMessages?.(channelId));
         if (!list.length) return [];
         var index = list.findIndex((item)=>item?.id === messageId);
         if (index <= 0) return [];
@@ -394,6 +393,373 @@ function getRecentContext(channelId, messageId) {
     } catch (unused) {
         return [];
     }
+}var MAX_TRANSLATION_CACHE = 120;
+var cooldownMap = {};
+var translationCache = new Map();
+function getCacheSize() {
+    return translationCache.size;
+}
+function clearTranslationCache() {
+    translationCache.clear();
+}
+function getCachedTranslation(key) {
+    var hit = translationCache.get(key);
+    if (!hit) return undefined;
+    // Refresh LRU recency.
+    translationCache.delete(key);
+    translationCache.set(key, hit);
+    return hit;
+}
+function setCachedTranslation(key, value) {
+    var maxEntries = arguments.length > 2 && arguments[2] !== void 0 ? arguments[2] : MAX_TRANSLATION_CACHE;
+    if (translationCache.has(key)) {
+        translationCache.delete(key);
+    } else if (translationCache.size >= maxEntries) {
+        var oldestKey = translationCache.keys().next().value;
+        if (oldestKey !== undefined) {
+            translationCache.delete(oldestKey);
+        }
+    }
+    translationCache.set(key, value);
+}
+function getModelCooldownSeconds(shortId) {
+    var now = arguments.length > 1 && arguments[1] !== void 0 ? arguments[1] : Date.now();
+    var until = cooldownMap[shortId];
+    if (!until) return 0;
+    var remainingMs = until - now;
+    if (remainingMs <= 0) {
+        delete cooldownMap[shortId];
+        return 0;
+    }
+    return Math.ceil(remainingMs / 1000);
+}
+function getModelCooldownUntil(shortId) {
+    return cooldownMap[shortId] ?? 0;
+}
+function isModelOnCooldown(shortId) {
+    var now = arguments.length > 1 && arguments[1] !== void 0 ? arguments[1] : Date.now();
+    var until = cooldownMap[shortId];
+    if (!until) return false;
+    if (until <= now) {
+        delete cooldownMap[shortId];
+        return false;
+    }
+    return true;
+}
+function setModelCooldown(shortId, durationMs) {
+    var now = arguments.length > 2 && arguments[2] !== void 0 ? arguments[2] : Date.now();
+    cooldownMap[shortId] = now + durationMs;
+}
+function clearModelCooldown(shortId) {
+    delete cooldownMap[shortId];
+}
+function resetAllCooldowns() {
+    for (var key of Object.keys(cooldownMap)){
+        delete cooldownMap[key];
+    }
+}var BLOCKED_VARIANT_TOKENS = [
+    'image',
+    'imagen',
+    'tts',
+    'audio',
+    'live',
+    'veo',
+    'embedding',
+    'robotics',
+    'computer-use',
+    'aqa',
+    'hydrogen'
+];
+// Ordered strictly from strongest to weakest as requested.
+var ALLOWED_MODEL_SLOTS = [
+    {
+        key: '3.8-flash',
+        match: (id)=>!id.includes('lite') && /^gemini-3\.8-flash(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id)
+    },
+    {
+        key: 'flash-latest',
+        preferLatest: true,
+        match: (id)=>id === 'gemini-flash-latest'
+    },
+    {
+        key: '3.7-latest',
+        preferLatest: true,
+        match: (id)=>!id.includes('lite') && !id.includes('pro') && (/^gemini-3\.7-(?:flash-)?(?:latest|preview|exp)(?:-[\w-]+)?$/.test(id) || id === 'gemini-3.7-flash')
+    },
+    {
+        key: 'flash-lite-latest',
+        preferLatest: true,
+        match: (id)=>id === 'gemini-flash-lite-latest'
+    },
+    {
+        key: '3.6-flash',
+        match: (id)=>!id.includes('lite') && /^gemini-3\.6-flash(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id)
+    },
+    {
+        key: '3.5-flash',
+        match: (id)=>!id.includes('lite') && /^gemini-3\.5-flash(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id)
+    },
+    {
+        key: '3.5-flash-lite',
+        match: (id)=>/^gemini-3\.5-flash-lite(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id)
+    },
+    {
+        key: '3.1-flash-lite',
+        match: (id)=>/^gemini-3\.1-flash-lite(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id)
+    },
+    {
+        key: '2.5-flash',
+        match: (id)=>!id.includes('lite') && /^gemini-2\.5-flash(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id)
+    },
+    {
+        key: '2.5-flash-lite',
+        match: (id)=>/^gemini-2\.5-flash-lite(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id)
+    }
+];
+function cleanApiKey(raw) {
+    return raw.trim().replace(/^["']+|["']+$/g, '');
+}
+function getModelTier(shortId) {
+    var id = shortId.toLowerCase();
+    if (id.includes('ultra')) return 'ultra';
+    if (id.includes('pro')) return 'pro';
+    if (id.includes('thinking')) return 'thinking';
+    if (id.includes('flash-lite') || id.includes('flash-8b') || id.includes('-lite')) return 'lite';
+    if (id.includes('flash')) return 'flash';
+    if (id.includes('nano') || /(?:^|[-_])mini(?:$|[-_])/.test(id)) return 'nano';
+    return 'other';
+}
+function isCleanTextModel(shortId) {
+    var id = shortId.toLowerCase();
+    return !BLOCKED_VARIANT_TOKENS.some((token)=>id.includes(token));
+}
+function extractVersion(shortId) {
+    var match = shortId.toLowerCase().match(/gemini-(\d+)(?:\.(\d+))?/);
+    if (!match) return null;
+    return Number.parseFloat(`${match[1]}.${match[2] ?? '0'}`);
+}
+function extractSnapshotBonus(shortId) {
+    var id = shortId.toLowerCase();
+    var monthYear = id.match(/-(\d{2})-(\d{4})$/);
+    if (monthYear) {
+        return (Number(monthYear[2]) * 100 + Number(monthYear[1])) / 1000000;
+    }
+    var monthDay = id.match(/-(\d{2})-(\d{2})$/);
+    if (monthDay) {
+        return (Number(monthDay[1]) * 100 + Number(monthDay[2])) / 100000;
+    }
+    var rev = id.match(/-(\d{3})$/);
+    if (rev) {
+        return Number(rev[1]) / 10000;
+    }
+    return 0;
+}
+function scoreCandidateInSlot(shortId) {
+    var preferLatest = arguments.length > 1 && arguments[1] !== void 0 ? arguments[1] : false;
+    var id = shortId.toLowerCase();
+    var isPreview = id.includes('preview');
+    var isExp = id.includes('exp');
+    var isLatest = id.includes('latest');
+    var hasDateOrRev = /-(?:\d{2}-\d{2}|\d{2}-\d{4}|\d{4}|\d{3})$/.test(id);
+    var score = 0;
+    if (preferLatest && isLatest) score = 20;
+    else if (!isPreview && !isExp && !hasDateOrRev && !isLatest) score = 15;
+    else if (isLatest) score = 12;
+    else if (!isPreview && !isExp) score = 10;
+    else if (isPreview) score = 5;
+    else score = 1;
+    return score + extractSnapshotBonus(id);
+}
+function rankModels(models) {
+    var _loop = function(slot) {
+        var candidates = clean.filter((model)=>{
+            var id = model.shortId.toLowerCase();
+            return !usedIds.has(id) && slot.match(id);
+        });
+        if (!candidates.length) return "continue";
+        candidates.sort((a, b)=>{
+            var diff = scoreCandidateInSlot(b.shortId, slot.preferLatest) - scoreCandidateInSlot(a.shortId, slot.preferLatest);
+            if (Math.abs(diff) > 1e-9) return diff;
+            return a.shortId.localeCompare(b.shortId);
+        });
+        var best = candidates[0];
+        usedIds.add(best.shortId.toLowerCase());
+        picked.push({
+            ...best,
+            tier: getModelTier(best.shortId)
+        });
+    };
+    var clean = models.filter((model)=>isCleanTextModel(model.shortId));
+    var picked = [];
+    var usedIds = new Set();
+    for (var slot of ALLOWED_MODEL_SLOTS)_loop(slot);
+    return picked;
+}
+function filterRawGeminiModels(rawModels) {
+    var seen = new Set();
+    var filtered = rawModels.filter((m)=>{
+        if (!m.supportedGenerationMethods?.includes('generateContent')) return false;
+        return (m.name ?? '').toLowerCase().includes('gemini');
+    }).map((m)=>{
+        var name = m.name ?? '';
+        var shortId = name.replace(/^models\//, '');
+        return {
+            name,
+            shortId,
+            displayName: m.displayName || shortId
+        };
+    }).filter((m)=>{
+        if (!m.shortId || seen.has(m.shortId)) return false;
+        seen.add(m.shortId);
+        return true;
+    });
+    return rankModels(filtered);
+}
+function buildThinkingConfig(shortId, fastMode) {
+    if (!fastMode) return undefined;
+    var id = shortId.toLowerCase();
+    var version = extractVersion(id);
+    if (id === 'gemini-flash-latest') return {
+        thinkingLevel: 'LOW'
+    };
+    if (id === 'gemini-flash-lite-latest') return {
+        thinkingLevel: 'MINIMAL'
+    };
+    if (version === null) return undefined;
+    if (version >= 3) {
+        return {
+            thinkingLevel: id.includes('lite') ? 'MINIMAL' : 'LOW'
+        };
+    }
+    if (version >= 2.5) {
+        if (id.includes('pro')) return {
+            thinkingBudget: 128
+        };
+        if (id.includes('flash')) return {
+            thinkingBudget: 0
+        };
+    }
+    return undefined;
+}var BATCH_MAX_ITEMS = 20;
+var BATCH_MAX_CHARS = 4500;
+function buildGlossaryRules(rawGlossary, text) {
+    var raw = rawGlossary.trim();
+    if (!raw) return '';
+    var textLower = text.toLowerCase();
+    var entries = raw.split(/[\n;]+/).map((line)=>line.trim()).filter(Boolean);
+    var rules = [];
+    for (var entry of entries){
+        var mapMatch = entry.match(/^(.+?)\s*(?:=|->|=>)\s*(.+)$/);
+        if (mapMatch) {
+            var source = mapMatch[1].trim();
+            var target = mapMatch[2].trim();
+            if (source && target && textLower.includes(source.toLowerCase())) {
+                rules.push(`- Translate "${source}" as "${target}"`);
+            }
+        } else if (textLower.includes(entry.toLowerCase())) {
+            rules.push(`- Keep "${entry}" untranslated`);
+        }
+        if (rules.length >= 12) break;
+    }
+    return rules.length ? `\nGlossary rules:\n${rules.join('\n')}` : '';
+}
+function buildTranslationCacheKey(targetLang, customPrompt, glossaryBlock, contextBlock, text) {
+    return `${targetLang}\0${customPrompt}\0${glossaryBlock}\0${contextBlock}\0${text}`;
+}
+function buildSingleTranslationPrompt(params) {
+    var contextLines = params.contextLines?.length ? params.contextLines.slice(-3) : [];
+    var contextBlock = contextLines.length ? `\nPrevious chat messages (CONTEXT ONLY — DO NOT translate them, use only to understand slang/references):\n${contextLines.join('\n')}` : '';
+    var placeholderRule = params.hasPlaceholders ? '\nKeep placeholders like [[T0]], [[T1]] strictly unchanged.' : '';
+    var contextRule = contextBlock ? '\nReturn ONLY the translation of the Target Text below.' : '';
+    var prompt = `${params.customPrompt}${placeholderRule}${params.glossaryBlock}${contextBlock}${contextRule}\nTarget language: ${params.targetLang}\n\nTarget Text:\n${params.masked}`;
+    return {
+        prompt,
+        contextBlock
+    };
+}
+function buildBatchTranslationPrompt(params) {
+    var payload = {};
+    var hasPlaceholders = false;
+    for(var i = 0; i < params.chunk.length; i++){
+        payload[String(i)] = params.chunk[i].masked;
+        if (params.chunk[i].tokens.length) hasPlaceholders = true;
+    }
+    var glossaryBlock = buildGlossaryRules(params.rawGlossary, params.chunk.map((item)=>item.text).join('\n'));
+    var placeholderRule = hasPlaceholders ? '\nKeep placeholders like [[T0]], [[T1]] strictly unchanged.' : '';
+    return [
+        params.customPrompt,
+        `Translate EVERY value in the JSON object below into ${params.targetLang}.`,
+        'Messages are ordered chronologically; use neighboring messages as context for slang or short replies, but translate each key independently.',
+        'Return ONLY a valid JSON object with the exact same numeric string keys ("0", "1", ...) mapped to the translated strings. No markdown or extra text.',
+        placeholderRule.trim(),
+        glossaryBlock.trim(),
+        '',
+        JSON.stringify(payload)
+    ].filter(Boolean).join('\n');
+}
+function parseBatchJson(raw) {
+    var cleaned = raw.trim();
+    if (cleaned.startsWith('```')) {
+        cleaned = cleaned.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+    }
+    var tryParse = (candidate)=>{
+        try {
+            return JSON.parse(candidate);
+        } catch (unused) {
+            return null;
+        }
+    };
+    var parsed = tryParse(cleaned);
+    if (!parsed) {
+        var firstBrace = cleaned.indexOf('{');
+        var lastBrace = cleaned.lastIndexOf('}');
+        if (firstBrace !== -1 && lastBrace > firstBrace) {
+            parsed = tryParse(cleaned.slice(firstBrace, lastBrace + 1));
+        }
+    }
+    if (!parsed) {
+        var firstBracket = cleaned.indexOf('[');
+        var lastBracket = cleaned.lastIndexOf(']');
+        if (firstBracket !== -1 && lastBracket > firstBracket) {
+            parsed = tryParse(cleaned.slice(firstBracket, lastBracket + 1));
+        }
+    }
+    if (!parsed || typeof parsed !== 'object') return null;
+    var mapped = {};
+    if (Array.isArray(parsed)) {
+        for(var i = 0; i < parsed.length; i++){
+            var val = parsed[i];
+            if (typeof val === 'string' && val.trim()) {
+                mapped[String(i)] = val.trim();
+            }
+        }
+    } else {
+        for (var ref of Object.entries(parsed)){
+            var _ref = _sliced_to_array(ref, 2), key = _ref[0], val1 = _ref[1];
+            if (typeof val1 === 'string' && val1.trim()) {
+                mapped[key] = val1.trim();
+            }
+        }
+    }
+    return Object.keys(mapped).length > 0 ? mapped : null;
+}
+function chunkBatchItems(items) {
+    var maxItems = arguments.length > 1 && arguments[1] !== void 0 ? arguments[1] : BATCH_MAX_ITEMS, maxChars = arguments.length > 2 && arguments[2] !== void 0 ? arguments[2] : BATCH_MAX_CHARS;
+    var chunks = [];
+    var current = [];
+    var currentChars = 0;
+    for (var item of items){
+        var itemChars = item.masked.length + 12;
+        if (current.length > 0 && (current.length >= maxItems || currentChars + itemChars > maxChars)) {
+            chunks.push(current);
+            current = [];
+            currentChars = 0;
+        }
+        current.push(item);
+        currentChars += itemChars;
+    }
+    if (current.length) chunks.push(current);
+    return chunks;
 }var STATS_KEY = '_translationStats';
 var EMPTY_STATS = {
     total: 0,
@@ -491,193 +857,26 @@ var MODELS_KEY = '_cachedModels';
 var MODELS_UPDATED_KEY = '_cachedModelsAt';
 var MAX_MODEL_PAGES = 5;
 var REQUEST_TIMEOUT_MS = 10000;
+var NORMAL_TIMEOUT_MS = 30000;
 var BATCH_FAST_TIMEOUT_MS = 18000;
 var BATCH_NORMAL_TIMEOUT_MS = 35000;
-var BATCH_MAX_ITEMS = 20;
-var BATCH_MAX_CHARS = 4500;
-var MAX_TRANSLATION_CACHE = 120;
 var SPEED_TEST_SAMPLE = 'Hello! Everything works smoothly and fast.';
-var BLOCKED_VARIANT_TOKENS = [
-    'image',
-    'imagen',
-    'tts',
-    'audio',
-    'live',
-    'veo',
-    'embedding',
-    'robotics',
-    'computer-use',
-    'aqa',
-    'hydrogen'
-];
-// Ordered strictly from strongest to weakest as requested.
-var ALLOWED_MODEL_SLOTS = [
-    {
-        key: '3.8-flash',
-        match: (id)=>!id.includes('lite') && /^gemini-3\.8-flash(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id)
-    },
-    {
-        key: 'flash-latest',
-        preferLatest: true,
-        match: (id)=>id === 'gemini-flash-latest'
-    },
-    {
-        key: '3.7-latest',
-        preferLatest: true,
-        match: (id)=>!id.includes('lite') && !id.includes('pro') && (/^gemini-3\.7-(?:flash-)?(?:latest|preview|exp)(?:-[\w-]+)?$/.test(id) || id === 'gemini-3.7-flash')
-    },
-    {
-        key: 'flash-lite-latest',
-        preferLatest: true,
-        match: (id)=>id === 'gemini-flash-lite-latest'
-    },
-    {
-        key: '3.6-flash',
-        match: (id)=>!id.includes('lite') && /^gemini-3\.6-flash(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id)
-    },
-    {
-        key: '3.5-flash',
-        match: (id)=>!id.includes('lite') && /^gemini-3\.5-flash(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id)
-    },
-    {
-        key: '3.5-flash-lite',
-        match: (id)=>/^gemini-3\.5-flash-lite(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id)
-    },
-    {
-        key: '3.1-flash-lite',
-        match: (id)=>/^gemini-3\.1-flash-lite(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id)
-    },
-    {
-        key: '2.5-flash',
-        match: (id)=>!id.includes('lite') && /^gemini-2\.5-flash(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id)
-    },
-    {
-        key: '2.5-flash-lite',
-        match: (id)=>/^gemini-2\.5-flash-lite(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id)
+var DAILY_COOLDOWN_MS = 30 * 60 * 1000;
+var RATE_LIMIT_COOLDOWN_MS = 65 * 1000;
+var ERROR_COOLDOWN_MS = 10 * 60 * 1000;
+var TIMEOUT_COOLDOWN_MS = 60 * 1000;
+class FatalApiError extends Error {
+    constructor(message){
+        super(message);
+        this.name = 'FatalApiError';
     }
-];
-var cooldownMap = {};
-var translationCache = new Map();
-function getCacheSize() {
-    return translationCache.size;
-}
-function clearTranslationCache() {
-    translationCache.clear();
-}
-function getCachedTranslation(key) {
-    var hit = translationCache.get(key);
-    if (!hit) return undefined;
-    // Refresh LRU recency.
-    translationCache.delete(key);
-    translationCache.set(key, hit);
-    return hit;
-}
-function setCachedTranslation(key, value) {
-    if (translationCache.has(key)) {
-        translationCache.delete(key);
-    } else if (translationCache.size >= MAX_TRANSLATION_CACHE) {
-        var oldestKey = translationCache.keys().next().value;
-        if (oldestKey !== undefined) {
-            translationCache.delete(oldestKey);
-        }
-    }
-    translationCache.set(key, value);
 }
 function getBucket$1() {
     return unbound.storage.getBucket();
 }
-function cleanApiKey(raw) {
-    return raw.trim().replace(/^["']+|["']+$/g, '');
-}
 function getApiBase() {
-    var custom = settings.apiBaseUrl.trim().replace(/\/+$/, '');
+    var custom = (settings.apiBaseUrl ?? '').trim().replace(/\/+$/, '');
     return custom || DEFAULT_API_BASE;
-}
-function getModelTier(shortId) {
-    var id = shortId.toLowerCase();
-    if (id.includes('ultra')) return 'ultra';
-    if (id.includes('pro')) return 'pro';
-    if (id.includes('thinking')) return 'thinking';
-    if (id.includes('flash-lite') || id.includes('flash-8b') || id.includes('-lite')) return 'lite';
-    if (id.includes('flash')) return 'flash';
-    if (id.includes('nano') || id.includes('mini')) return 'nano';
-    return 'other';
-}
-function isCleanTextModel(shortId) {
-    var id = shortId.toLowerCase();
-    return !BLOCKED_VARIANT_TOKENS.some((token)=>id.includes(token));
-}
-function extractVersion(shortId) {
-    var match = shortId.toLowerCase().match(/gemini-(\d+)(?:\.(\d+))?/);
-    if (!match) return null;
-    return Number.parseFloat(`${match[1]}.${match[2] ?? '0'}`);
-}
-function extractSnapshotBonus(shortId) {
-    var id = shortId.toLowerCase();
-    var monthYear = id.match(/-(\d{2})-(\d{4})$/);
-    if (monthYear) {
-        return (Number(monthYear[2]) * 100 + Number(monthYear[1])) / 1000000;
-    }
-    var monthDay = id.match(/-(\d{2})-(\d{2})$/);
-    if (monthDay) {
-        return (Number(monthDay[1]) * 100 + Number(monthDay[2])) / 100000;
-    }
-    var rev = id.match(/-(\d{3})$/);
-    if (rev) {
-        return Number(rev[1]) / 10000;
-    }
-    return 0;
-}
-function scoreCandidateInSlot(shortId) {
-    var preferLatest = arguments.length > 1 && arguments[1] !== void 0 ? arguments[1] : false;
-    var id = shortId.toLowerCase();
-    var isPreview = id.includes('preview');
-    var isExp = id.includes('exp');
-    var isLatest = id.includes('latest');
-    var hasDateOrRev = /-(?:\d{2}-\d{2}|\d{2}-\d{4}|\d{4}|\d{3})$/.test(id);
-    var score = 0;
-    if (preferLatest && isLatest) score = 20;
-    else if (!isPreview && !isExp && !hasDateOrRev && !isLatest) score = 15;
-    else if (isLatest) score = 12;
-    else if (!isPreview && !isExp) score = 10;
-    else if (isPreview) score = 5;
-    else score = 1;
-    return score + extractSnapshotBonus(id);
-}
-function rankModels(models) {
-    var _loop = function(slot) {
-        var candidates = clean.filter((model)=>{
-            var id = model.shortId.toLowerCase();
-            return !usedIds.has(id) && slot.match(id);
-        });
-        if (!candidates.length) return "continue";
-        candidates.sort((a, b)=>{
-            var diff = scoreCandidateInSlot(b.shortId, slot.preferLatest) - scoreCandidateInSlot(a.shortId, slot.preferLatest);
-            if (Math.abs(diff) > 1e-9) return diff;
-            return a.shortId.localeCompare(b.shortId);
-        });
-        var best = candidates[0];
-        usedIds.add(best.shortId.toLowerCase());
-        picked.push({
-            ...best,
-            tier: getModelTier(best.shortId)
-        });
-    };
-    var clean = models.filter((model)=>isCleanTextModel(model.shortId));
-    var picked = [];
-    var usedIds = new Set();
-    for (var slot of ALLOWED_MODEL_SLOTS)_loop(slot);
-    return picked;
-}
-function getModelCooldownSeconds(shortId) {
-    var until = cooldownMap[shortId];
-    if (!until) return 0;
-    var remainingMs = until - Date.now();
-    if (remainingMs <= 0) {
-        delete cooldownMap[shortId];
-        return 0;
-    }
-    return Math.ceil(remainingMs / 1000);
 }
 function getCachedModels() {
     var raw = getBucket$1().get(MODELS_KEY, '[]');
@@ -742,32 +941,6 @@ async function fetchWithTimeout(url, init, timeoutMs) {
 function isAbortError(error) {
     return error instanceof Error && (error.name === 'AbortError' || error.message.toLowerCase().includes('abort'));
 }
-function buildThinkingConfig(shortId) {
-    if (!settings.fastMode) return undefined;
-    var id = shortId.toLowerCase();
-    var version = extractVersion(id);
-    if (id === 'gemini-flash-latest') return {
-        thinkingLevel: 'LOW'
-    };
-    if (id === 'gemini-flash-lite-latest') return {
-        thinkingLevel: 'MINIMAL'
-    };
-    if (version === null) return undefined;
-    if (version >= 3) {
-        return {
-            thinkingLevel: id.includes('lite') ? 'MINIMAL' : 'LOW'
-        };
-    }
-    if (version >= 2.5) {
-        if (id.includes('pro')) return {
-            thinkingBudget: 128
-        };
-        if (id.includes('flash')) return {
-            thinkingBudget: 0
-        };
-    }
-    return undefined;
-}
 function isThinkingConfigError(detail) {
     var lowered = detail.toLowerCase();
     return lowered.includes('thinking') && (lowered.includes('budget') || lowered.includes('level') || lowered.includes('config') || lowered.includes('not supported') || lowered.includes('invalid'));
@@ -800,28 +973,9 @@ async function fetchAndFilterModels(rawApiKey, options) {
         if (!data.nextPageToken) break;
         pageToken = data.nextPageToken;
     }
-    var seen = new Set();
-    var filtered = rawModels.filter((m)=>{
-        if (!m.supportedGenerationMethods?.includes('generateContent')) return false;
-        return (m.name ?? '').toLowerCase().includes('gemini');
-    }).map((m)=>{
-        var name = m.name ?? '';
-        var shortId = name.replace(/^models\//, '');
-        return {
-            name,
-            shortId,
-            displayName: m.displayName || shortId
-        };
-    }).filter((m)=>{
-        if (!m.shortId || seen.has(m.shortId)) return false;
-        seen.add(m.shortId);
-        return true;
-    });
-    var ranked = rankModels(filtered);
+    var ranked = filterRawGeminiModels(rawModels);
     if (options?.resetCooldowns) {
-        for (var key of Object.keys(cooldownMap)){
-            delete cooldownMap[key];
-        }
+        resetAllCooldowns();
     }
     saveCachedModels(ranked);
     return ranked;
@@ -844,12 +998,12 @@ async function getAvailableModelPool(apiKey) {
         throw new Error(messages.ALL_MODELS_DISABLED);
     }
     var now = Date.now();
-    var ready = enabled.filter((model)=>!cooldownMap[model.shortId] || cooldownMap[model.shortId] <= now);
+    var ready = enabled.filter((model)=>!isModelOnCooldown(model.shortId, now));
     if (!ready.length) {
         var earliest = [
             ...enabled
-        ].sort((a, b)=>(cooldownMap[a.shortId] || 0) - (cooldownMap[b.shortId] || 0))[0];
-        delete cooldownMap[earliest.shortId];
+        ].sort((a, b)=>getModelCooldownUntil(a.shortId) - getModelCooldownUntil(b.shortId))[0];
+        clearModelCooldown(earliest.shortId);
         return [
             earliest
         ];
@@ -866,7 +1020,7 @@ async function requestGenerateContent(apiBase, apiKey, shortId, prompt, options)
     if (options?.responseMimeType) {
         generationConfig.responseMimeType = options.responseMimeType;
     }
-    var timeoutMs = options?.timeoutMs ?? (settings.fastMode ? REQUEST_TIMEOUT_MS : 30000);
+    var timeoutMs = options?.timeoutMs ?? (settings.fastMode ? REQUEST_TIMEOUT_MS : NORMAL_TIMEOUT_MS);
     return fetchWithTimeout(`${apiBase}/models/${shortId}:generateContent`, {
         method: 'POST',
         headers: {
@@ -887,41 +1041,86 @@ async function requestGenerateContent(apiBase, apiKey, shortId, prompt, options)
         })
     }, timeoutMs);
 }
+function extractResponseText(data) {
+    var parts = data.candidates?.[0]?.content?.parts ?? [];
+    return parts.filter((part)=>!part.thought).map((part)=>part.text ?? '').join('').trim();
+}
+async function handleQuotaCooldown(res, shortId) {
+    var errBody = (await res.text()).toLowerCase();
+    var isDaily = errBody.includes('perday') || errBody.includes('daily');
+    setModelCooldown(shortId, isDaily ? DAILY_COOLDOWN_MS : RATE_LIMIT_COOLDOWN_MS);
+    return `Quota exceeded for ${shortId} (${res.status})`;
+}
+async function callModelForText(params) {
+    var apiBase = params.apiBase, apiKey = params.apiKey, shortId = params.shortId, prompt = params.prompt, responseMimeType = params.responseMimeType, timeoutMs = params.timeoutMs;
+    var thinkingConfig = buildThinkingConfig(shortId, Boolean(settings.fastMode));
+    var res = await requestGenerateContent(apiBase, apiKey, shortId, prompt, {
+        thinkingConfig,
+        responseMimeType,
+        timeoutMs
+    });
+    if (res.status === 429 || res.status === 503) {
+        return {
+            ok: false,
+            error: await handleQuotaCooldown(res, shortId)
+        };
+    }
+    if (!res.ok) {
+        var _ref = await readApiError(res), detail = _ref.detail, fatal = _ref.fatal;
+        var shouldRetryPlain = res.status === 400 && (responseMimeType ? isGenerationConfigFallbackError(detail) : Boolean(thinkingConfig) && isThinkingConfigError(detail));
+        if (shouldRetryPlain) {
+            res = await requestGenerateContent(apiBase, apiKey, shortId, prompt, {
+                timeoutMs
+            });
+            if (res.status === 429 || res.status === 503) {
+                return {
+                    ok: false,
+                    error: await handleQuotaCooldown(res, shortId)
+                };
+            }
+            if (!res.ok) {
+                var ref;
+                ref = await readApiError(res), detail = ref.detail, fatal = ref.fatal;
+            }
+        }
+        if (!res.ok) {
+            if (fatal) {
+                throw new FatalApiError(detail);
+            }
+            setModelCooldown(shortId, ERROR_COOLDOWN_MS);
+            return {
+                ok: false,
+                error: `${shortId}: ${detail}`
+            };
+        }
+    }
+    var data = await res.json();
+    var text = extractResponseText(data);
+    if (!text) {
+        return {
+            ok: false,
+            error: `${shortId}: empty response`
+        };
+    }
+    return {
+        ok: true,
+        text
+    };
+}
 function resolveTargetLang(text, options) {
     var explicit = options?.targetLang?.trim();
     if (explicit) return explicit;
-    var primary = settings.targetLang.trim() || 'Russian';
+    var primary = (settings.targetLang ?? '').trim() || 'Russian';
     if (!options?.disableTwoWay && settings.smartTwoWay) {
-        var secondary = settings.secondaryLang.trim() || 'English';
+        var secondary = (settings.secondaryLang ?? '').trim() || 'English';
         if (secondary.toLowerCase() !== primary.toLowerCase() && isAlreadyInTargetScript(text, primary)) {
             return secondary;
         }
     }
     return primary;
 }
-function buildGlossaryRules(text) {
-    var raw = (settings.glossary ?? '').trim();
-    if (!raw) return '';
-    var textLower = text.toLowerCase();
-    var entries = raw.split(/[\n;]+/).map((line)=>line.trim()).filter(Boolean);
-    var rules = [];
-    for (var entry of entries){
-        var mapMatch = entry.match(/^(.+?)\s*(?:=|->|=>)\s*(.+)$/);
-        if (mapMatch) {
-            var source = mapMatch[1].trim();
-            var target = mapMatch[2].trim();
-            if (source && target && textLower.includes(source.toLowerCase())) {
-                rules.push(`- Translate "${source}" as "${target}"`);
-            }
-        } else if (textLower.includes(entry.toLowerCase())) {
-            rules.push(`- Keep "${entry}" untranslated`);
-        }
-        if (rules.length >= 12) break;
-    }
-    return rules.length ? `\nGlossary rules:\n${rules.join('\n')}` : '';
-}
 async function translateWithAutoQuota(text, options) {
-    var apiKey = cleanApiKey(settings.apiKey);
+    var apiKey = cleanApiKey(settings.apiKey ?? '');
     if (!apiKey) {
         throw new Error('Gemini API Key is not set in plugin settings.');
     }
@@ -929,11 +1128,18 @@ async function translateWithAutoQuota(text, options) {
     if (!protectedText.hasTranslatable) {
         throw new Error(messages.NOTHING_TO_TRANSLATE);
     }
+    var customPrompt = settings.customPrompt ?? '';
     var targetLang = resolveTargetLang(text, options);
-    var glossaryBlock = buildGlossaryRules(text);
-    var contextLines = options?.contextLines?.length ? options.contextLines.slice(-3) : [];
-    var contextBlock = contextLines.length ? `\nPrevious chat messages (CONTEXT ONLY — DO NOT translate them, use only to understand slang/references):\n${contextLines.join('\n')}` : '';
-    var cacheKey = `${targetLang}\0${settings.customPrompt}\0${glossaryBlock}\0${contextBlock}\0${text}`;
+    var glossaryBlock = buildGlossaryRules(settings.glossary ?? '', text);
+    var _buildSingleTranslationPrompt = buildSingleTranslationPrompt({
+        customPrompt,
+        targetLang,
+        masked: protectedText.masked,
+        hasPlaceholders: protectedText.tokens.length > 0,
+        glossaryBlock,
+        contextLines: options?.contextLines
+    }), prompt = _buildSingleTranslationPrompt.prompt, contextBlock = _buildSingleTranslationPrompt.contextBlock;
+    var cacheKey = buildTranslationCacheKey(targetLang, customPrompt, glossaryBlock, contextBlock, text);
     if (!options?.bypassCache) {
         var cached = getCachedTranslation(cacheKey);
         if (cached) {
@@ -948,52 +1154,23 @@ async function translateWithAutoQuota(text, options) {
         }
     }
     var apiBase = getApiBase();
-    var placeholderRule = protectedText.tokens.length ? '\nKeep placeholders like [[T0]], [[T1]] strictly unchanged.' : '';
-    var contextRule = contextBlock ? '\nReturn ONLY the translation of the Target Text below.' : '';
-    var prompt = `${settings.customPrompt}${placeholderRule}${glossaryBlock}${contextBlock}${contextRule}\nTarget language: ${targetLang}\n\nTarget Text:\n${protectedText.masked}`;
     var pool = await getAvailableModelPool(apiKey);
     var startedAt = Date.now();
     var lastError = 'Translation failed';
     var networkFailures = 0;
     for (var model of pool){
         try {
-            var thinkingConfig = buildThinkingConfig(model.shortId);
-            var res = await requestGenerateContent(apiBase, apiKey, model.shortId, prompt, {
-                thinkingConfig
+            var call = await callModelForText({
+                apiBase,
+                apiKey,
+                shortId: model.shortId,
+                prompt
             });
-            if (res.status === 429 || res.status === 503) {
-                var errBody = (await res.text()).toLowerCase();
-                var isDaily = errBody.includes('perday') || errBody.includes('daily');
-                cooldownMap[model.shortId] = Date.now() + (isDaily ? 30 * 60 * 1000 : 65 * 1000);
-                lastError = `Quota exceeded for ${model.shortId} (${res.status})`;
+            if (!call.ok) {
+                lastError = call.error;
                 continue;
             }
-            if (!res.ok) {
-                var _ref = await readApiError(res), detail = _ref.detail, fatal = _ref.fatal;
-                if (res.status === 400 && thinkingConfig && isThinkingConfigError(detail)) {
-                    res = await requestGenerateContent(apiBase, apiKey, model.shortId, prompt);
-                    if (!res.ok) {
-                        var ref;
-                        ref = await readApiError(res), detail = ref.detail, fatal = ref.fatal, ref;
-                    }
-                }
-                if (!res.ok) {
-                    if (fatal) {
-                        throw new Error(detail);
-                    }
-                    cooldownMap[model.shortId] = Date.now() + 10 * 60 * 1000;
-                    lastError = `${model.shortId}: ${detail}`;
-                    continue;
-                }
-            }
-            var data = await res.json();
-            var parts = data.candidates?.[0]?.content?.parts ?? [];
-            var rawTranslated = parts.filter((part)=>!part.thought).map((part)=>part.text ?? '').join('').trim();
-            if (!rawTranslated) {
-                lastError = `${model.shortId}: empty response`;
-                continue;
-            }
-            var translated = restoreDiscordTokens(rawTranslated, protectedText.tokens);
+            var translated = restoreDiscordTokens(call.text, protectedText.tokens);
             var latencyMs = Math.max(1, Date.now() - startedAt);
             var entry = {
                 translated,
@@ -1010,11 +1187,11 @@ async function translateWithAutoQuota(text, options) {
                 cached: false
             };
         } catch (error) {
-            if (error instanceof Error && error.message.startsWith('HTTP ')) {
+            if (error instanceof FatalApiError) {
                 throw error;
             }
             if (isAbortError(error)) {
-                cooldownMap[model.shortId] = Date.now() + 60 * 1000;
+                setModelCooldown(model.shortId, TIMEOUT_COOLDOWN_MS);
                 lastError = `${model.shortId}: timeout`;
                 continue;
             }
@@ -1034,75 +1211,14 @@ async function runSpeedTest() {
         skipStats: true
     });
 }
-function parseBatchJson(raw) {
-    var cleaned = raw.trim();
-    if (cleaned.startsWith('```')) {
-        cleaned = cleaned.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
-    }
-    var tryParse = (candidate)=>{
-        try {
-            return JSON.parse(candidate);
-        } catch (unused) {
-            return null;
-        }
-    };
-    var parsed = tryParse(cleaned);
-    if (!parsed) {
-        var firstBrace = cleaned.indexOf('{');
-        var lastBrace = cleaned.lastIndexOf('}');
-        if (firstBrace !== -1 && lastBrace > firstBrace) {
-            parsed = tryParse(cleaned.slice(firstBrace, lastBrace + 1));
-        }
-    }
-    if (!parsed) {
-        var firstBracket = cleaned.indexOf('[');
-        var lastBracket = cleaned.lastIndexOf(']');
-        if (firstBracket !== -1 && lastBracket > firstBracket) {
-            parsed = tryParse(cleaned.slice(firstBracket, lastBracket + 1));
-        }
-    }
-    if (!parsed || typeof parsed !== 'object') return null;
-    var mapped = {};
-    if (Array.isArray(parsed)) {
-        for(var i = 0; i < parsed.length; i++){
-            var val = parsed[i];
-            if (typeof val === 'string' && val.trim()) {
-                mapped[String(i)] = val.trim();
-            }
-        }
-    } else {
-        for (var ref of Object.entries(parsed)){
-            var _ref = _sliced_to_array(ref, 2), key = _ref[0], val1 = _ref[1];
-            if (typeof val1 === 'string' && val1.trim()) {
-                mapped[key] = val1.trim();
-            }
-        }
-    }
-    return Object.keys(mapped).length > 0 ? mapped : null;
-}
-function chunkBatchItems(items) {
-    var chunks = [];
-    var current = [];
-    var currentChars = 0;
-    for (var item of items){
-        var itemChars = item.masked.length + 12;
-        if (current.length > 0 && (current.length >= BATCH_MAX_ITEMS || currentChars + itemChars > BATCH_MAX_CHARS)) {
-            chunks.push(current);
-            current = [];
-            currentChars = 0;
-        }
-        current.push(item);
-        currentChars += itemChars;
-    }
-    if (current.length) chunks.push(current);
-    return chunks;
-}
 async function translateBatchWithAutoQuota(items, options) {
-    var apiKey = cleanApiKey(settings.apiKey);
+    var apiKey = cleanApiKey(settings.apiKey ?? '');
     if (!apiKey) {
         throw new Error('Gemini API Key is not set in plugin settings.');
     }
-    var targetLang = options?.targetLang?.trim() || settings.targetLang.trim() || 'Russian';
+    var customPrompt = settings.customPrompt ?? '';
+    var rawGlossary = settings.glossary ?? '';
+    var targetLang = options?.targetLang?.trim() || (settings.targetLang ?? '').trim() || 'Russian';
     var translations = new Map();
     var cachedChunk = new Map();
     var uncached = [];
@@ -1110,8 +1226,8 @@ async function translateBatchWithAutoQuota(items, options) {
     for (var item of items){
         var protectedText = protectDiscordTokens(item.text);
         if (!protectedText.hasTranslatable) continue;
-        var itemGlossary = buildGlossaryRules(item.text);
-        var cacheKey = `${targetLang}\0${settings.customPrompt}\0${itemGlossary}\0\0${item.text}`;
+        var itemGlossary = buildGlossaryRules(rawGlossary, item.text);
+        var cacheKey = buildTranslationCacheKey(targetLang, customPrompt, itemGlossary, '', item.text);
         var cached = getCachedTranslation(cacheKey);
         if (cached) {
             var res = {
@@ -1146,24 +1262,12 @@ async function translateBatchWithAutoQuota(items, options) {
     var chunks = chunkBatchItems(uncached);
     var lastUsedModel;
     for (var chunk of chunks){
-        var payload = {};
-        var hasPlaceholders = false;
-        for(var i = 0; i < chunk.length; i++){
-            payload[String(i)] = chunk[i].masked;
-            if (chunk[i].tokens.length) hasPlaceholders = true;
-        }
-        var glossaryBlock = buildGlossaryRules(chunk.map((item)=>item.text).join('\n'));
-        var placeholderRule = hasPlaceholders ? '\nKeep placeholders like [[T0]], [[T1]] strictly unchanged.' : '';
-        var prompt = [
-            settings.customPrompt,
-            `Translate EVERY value in the JSON object below into ${targetLang}.`,
-            'Messages are ordered chronologically; use neighboring messages as context for slang or short replies, but translate each key independently.',
-            'Return ONLY a valid JSON object with the exact same numeric string keys ("0", "1", ...) mapped to the translated strings. No markdown or extra text.',
-            placeholderRule.trim(),
-            glossaryBlock.trim(),
-            '',
-            JSON.stringify(payload)
-        ].filter(Boolean).join('\n');
+        var prompt = buildBatchTranslationPrompt({
+            customPrompt,
+            targetLang,
+            chunk,
+            rawGlossary
+        });
         var pool = await getAvailableModelPool(apiKey);
         var startedAt = Date.now();
         var lastError = 'Batch translation failed';
@@ -1174,53 +1278,29 @@ async function translateBatchWithAutoQuota(items, options) {
             try {
                 options?.onModelAttempt?.(model.shortId, attemptIndex);
                 attemptIndex += 1;
-                var thinkingConfig = buildThinkingConfig(model.shortId);
-                var res1 = await requestGenerateContent(apiBase, apiKey, model.shortId, prompt, {
-                    thinkingConfig,
+                var call = await callModelForText({
+                    apiBase,
+                    apiKey,
+                    shortId: model.shortId,
+                    prompt,
                     responseMimeType: 'application/json',
                     timeoutMs
                 });
-                if (res1.status === 429 || res1.status === 503) {
-                    var errBody = (await res1.text()).toLowerCase();
-                    var isDaily = errBody.includes('perday') || errBody.includes('daily');
-                    cooldownMap[model.shortId] = Date.now() + (isDaily ? 30 * 60 * 1000 : 65 * 1000);
-                    lastError = `Quota exceeded for ${model.shortId} (${res1.status})`;
+                if (!call.ok) {
+                    lastError = call.error;
                     continue;
                 }
-                if (!res1.ok) {
-                    var _ref = await readApiError(res1), detail = _ref.detail, fatal = _ref.fatal;
-                    if (res1.status === 400 && isGenerationConfigFallbackError(detail)) {
-                        res1 = await requestGenerateContent(apiBase, apiKey, model.shortId, prompt, {
-                            timeoutMs
-                        });
-                        if (!res1.ok) {
-                            var ref;
-                            ref = await readApiError(res1), detail = ref.detail, fatal = ref.fatal, ref;
-                        }
-                    }
-                    if (!res1.ok) {
-                        if (fatal) {
-                            throw new Error(detail);
-                        }
-                        cooldownMap[model.shortId] = Date.now() + 10 * 60 * 1000;
-                        lastError = `${model.shortId}: ${detail}`;
-                        continue;
-                    }
-                }
-                var data = await res1.json();
-                var parts = data.candidates?.[0]?.content?.parts ?? [];
-                var rawText = parts.filter((part)=>!part.thought).map((part)=>part.text ?? '').join('').trim();
-                var parsed = rawText ? parseBatchJson(rawText) : null;
+                var parsed = parseBatchJson(call.text);
                 if (!parsed) {
                     lastError = `${model.shortId}: invalid batch JSON`;
                     continue;
                 }
                 var latencyMs = Math.max(1, Date.now() - startedAt);
                 var chunkMap = new Map();
-                for(var i1 = 0; i1 < chunk.length; i1++){
-                    var rawTranslated = parsed[String(i1)];
+                for(var i = 0; i < chunk.length; i++){
+                    var rawTranslated = parsed[String(i)];
                     if (!rawTranslated) continue;
-                    var item1 = chunk[i1];
+                    var item1 = chunk[i];
                     var translated = restoreDiscordTokens(rawTranslated, item1.tokens);
                     var entry = {
                         translated,
@@ -1236,19 +1316,21 @@ async function translateBatchWithAutoQuota(items, options) {
                     translations.set(item1.id, result);
                     chunkMap.set(item1.id, result);
                 }
-                if (chunkMap.size > 0) {
-                    lastUsedModel = model.shortId;
-                    recordBatchTranslationStat(model.shortId, latencyMs, chunkMap.size, 0);
-                    options?.onChunkTranslated?.(chunkMap);
+                if (chunkMap.size === 0) {
+                    lastError = `${model.shortId}: batch JSON missing expected keys`;
+                    continue;
                 }
+                lastUsedModel = model.shortId;
+                recordBatchTranslationStat(model.shortId, latencyMs, chunkMap.size, 0);
+                options?.onChunkTranslated?.(chunkMap);
                 chunkDone = true;
                 break;
             } catch (error) {
-                if (error instanceof Error && error.message.startsWith('HTTP ')) {
+                if (error instanceof FatalApiError) {
                     throw error;
                 }
                 if (isAbortError(error)) {
-                    cooldownMap[model.shortId] = Date.now() + 60 * 1000;
+                    setModelCooldown(model.shortId, TIMEOUT_COOLDOWN_MS);
                     lastError = `${model.shortId}: timeout`;
                     continue;
                 }
@@ -1268,7 +1350,14 @@ async function translateBatchWithAutoQuota(items, options) {
         usedModel: lastUsedModel
     };
 }var REDRAW_TIMEOUT_MS = 1000;
-var MessageStore = unbound.flux.getStore('Message');
+var MAX_INLINE_TRANSLATIONS = 400;
+function getMessageStore() {
+    try {
+        return unbound.flux.getStore('Message');
+    } catch (unused) {
+        return undefined;
+    }
+}
 var translations = new Map();
 var pendingRenders = new Set();
 var active = false;
@@ -1291,7 +1380,7 @@ function handleRender(messageId) {
     return true;
 }
 function redraw(channelId, messageId) {
-    var message = MessageStore.getMessage(channelId, messageId);
+    var message = getMessageStore()?.getMessage?.(channelId, messageId);
     if (!message) return Promise.resolve();
     pendingRenders.add(messageId);
     return unbound.flux.dispatch({
@@ -1303,6 +1392,17 @@ function redraw(channelId, messageId) {
             author: message.author
         }
     });
+}
+function setTranslation(messageId, entry) {
+    if (translations.has(messageId)) {
+        translations.delete(messageId);
+    } else if (translations.size >= MAX_INLINE_TRANSLATIONS) {
+        var oldestId = translations.keys().next().value;
+        if (oldestId !== undefined) {
+            translations.delete(oldestId);
+        }
+    }
+    translations.set(messageId, entry);
 }
 function isInlineAvailable() {
     return active;
@@ -1329,7 +1429,7 @@ function formatInline(original, result) {
     return `${original}\n${lines.join('\n')}`;
 }
 function showInlinePending(channelId, messageId, original, label) {
-    translations.set(messageId, {
+    setTranslation(messageId, {
         channelId,
         original,
         shown: `${original}\n-# *${label}*`,
@@ -1344,7 +1444,7 @@ function clearInlinePending(messageId) {
     void redraw(item.channelId, messageId);
 }
 function showInline(channelId, messageId, original, result) {
-    translations.set(messageId, {
+    setTranslation(messageId, {
         channelId,
         original,
         shown: formatInline(original, result),
@@ -1384,10 +1484,12 @@ var activeBatchToast;
 var activeBatchChannelId;
 var activeCount = 0;
 var batchRunning = false;
+var runGeneration = 0;
 var queue = [];
 var batchQueue = [];
 var inFlight = new Set();
 var attemptedHistory = new Set();
+var waveTimers = new Set();
 function getBatchLimit() {
     var parsed = Number.parseInt(settings.autoTranslateBatchSize ?? '20', 10);
     if (!Number.isFinite(parsed)) return 20;
@@ -1408,16 +1510,6 @@ function rememberAttempted(key) {
     }
     attemptedHistory.add(key);
 }
-function toMessageArray(collection) {
-    if (!collection) return [];
-    if (Array.isArray(collection)) return collection;
-    if (Array.isArray(collection._array)) return collection._array;
-    if (typeof collection.toArray === 'function') {
-        var arr = collection.toArray();
-        return Array.isArray(arr) ? arr : [];
-    }
-    return [];
-}
 function readChannelMessages(channelId) {
     try {
         var store = unbound.flux.getStore('Message');
@@ -1436,6 +1528,22 @@ function getCurrentUserId() {
 function isChannelAutoTranslated(channelId) {
     return (settings.autoTranslateChannels ?? []).includes(channelId);
 }
+function purgeChannelQueues(channelId) {
+    for(var i = queue.length - 1; i >= 0; i--){
+        if (!channelId || queue[i].channelId === channelId) {
+            inFlight.delete(queue[i].messageId);
+            queue.splice(i, 1);
+        }
+    }
+    for(var i1 = batchQueue.length - 1; i1 >= 0; i1--){
+        if (!channelId || batchQueue[i1].channelId === channelId) {
+            for (var item of batchQueue[i1].items){
+                inFlight.delete(item.id);
+            }
+            batchQueue.splice(i1, 1);
+        }
+    }
+}
 function toggleChannelAutoTranslate(channelId) {
     var next = new Set(settings.autoTranslateChannels ?? []);
     var enabled;
@@ -1453,16 +1561,14 @@ function toggleChannelAutoTranslate(channelId) {
         if (activeBatchChannelId === channelId) {
             stopProgressIndicator(true);
         }
-        for(var i = batchQueue.length - 1; i >= 0; i--){
-            if (batchQueue[i].channelId === channelId) {
-                for (var item of batchQueue[i].items){
-                    inFlight.delete(item.id);
-                }
-                batchQueue.splice(i, 1);
-            }
-        }
+        purgeChannelQueues(channelId);
     }
     return enabled;
+}
+function disableAllAutoTranslateChannels() {
+    settings.autoTranslateChannels = [];
+    stopProgressIndicator(true);
+    purgeChannelQueues();
 }
 function getCurrentChannelId() {
     try {
@@ -1496,14 +1602,16 @@ function getChannelLabel(channelId) {
         subtitle: channelId
     };
 }
-function applyChunkStaggered(channelId, originals, chunk) {
+function applyChunkStaggered(channelId, originals, chunk, generation) {
     var entries = [
         ...chunk.entries()
     ];
     if (!entries.length) return;
     var offset = 0;
     var step = ()=>{
-        if (!isInlineAvailable() || !isChannelAutoTranslated(channelId)) return;
+        if (generation !== runGeneration || !isInlineAvailable() || !isChannelAutoTranslated(channelId)) {
+            return;
+        }
         var slice = entries.slice(offset, offset + RENDER_WAVE_SIZE);
         for (var ref of slice){
             var _ref = _sliced_to_array(ref, 2), messageId = _ref[0], result = _ref[1];
@@ -1514,7 +1622,11 @@ function applyChunkStaggered(channelId, originals, chunk) {
         }
         offset += RENDER_WAVE_SIZE;
         if (offset < entries.length) {
-            setTimeout(step, RENDER_WAVE_DELAY_MS);
+            var timer = setTimeout(()=>{
+                waveTimers.delete(timer);
+                step();
+            }, RENDER_WAVE_DELAY_MS);
+            waveTimers.add(timer);
         }
     };
     step();
@@ -1575,7 +1687,8 @@ function drainBatchQueue() {
         drainBatchQueue();
         return;
     }
-    var targetLang = settings.targetLang.trim() || 'Russian';
+    var generation = runGeneration;
+    var targetLang = (settings.targetLang ?? '').trim() || 'Russian';
     var totalCount = job.items.length;
     var originals = new Map(job.items.map((item)=>[
             item.id,
@@ -1599,7 +1712,7 @@ function drainBatchQueue() {
     });
     activeBatchToast = toast;
     progressTimer = setInterval(()=>{
-        if (!isChannelAutoTranslated(job.channelId)) {
+        if (generation !== runGeneration || !isChannelAutoTranslated(job.channelId)) {
             stopProgressIndicator(true);
             return;
         }
@@ -1614,7 +1727,9 @@ function drainBatchQueue() {
     void translateBatchWithAutoQuota(job.items, {
         targetLang,
         onModelAttempt: (modelShortId, attemptIndex)=>{
-            if (!isChannelAutoTranslated(job.channelId)) return;
+            if (generation !== runGeneration || activeBatchToast !== toast || !isChannelAutoTranslated(job.channelId)) {
+                return;
+            }
             toast.update({
                 content: attemptIndex === 0 ? format('AUTO_TRANSLATE_USING_MODEL', {
                     model: modelShortId
@@ -1624,12 +1739,13 @@ function drainBatchQueue() {
             });
         },
         onChunkTranslated: (chunk)=>{
+            if (generation !== runGeneration) return;
             completedCount = Math.min(totalCount, completedCount + chunk.size);
             visualProgress = Math.max(visualProgress, Math.min(0.95, completedCount / totalCount));
             for (var messageId of chunk.keys()){
                 rememberAttempted(`${targetLang}:${messageId}`);
             }
-            if (isChannelAutoTranslated(job.channelId)) {
+            if (activeBatchToast === toast && isChannelAutoTranslated(job.channelId)) {
                 toast.update({
                     title: format('AUTO_TRANSLATE_PROGRESS_TITLE', {
                         done: completedCount,
@@ -1638,10 +1754,12 @@ function drainBatchQueue() {
                     progress: visualProgress
                 });
             }
-            applyChunkStaggered(job.channelId, originals, chunk);
+            applyChunkStaggered(job.channelId, originals, chunk, generation);
         }
     }).then((res)=>{
+        if (generation !== runGeneration) return;
         stopProgressIndicator(false);
+        if (activeBatchToast !== toast) return;
         if (!isChannelAutoTranslated(job.channelId)) {
             toast.close();
             return;
@@ -1666,9 +1784,11 @@ function drainBatchQueue() {
             toast.close();
         }
     }).catch((error)=>{
+        if (generation !== runGeneration) return;
         stopProgressIndicator(false);
         var detail = error instanceof Error ? error.message : String(error);
         logger.warn(`History batch auto-translate failed for ${job.channelId}: ${detail}`);
+        if (activeBatchToast !== toast) return;
         if (isChannelAutoTranslated(job.channelId)) {
             toast.update({
                 title: messages.TRANSLATE_ERROR,
@@ -1680,6 +1800,7 @@ function drainBatchQueue() {
             toast.close();
         }
     }).finally(()=>{
+        if (generation !== runGeneration) return;
         stopProgressIndicator(false);
         if (activeBatchToast === toast) {
             activeBatchToast = undefined;
@@ -1694,8 +1815,8 @@ function drainBatchQueue() {
 }
 function translateChannelHistory(channelId, options) {
     if (!channelId || !isChannelAutoTranslated(channelId)) return 0;
-    if (!isInlineAvailable() || !cleanApiKey(settings.apiKey)) return 0;
-    var targetLang = settings.targetLang.trim() || 'Russian';
+    if (!isInlineAvailable() || !cleanApiKey(settings.apiKey ?? '')) return 0;
+    var targetLang = (settings.targetLang ?? '').trim() || 'Russian';
     var source = options?.rawMessages ?? readChannelMessages(channelId);
     if (!source.length) return 0;
     var items = filterEligibleBatchItems(source, targetLang, getBatchLimit());
@@ -1714,16 +1835,20 @@ function drainQueue() {
     var _loop = function() {
         var item = queue.shift();
         if (!item) return "break";
-        activeCount += 1;
-        var targetLang = settings.targetLang.trim() || 'Russian';
-        var contextLines = getRecentContext(item.channelId, item.messageId);
-        if (isInlineAvailable() && isChannelAutoTranslated(item.channelId)) {
-            showInlinePending(item.channelId, item.messageId, item.rawContent, messages.INLINE_TRANSLATING);
+        if (!isInlineAvailable() || !isChannelAutoTranslated(item.channelId)) {
+            inFlight.delete(item.messageId);
+            return "continue";
         }
+        activeCount += 1;
+        var targetLang = (settings.targetLang ?? '').trim() || 'Russian';
+        var contextLines = getRecentContext(item.channelId, item.messageId);
+        showInlinePending(item.channelId, item.messageId, item.rawContent, messages.INLINE_TRANSLATING);
         void translateWithAutoQuota(item.content, {
+            targetLang,
             disableTwoWay: true,
             contextLines
         }).then((result)=>{
+            if (generation !== runGeneration) return;
             rememberAttempted(`${targetLang}:${item.messageId}`);
             if (isInlineAvailable() && isChannelAutoTranslated(item.channelId)) {
                 showInline(item.channelId, item.messageId, item.rawContent, result);
@@ -1731,14 +1856,17 @@ function drainQueue() {
                 clearInlinePending(item.messageId);
             }
         }).catch((error)=>{
+            if (generation !== runGeneration) return;
             clearInlinePending(item.messageId);
             logger.warn(`Auto-translate skipped for ${item.messageId}: ${error instanceof Error ? error.message : String(error)}`);
         }).finally(()=>{
-            activeCount -= 1;
+            if (generation !== runGeneration) return;
+            activeCount = Math.max(0, activeCount - 1);
             inFlight.delete(item.messageId);
             drainQueue();
         });
     };
+    var generation = runGeneration;
     while(activeCount < MAX_CONCURRENT && queue.length > 0){
         var _ret = _loop();
         if (_ret === "break") break;
@@ -1759,7 +1887,7 @@ function startAutoTranslate() {
     var unsubCreate = unbound.flux.onAction('MESSAGE_CREATE', (param)=>{
         var channelId = param.channelId, message = param.message, optimistic = param.optimistic;
         if (optimistic || !channelId || !isChannelAutoTranslated(channelId)) return;
-        if (!isInlineAvailable() || !cleanApiKey(settings.apiKey)) return;
+        if (!isInlineAvailable() || !cleanApiKey(settings.apiKey ?? '')) return;
         var messageId = message?.id;
         var rawContent = message?.content ?? '';
         var content = rawContent.trim();
@@ -1769,7 +1897,7 @@ function startAutoTranslate() {
         var currentUserId = getCurrentUserId();
         if (currentUserId && message.author?.id === currentUserId) return;
         if (!hasTranslatableText(content)) return;
-        var targetLang = settings.targetLang.trim() || 'Russian';
+        var targetLang = (settings.targetLang ?? '').trim() || 'Russian';
         if (isAlreadyInTargetScript(content, targetLang)) return;
         enqueue({
             channelId,
@@ -1822,6 +1950,7 @@ function startAutoTranslate() {
     }, 1200);
 }
 function stopAutoTranslate() {
+    runGeneration += 1;
     for (var unsub of unsubscribes){
         unsub();
     }
@@ -1834,22 +1963,39 @@ function stopAutoTranslate() {
         clearTimeout(startupTimer);
         startupTimer = undefined;
     }
+    for (var timer of waveTimers){
+        clearTimeout(timer);
+    }
+    waveTimers.clear();
     stopProgressIndicator(true);
     activeBatchChannelId = undefined;
+    activeCount = 0;
     queue.length = 0;
     batchQueue.length = 0;
     inFlight.clear();
     attemptedHistory.clear();
     batchRunning = false;
+}function compareSemver(a, b) {
+    var parse = (version)=>version.trim().replace(/^v/i, '').split('-')[0].split('.').map((part)=>Number.parseInt(part, 10) || 0);
+    var left = parse(a);
+    var right = parse(b);
+    var length = Math.max(left.length, right.length, 3);
+    for(var i = 0; i < length; i++){
+        var diff = (left[i] ?? 0) - (right[i] ?? 0);
+        if (diff !== 0) return diff;
+    }
+    return 0;
 }var DIST_BASE_URL = 'https://raw.githubusercontent.com/ayanamisuicide/23/dist';
 var MANIFEST_URL = `${DIST_BASE_URL}/manifest.json`;
 var FALLBACK_ID = 'ayanami.gemini-translate';
-var FALLBACK_VERSION = '1.4.0';
+var FALLBACK_VERSION = '1.7.1';
 var LAST_CHECK_KEY = '_lastUpdateCheckAt';
 var REMOTE_VERSION_KEY = '_remoteVersion';
 var AUTO_CHECK_INTERVAL_MS = 30 * 60 * 1000;
 var START_DELAY_MS = 6000;
 var FETCH_TIMEOUT_MS = 10000;
+var autoUpdateTimer;
+var updateGeneration = 0;
 function getBucket() {
     return unbound.storage.getBucket();
 }
@@ -1859,22 +2005,13 @@ function getAddonId() {
 function getCurrentVersion() {
     return typeof addon !== 'undefined' && addon?.version ? addon.version : FALLBACK_VERSION;
 }
-function compareSemver(a, b) {
-    var parse = (version)=>version.replace(/^v/i, '').split('-')[0].split('.').map((part)=>Number.parseInt(part, 10) || 0);
-    var left = parse(a);
-    var right = parse(b);
-    var length = Math.max(left.length, right.length, 3);
-    for(var i = 0; i < length; i++){
-        var diff = (left[i] ?? 0) - (right[i] ?? 0);
-        if (diff !== 0) return diff;
-    }
-    return 0;
-}
 async function fetchNoCache(url) {
     var separator = url.includes('?') ? '&' : '?';
     var target = `${url}${separator}t=${Date.now()}`;
     var init = {
-        cache: 'no-store'
+        headers: {
+            'Cache-Control': 'no-cache'
+        }
     };
     if (typeof AbortController === 'undefined') {
         return fetch(target, init);
@@ -1962,9 +2099,9 @@ async function applyRemoteUpdate(remoteManifest) {
     }
     return true;
 }
-async function checkAndApplyUpdate() {
+async function checkAndApplyUpdate(options) {
     var checked = await checkForUpdate();
-    if (!checked.hasUpdate) {
+    if (!checked.hasUpdate || options?.shouldApply && !options.shouldApply()) {
         return {
             updated: false,
             info: checked
@@ -1976,19 +2113,31 @@ async function checkAndApplyUpdate() {
         info: checked
     };
 }
+function cancelAutoUpdate() {
+    updateGeneration += 1;
+    if (autoUpdateTimer !== undefined) {
+        clearTimeout(autoUpdateTimer);
+        autoUpdateTimer = undefined;
+    }
+}
 function scheduleAutoUpdate() {
+    cancelAutoUpdate();
     if (!settings.autoUpdate) return;
-    setTimeout(()=>{
-        if (!settings.autoUpdate) return;
+    var generation = updateGeneration;
+    autoUpdateTimer = setTimeout(()=>{
+        autoUpdateTimer = undefined;
+        if (generation !== updateGeneration || !settings.autoUpdate) return;
         var bucket = getBucket();
         var lastCheck = bucket.get(LAST_CHECK_KEY, 0);
         var cached = getCachedUpdateInfo();
         if (!cached?.hasUpdate && Date.now() - lastCheck < AUTO_CHECK_INTERVAL_MS) {
             return;
         }
-        void checkAndApplyUpdate().then((param)=>{
+        void checkAndApplyUpdate({
+            shouldApply: ()=>generation === updateGeneration && Boolean(settings.autoUpdate)
+        }).then((param)=>{
             var updated = param.updated, info = param.info;
-            if (updated) {
+            if (updated && generation === updateGeneration) {
                 unbound.toasts.show({
                     title: format('UPDATE_DONE', {
                         version: info.remoteVersion
@@ -2102,10 +2251,11 @@ function TranslateSheet(param) {
         translateY
     ]);
     var languageIcon = unbound.assets.getIdByName('LanguageIcon');
-    var activeLang = (selectedLang ?? result?.targetLang ?? '').trim().toLowerCase();
+    var activeResult = !loading && !error ? result : null;
+    var activeLang = (selectedLang ?? activeResult?.targetLang ?? '').trim().toLowerCase();
     async function handleCopy() {
-        if (!result) return;
-        await unbound.metro.common.Clipboard.setString(result.translated);
+        if (!activeResult) return;
+        await unbound.metro.common.Clipboard.setString(activeResult.translated);
         unbound.toasts.show({
             title: messages.COPIED
         });
@@ -2152,16 +2302,16 @@ function TranslateSheet(param) {
     }, "Gemini Translate"), /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Text, {
         variant: "text-xs/normal",
         color: "text-muted"
-    }, result ? result.cached ? format('MODEL_BADGE_CACHED', {
-        model: result.usedModel,
-        lang: result.targetLang
+    }, activeResult ? activeResult.cached ? format('MODEL_BADGE_CACHED', {
+        model: activeResult.usedModel,
+        lang: activeResult.targetLang
     }) : format('MODEL_BADGE_TIMED', {
-        model: result.usedModel,
-        lang: result.targetLang,
-        sec: (result.latencyMs / 1000).toFixed(1)
-    }) : messages.TRANSLATING)), result ? /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Badge, {
+        model: activeResult.usedModel,
+        lang: activeResult.targetLang,
+        sec: (activeResult.latencyMs / 1000).toFixed(1)
+    }) : error && !loading ? messages.TRANSLATE_ERROR : messages.TRANSLATING)), activeResult ? /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Badge, {
         type: {
-            text: result.targetLang
+            text: activeResult.targetLang
         },
         variant: "primary"
     }) : null), /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Card, {
@@ -2191,7 +2341,7 @@ function TranslateSheet(param) {
     }, messages.TRANSLATE_ERROR), /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Text, {
         variant: "text-sm/normal",
         color: "text-muted"
-    }, error)) : result ? /*#__PURE__*/ React.createElement(ReactNative.ScrollView, {
+    }, error)) : activeResult ? /*#__PURE__*/ React.createElement(ReactNative.ScrollView, {
         style: {
             maxHeight: 280
         }
@@ -2207,7 +2357,7 @@ function TranslateSheet(param) {
     }, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Text, {
         variant: "text-md/normal",
         color: "text-default"
-    }, result.translated), showOriginal ? /*#__PURE__*/ React.createElement(ReactNative.View, {
+    }, activeResult.translated), showOriginal ? /*#__PURE__*/ React.createElement(ReactNative.View, {
         style: {
             marginTop: 12,
             paddingTop: 10,
@@ -2250,7 +2400,7 @@ function TranslateSheet(param) {
         style: {
             marginTop: 12
         }
-    }, result ? /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Button, {
+    }, activeResult ? /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Button, {
         variant: "primary",
         size: "md",
         text: messages.COPY,
@@ -2267,7 +2417,7 @@ function TranslateSheet(param) {
         style: {
             flex: 1
         }
-    })), result ? /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Button, {
+    })), activeResult ? /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Button, {
         variant: "tertiary",
         size: "sm",
         text: showOriginal ? messages.HIDE_ORIGINAL : messages.SHOW_ORIGINAL,
@@ -2279,6 +2429,7 @@ function TranslateSheet(param) {
 }
 function openTranslateSheet(text, contextLines) {
     var ActionSheets = unbound.metro.api.ActionSheets;
+    if (!ActionSheets) return;
     var key = `gemini-translate-sheet-${Date.now()}`;
     ActionSheets.openLazy(Promise.resolve({
         default: TranslateSheet
@@ -2421,7 +2572,7 @@ function patchLazySheets(Patcher, ActionSheets, onOpen) {
         if (settings.display === 'toast' || settings.autoCopy || !canInline) {
             await unbound.metro.common.Clipboard.setString(result.translated);
         }
-        if (canInline && message.id && message.channel_id) {
+        if (canInline && message.id && message.channel_id && isInlineAvailable()) {
             showInline(message.channel_id, message.id, message.content ?? extracted.text, result);
             if (settings.autoCopy) {
                 unbound.toasts.show({
@@ -2446,7 +2597,13 @@ function patchLazySheets(Patcher, ActionSheets, onOpen) {
         });
     }
 }
+var cleanupActionSheets;
+function unpatchActionSheets() {
+    cleanupActionSheets?.();
+    cleanupActionSheets = undefined;
+}
 function patchActionSheets() {
+    unpatchActionSheets();
     var ActionSheets = unbound.metro.api.ActionSheets;
     if (!ActionSheets) {
         logger.warn('Gemini Translate skipped: ActionSheets module not found.');
@@ -2462,6 +2619,7 @@ function patchActionSheets() {
         }
         var ActionSheetRow = unbound.metro.components.BottomSheets.ActionSheetRow;
         var target = currentMessage;
+        var sheetKey = currentSheetKey;
         var extracted = extractMessageText(target);
         var translated = Boolean(target.id && isShownInline(target.id));
         var autoEnabled = Boolean(target.channel_id && isChannelAutoTranslated(target.channel_id));
@@ -2477,7 +2635,7 @@ function patchActionSheets() {
                     source: languageIcon
                 }) : undefined,
                 onPress: ()=>{
-                    if (currentSheetKey) ActionSheets.hideActionSheet(currentSheetKey);
+                    if (sheetKey) ActionSheets.hideActionSheet(sheetKey);
                     if (translated && target.id) {
                         hideInline(target.id);
                     } else {
@@ -2495,7 +2653,7 @@ function patchActionSheets() {
                     source: sparklesIcon
                 }) : undefined,
                 onPress: ()=>{
-                    if (currentSheetKey) ActionSheets.hideActionSheet(currentSheetKey);
+                    if (sheetKey) ActionSheets.hideActionSheet(sheetKey);
                     var nowEnabled = toggleChannelAutoTranslate(channelId);
                     var queuedCount = nowEnabled && settings.autoTranslateHistory ? translateChannelHistory(channelId) : 0;
                     if (!nowEnabled || queuedCount === 0) {
@@ -2511,7 +2669,7 @@ function patchActionSheets() {
         }
         return result;
     }
-    patchLazySheets(unbound.patcher, ActionSheets, (key, props)=>{
+    cleanupActionSheets = patchLazySheets(unbound.patcher, ActionSheets, (key, props)=>{
         if (!key.endsWith('MessageLongPressActionSheet')) return;
         if (props.message) currentMessage = props.message;
         currentSheetKey = key;
@@ -2548,7 +2706,7 @@ function patchMessageRows() {
         var messageId = row?.message?.id;
         var translation = messageId ? getTranslation(messageId) : undefined;
         if (generatingTranslation || !row?.message || !messageId || !translation) return;
-        if (input.message?.content !== translation.original) {
+        if (input?.message?.content !== translation.original) {
             forgetTranslation(messageId);
             return;
         }
@@ -2635,8 +2793,8 @@ function promptPresetLabel(key) {
         default:
             return messages.PROMPT_PRESET_STANDARD;
     }
-}
-function SettingsPanel() {
+}function GeneralTab(param) {
+    var icons = param.icons;
     useMessages();
     var apiKey = useSetting('apiKey');
     var apiBaseUrl = useSetting('apiBaseUrl');
@@ -2644,229 +2802,123 @@ function SettingsPanel() {
     var smartTwoWay = useSetting('smartTwoWay');
     var secondaryLang = useSetting('secondaryLang');
     var contextEnabled = useSetting('contextEnabled');
-    var glossary = useSetting('glossary');
     var display = useSetting('display');
-    var disabledModels = useSetting('disabledModels');
-    var autoRefreshModels = useSetting('autoRefreshModels');
-    var fastMode = useSetting('fastMode');
-    var autoUpdate = useSetting('autoUpdate');
     var autoCopy = useSetting('autoCopy');
     var showModelTag = useSetting('showModelTag');
-    var autoTranslateChannels = useSetting('autoTranslateChannels');
-    var skipBotMessages = useSetting('skipBotMessages');
-    var autoTranslateHistory = useSetting('autoTranslateHistory');
-    var autoTranslateOnScroll = useSetting('autoTranslateOnScroll');
-    var autoTranslateBatchSize = useSetting('autoTranslateBatchSize');
-    var customPrompt = useSetting('customPrompt');
-    var _useState = _sliced_to_array(React.useState('general'), 2), tab = _useState[0], setTab = _useState[1];
-    var _useState1 = _sliced_to_array(React.useState(()=>getCachedModels()), 2), models = _useState1[0], setModels = _useState1[1];
-    var _useState2 = _sliced_to_array(React.useState(false), 2), syncing = _useState2[0], setSyncing = _useState2[1];
-    var _useState3 = _sliced_to_array(React.useState(false), 2), updating = _useState3[0], setUpdating = _useState3[1];
-    var _useState4 = _sliced_to_array(React.useState(false), 2), testing = _useState4[0], setTesting = _useState4[1];
-    var _useState5 = _sliced_to_array(React.useState(null), 2), speedResult = _useState5[0], setSpeedResult = _useState5[1];
-    var _useState6 = _sliced_to_array(React.useState(()=>getCacheSize()), 2), cacheCount = _useState6[0], setCacheCount = _useState6[1];
-    var _useState7 = _sliced_to_array(React.useState(()=>getTranslationStats()), 2), stats = _useState7[0], setStats = _useState7[1];
-    var _useState8 = _sliced_to_array(React.useState(()=>getCachedUpdateInfo()), 2), updateInfo = _useState8[0], setUpdateInfo = _useState8[1];
-    var currentVersion = getCurrentVersion();
-    var disabledSet = new Set(disabledModels);
-    var enabledModels = models.filter((model)=>!disabledSet.has(model.shortId));
-    var enabledCount = enabledModels.length;
-    var hasKey = Boolean(cleanApiKey(apiKey));
-    var languageIcon = unbound.assets.getIdByName('LanguageIcon');
-    var sparklesIcon = unbound.assets.getIdByName('SparklesIcon');
-    var wandIcon = unbound.assets.getIdByName('MagicWandIcon');
-    var clockIcon = unbound.assets.getIdByName('ClockIcon');
-    var refreshIcon = unbound.assets.getIdByName('RefreshIcon');
-    var downloadIcon = unbound.assets.getIdByName('DownloadIcon');
-    var copyIcon = unbound.assets.getIdByName('CopyIcon');
-    var pencilIcon = unbound.assets.getIdByName('PencilIcon');
-    var trashIcon = unbound.assets.getIdByName('TrashIcon');
-    var robotIcon = unbound.assets.getIdByName('RobotIcon');
-    React.useEffect(()=>{
-        var cancelled = false;
-        void checkForUpdate().then((info)=>{
-            if (!cancelled) setUpdateInfo(info);
-        }).catch(()=>undefined);
-        return ()=>{
-            cancelled = true;
-        };
-    }, []);
-    async function handleManualSync() {
-        var key = cleanApiKey(settings.apiKey);
-        if (!key) {
-            unbound.toasts.show({
-                title: messages.SYNC_NO_KEY
-            });
-            return;
+    var displayDescription = display === 'sheet' ? messages.DISPLAY_SHEET_SUB : display === 'toast' ? messages.DISPLAY_TOAST_SUB : messages.DISPLAY_INLINE_SUB;
+    return /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Stack, {
+        spacing: 20
+    }, /*#__PURE__*/ React.createElement(unbound.ui.Section, {
+        title: messages.SECTION_AUTH
+    }, /*#__PURE__*/ React.createElement(unbound.ui.SecretRow, {
+        label: messages.API_KEY,
+        placeholder: messages.API_KEY_PLACEHOLDER,
+        value: apiKey,
+        onChange: (value)=>settings.apiKey = value
+    }), /*#__PURE__*/ React.createElement(unbound.ui.UrlRow, {
+        label: messages.API_BASE_URL,
+        subLabel: messages.API_BASE_URL_SUB,
+        placeholder: messages.API_BASE_URL_PLACEHOLDER,
+        value: apiBaseUrl,
+        onChange: (value)=>settings.apiBaseUrl = value
+    })), /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Stack, {
+        spacing: 10
+    }, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Card, {
+        variant: "secondary",
+        border: "subtle",
+        radius: 16,
+        style: {
+            padding: 14
         }
-        setSyncing(true);
-        unbound.toasts.show({
-            title: messages.SYNC_MODELS_LOADING
+    }, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Text, {
+        variant: "text-sm/semibold",
+        color: "text-muted",
+        style: {
+            marginBottom: 10
+        }
+    }, messages.QUICK_LANG_TITLE), /*#__PURE__*/ React.createElement(ReactNative.View, {
+        style: {
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            gap: 8
+        }
+    }, QUICK_LANGUAGES.map((lang)=>{
+        var selected = targetLang.trim().toLowerCase() === lang.value.toLowerCase();
+        return /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Button, {
+            key: lang.value,
+            variant: selected ? 'primary' : 'secondary',
+            size: "sm",
+            text: lang.label,
+            onPress: ()=>settings.targetLang = lang.value
         });
-        try {
-            var fresh = await fetchAndFilterModels(key, {
-                resetCooldowns: true
-            });
-            setModels(fresh);
-            unbound.toasts.show({
-                title: format('SYNC_MODELS_DONE', {
-                    count: fresh.length
-                })
-            });
-        } catch (error) {
-            unbound.toasts.show({
-                title: messages.TRANSLATE_ERROR,
-                content: error instanceof Error ? error.message : String(error)
-            });
-        } finally{
-            setSyncing(false);
-        }
-    }
-    async function handleSpeedTest() {
-        if (!cleanApiKey(settings.apiKey)) {
-            unbound.toasts.show({
-                title: messages.SYNC_NO_KEY
-            });
-            return;
-        }
-        setTesting(true);
-        unbound.toasts.show({
-            title: messages.SPEED_TEST_RUNNING
-        });
-        try {
-            var res = await runSpeedTest();
-            setSpeedResult(res);
-            setCacheCount(getCacheSize());
-            unbound.toasts.show({
-                title: format('SPEED_TEST_RESULT', {
-                    model: res.usedModel,
-                    ms: res.latencyMs
-                }),
-                content: res.translated
-            });
-        } catch (error) {
-            unbound.toasts.show({
-                title: messages.TRANSLATE_ERROR,
-                content: error instanceof Error ? error.message : String(error)
-            });
-        } finally{
-            setTesting(false);
-        }
-    }
-    function handleClearCache() {
-        clearTranslationCache();
-        setCacheCount(0);
-        unbound.toasts.show({
-            title: messages.CACHE_CLEARED
-        });
-    }
-    function handleResetStats() {
-        resetTranslationStats();
-        setStats(getTranslationStats());
-        unbound.toasts.show({
-            title: messages.STATS_RESET_DONE
-        });
-    }
-    function handleAddCurrentChannel() {
-        var channelId = getCurrentChannelId();
-        if (!channelId) {
-            unbound.toasts.show({
-                title: messages.NO_ACTIVE_CHANNEL
-            });
-            return;
-        }
-        if (autoTranslateChannels.includes(channelId)) {
-            unbound.toasts.show({
-                title: messages.CHANNEL_ALREADY_ADDED
-            });
-            return;
-        }
-        toggleChannelAutoTranslate(channelId);
-        var queuedCount = settings.autoTranslateHistory ? translateChannelHistory(channelId) : 0;
-        if (queuedCount === 0) {
-            unbound.toasts.show({
-                title: messages.AUTO_TRANSLATE_ON_TOAST
-            });
-        }
-    }
-    async function handleUpdatePress() {
-        setUpdating(true);
-        unbound.toasts.show({
-            title: updateInfo?.hasUpdate ? format('UPDATE_INSTALLING', {
-                version: updateInfo.remoteVersion
-            }) : messages.UPDATE_CHECKING
-        });
-        try {
-            var result = await checkAndApplyUpdate();
-            setUpdateInfo(result.info);
-            if (result.updated) {
-                unbound.toasts.show({
-                    title: format('UPDATE_DONE', {
-                        version: result.info.remoteVersion
-                    })
-                });
-            } else {
-                unbound.toasts.show({
-                    title: format('UPDATE_UP_TO_DATE', {
-                        version: result.info.currentVersion
-                    })
-                });
+    }))), /*#__PURE__*/ React.createElement(unbound.ui.Section, null, /*#__PURE__*/ React.createElement(unbound.ui.InputRow, {
+        label: messages.TARGET_LANG,
+        placeholder: messages.TARGET_LANG_PLACEHOLDER,
+        value: targetLang,
+        onChange: (value)=>settings.targetLang = value
+    }), /*#__PURE__*/ React.createElement(unbound.ui.SwitchRow, {
+        icon: icons.refresh,
+        label: messages.SMART_TWO_WAY,
+        subLabel: messages.SMART_TWO_WAY_SUB,
+        value: smartTwoWay,
+        onValueChange: (value)=>settings.smartTwoWay = value
+    }), /*#__PURE__*/ React.createElement(unbound.ui.InputRow, {
+        label: messages.SECONDARY_LANG,
+        placeholder: messages.SECONDARY_LANG_PLACEHOLDER,
+        value: secondaryLang,
+        disabled: !smartTwoWay,
+        onChange: (value)=>settings.secondaryLang = value
+    }), /*#__PURE__*/ React.createElement(unbound.ui.SwitchRow, {
+        icon: icons.sparkles,
+        label: messages.CONTEXT_ENABLED,
+        subLabel: messages.CONTEXT_ENABLED_SUB,
+        value: contextEnabled,
+        onValueChange: (value)=>settings.contextEnabled = value
+    }))), /*#__PURE__*/ React.createElement(unbound.ui.Section, {
+        title: messages.SECTION_APPEARANCE
+    }, /*#__PURE__*/ React.createElement(unbound.ui.SegmentedRow, {
+        label: messages.SECTION_DISPLAY,
+        subLabel: displayDescription,
+        value: display,
+        options: [
+            {
+                value: 'inline',
+                label: messages.DISPLAY_INLINE_SHORT
+            },
+            {
+                value: 'sheet',
+                label: messages.DISPLAY_SHEET_SHORT
+            },
+            {
+                value: 'toast',
+                label: messages.DISPLAY_TOAST_SHORT
             }
-        } catch (error) {
-            unbound.toasts.show({
-                title: messages.UPDATE_ERROR,
-                content: error instanceof Error ? error.message : String(error)
-            });
-        } finally{
-            setUpdating(false);
-        }
-    }
-    function toggleModel(shortId, enabled) {
-        var next = new Set(settings.disabledModels);
-        if (enabled) next.delete(shortId);
-        else next.add(shortId);
-        settings.disabledModels = [
-            ...next
-        ];
-    }
-    function enableAllModels() {
-        settings.disabledModels = [];
-    }
-    function enableTopThreeModels() {
-        settings.disabledModels = models.slice(3).map((model)=>model.shortId);
-    }
-    function disableAllModels() {
-        settings.disabledModels = models.map((model)=>model.shortId);
-    }
+        ],
+        onChange: (value)=>settings.display = value
+    }), /*#__PURE__*/ React.createElement(unbound.ui.SwitchRow, {
+        icon: icons.copy,
+        label: messages.AUTO_COPY,
+        subLabel: messages.AUTO_COPY_SUB,
+        value: autoCopy,
+        onValueChange: (value)=>settings.autoCopy = value
+    }), /*#__PURE__*/ React.createElement(unbound.ui.SwitchRow, {
+        icon: icons.pencil,
+        label: messages.SHOW_MODEL_TAG,
+        subLabel: messages.SHOW_MODEL_TAG_SUB,
+        value: showModelTag,
+        onValueChange: (value)=>settings.showModelTag = value
+    })));
+}function SettingsHero(param) {
+    var tab = param.tab, currentVersion = param.currentVersion, hasKey = param.hasKey, models = param.models, enabledModels = param.enabledModels, updateInfo = param.updateInfo, syncing = param.syncing, updating = param.updating, languageIcon = param.languageIcon, onSelectTab = param.onSelectTab, onSyncPress = param.onSyncPress, onUpdatePress = param.onUpdatePress;
+    useMessages();
+    var enabledCount = enabledModels.length;
     var statusColor = !hasKey || !models.length ? 'text-feedback-warning' : enabledCount === 0 ? 'text-feedback-critical' : 'text-feedback-positive';
     var statusText = !hasKey ? messages.HERO_NO_KEY : !models.length ? messages.HERO_NO_MODELS : enabledCount === 0 ? messages.HERO_ALL_DISABLED : format('HERO_READY', {
         enabled: enabledCount,
         total: models.length,
         top: enabledModels[0].shortId
     });
-    var displayDescription = display === 'sheet' ? messages.DISPLAY_SHEET_SUB : display === 'toast' ? messages.DISPLAY_TOAST_SUB : messages.DISPLAY_INLINE_SUB;
-    var syncSubtitle = models.length ? format('SYNC_MODELS_SUMMARY', {
-        enabled: enabledCount,
-        total: models.length
-    }) : messages.SYNC_MODELS_EMPTY;
-    var speedSubLabel = speedResult ? format('SPEED_TEST_TOAST', {
-        model: speedResult.usedModel,
-        ms: speedResult.latencyMs,
-        text: speedResult.translated
-    }) : messages.SPEED_TEST_SUB;
-    var modelListTitle = models.length ? format('SECTION_MODEL_LIST', {
-        enabled: enabledCount,
-        total: models.length
-    }) : messages.SECTION_MODEL_LIST_EMPTY;
-    var updateSubLabel = updateInfo ? updateInfo.hasUpdate ? format('UPDATE_STATUS_AVAILABLE', {
-        version: updateInfo.remoteVersion
-    }) : format('UPDATE_STATUS_LATEST', {
-        version: updateInfo.currentVersion
-    }) : format('UPDATE_STATUS_IDLE', {
-        version: currentVersion
-    });
-    var avgSpeedDisplay = stats.avgLatencyMs > 0 ? `${(stats.avgLatencyMs / 1000).toFixed(1)}s` : '—';
-    return /*#__PURE__*/ React.createElement(unbound.ui.Page, null, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Stack, {
+    return /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Stack, {
         spacing: 12
     }, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Card, {
         variant: "secondary",
@@ -2933,7 +2985,7 @@ function SettingsPanel() {
         text: messages.HERO_SYNC_BTN,
         loading: syncing,
         disabled: syncing,
-        onPress: ()=>void handleManualSync(),
+        onPress: onSyncPress,
         style: {
             flex: 1
         }
@@ -2945,7 +2997,7 @@ function SettingsPanel() {
         }) : messages.HERO_UPDATE_BTN,
         loading: updating,
         disabled: updating,
-        onPress: ()=>void handleUpdatePress(),
+        onPress: onUpdatePress,
         style: {
             flex: 1
         }
@@ -2956,7 +3008,7 @@ function SettingsPanel() {
         variant: tab === 'general' ? 'primary' : 'secondary',
         size: "sm",
         text: messages.TAB_GENERAL,
-        onPress: ()=>setTab('general'),
+        onPress: ()=>onSelectTab('general'),
         style: {
             flex: 1
         }
@@ -2966,7 +3018,7 @@ function SettingsPanel() {
         text: models.length ? format('TAB_MODELS', {
             enabled: enabledCount
         }) : messages.TAB_MODELS_SHORT,
-        onPress: ()=>setTab('models'),
+        onPress: ()=>onSelectTab('models'),
         style: {
             flex: 1
         }
@@ -2974,138 +3026,53 @@ function SettingsPanel() {
         variant: tab === 'more' ? 'primary' : 'secondary',
         size: "sm",
         text: updateInfo?.hasUpdate ? `${messages.TAB_MORE} •` : messages.TAB_MORE,
-        onPress: ()=>{
-            setStats(getTranslationStats());
-            setTab('more');
-        },
+        onPress: ()=>onSelectTab('more'),
         style: {
             flex: 1
         }
-    }))), tab === 'general' ? /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Stack, {
-        spacing: 20
-    }, /*#__PURE__*/ React.createElement(unbound.ui.Section, {
-        title: messages.SECTION_AUTH
-    }, /*#__PURE__*/ React.createElement(unbound.ui.SecretRow, {
-        label: messages.API_KEY,
-        placeholder: messages.API_KEY_PLACEHOLDER,
-        value: apiKey,
-        onChange: (value)=>settings.apiKey = value
-    }), /*#__PURE__*/ React.createElement(unbound.ui.UrlRow, {
-        label: messages.API_BASE_URL,
-        subLabel: messages.API_BASE_URL_SUB,
-        placeholder: messages.API_BASE_URL_PLACEHOLDER,
-        value: apiBaseUrl,
-        onChange: (value)=>settings.apiBaseUrl = value
-    })), /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Stack, {
-        spacing: 10
-    }, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Card, {
-        variant: "secondary",
-        border: "subtle",
-        radius: 16,
-        style: {
-            padding: 14
-        }
-    }, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Text, {
-        variant: "text-sm/semibold",
-        color: "text-muted",
-        style: {
-            marginBottom: 10
-        }
-    }, messages.QUICK_LANG_TITLE), /*#__PURE__*/ React.createElement(ReactNative.View, {
-        style: {
-            flexDirection: 'row',
-            flexWrap: 'wrap',
-            gap: 8
-        }
-    }, QUICK_LANGUAGES.map((lang)=>{
-        var selected = targetLang.trim().toLowerCase() === lang.value.toLowerCase();
-        return /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Button, {
-            key: lang.value,
-            variant: selected ? 'primary' : 'secondary',
-            size: "sm",
-            text: lang.label,
-            onPress: ()=>settings.targetLang = lang.value
-        });
-    }))), /*#__PURE__*/ React.createElement(unbound.ui.Section, null, /*#__PURE__*/ React.createElement(unbound.ui.InputRow, {
-        label: messages.TARGET_LANG,
-        placeholder: messages.TARGET_LANG_PLACEHOLDER,
-        value: targetLang,
-        onChange: (value)=>settings.targetLang = value
-    }), /*#__PURE__*/ React.createElement(unbound.ui.SwitchRow, {
-        icon: refreshIcon,
-        label: messages.SMART_TWO_WAY,
-        subLabel: messages.SMART_TWO_WAY_SUB,
-        value: smartTwoWay,
-        onValueChange: (value)=>settings.smartTwoWay = value
-    }), /*#__PURE__*/ React.createElement(unbound.ui.InputRow, {
-        label: messages.SECONDARY_LANG,
-        placeholder: messages.SECONDARY_LANG_PLACEHOLDER,
-        value: secondaryLang,
-        disabled: !smartTwoWay,
-        onChange: (value)=>settings.secondaryLang = value
-    }), /*#__PURE__*/ React.createElement(unbound.ui.SwitchRow, {
-        icon: sparklesIcon,
-        label: messages.CONTEXT_ENABLED,
-        subLabel: messages.CONTEXT_ENABLED_SUB,
-        value: contextEnabled,
-        onValueChange: (value)=>settings.contextEnabled = value
-    }))), /*#__PURE__*/ React.createElement(unbound.ui.Section, {
-        title: messages.SECTION_APPEARANCE
-    }, /*#__PURE__*/ React.createElement(unbound.ui.SegmentedRow, {
-        label: messages.SECTION_DISPLAY,
-        subLabel: displayDescription,
-        value: display,
-        options: [
-            {
-                value: 'inline',
-                label: messages.DISPLAY_INLINE_SHORT
-            },
-            {
-                value: 'sheet',
-                label: messages.DISPLAY_SHEET_SHORT
-            },
-            {
-                value: 'toast',
-                label: messages.DISPLAY_TOAST_SHORT
-            }
-        ],
-        onChange: (value)=>settings.display = value
-    }), /*#__PURE__*/ React.createElement(unbound.ui.SwitchRow, {
-        icon: copyIcon,
-        label: messages.AUTO_COPY,
-        subLabel: messages.AUTO_COPY_SUB,
-        value: autoCopy,
-        onValueChange: (value)=>settings.autoCopy = value
-    }), /*#__PURE__*/ React.createElement(unbound.ui.SwitchRow, {
-        icon: pencilIcon,
-        label: messages.SHOW_MODEL_TAG,
-        subLabel: messages.SHOW_MODEL_TAG_SUB,
-        value: showModelTag,
-        onValueChange: (value)=>settings.showModelTag = value
-    }))) : null, tab === 'models' ? /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Stack, {
+    })));
+}function ModelsTab(param) {
+    var models = param.models, disabledSet = param.disabledSet, enabledCount = param.enabledCount, syncing = param.syncing, testing = param.testing, speedResult = param.speedResult, cacheCount = param.cacheCount, icons = param.icons, onManualSync = param.onManualSync, onSpeedTest = param.onSpeedTest, onClearCache = param.onClearCache, onToggleModel = param.onToggleModel, onEnableAll = param.onEnableAll, onEnableTopThree = param.onEnableTopThree, onDisableAll = param.onDisableAll;
+    useMessages();
+    var autoRefreshModels = useSetting('autoRefreshModels');
+    var fastMode = useSetting('fastMode');
+    var syncSubtitle = models.length ? format('SYNC_MODELS_SUMMARY', {
+        enabled: enabledCount,
+        total: models.length
+    }) : messages.SYNC_MODELS_EMPTY;
+    var speedSubLabel = speedResult ? format('SPEED_TEST_TOAST', {
+        model: speedResult.usedModel,
+        ms: speedResult.latencyMs,
+        text: speedResult.translated
+    }) : messages.SPEED_TEST_SUB;
+    var modelListTitle = models.length ? format('SECTION_MODEL_LIST', {
+        enabled: enabledCount,
+        total: models.length
+    }) : messages.SECTION_MODEL_LIST_EMPTY;
+    return /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Stack, {
         spacing: 16
     }, /*#__PURE__*/ React.createElement(unbound.ui.Section, {
         title: messages.SECTION_MODELS
     }, /*#__PURE__*/ React.createElement(unbound.ui.SwitchRow, {
-        icon: sparklesIcon,
+        icon: icons.sparkles,
         label: messages.FAST_MODE,
         subLabel: messages.FAST_MODE_SUB,
         value: fastMode,
         onValueChange: (value)=>settings.fastMode = value
     }), /*#__PURE__*/ React.createElement(unbound.ui.SwitchRow, {
-        icon: clockIcon,
+        icon: icons.clock,
         label: messages.AUTO_REFRESH,
         subLabel: messages.AUTO_REFRESH_SUB,
         value: autoRefreshModels,
         onValueChange: (value)=>settings.autoRefreshModels = value
     }), /*#__PURE__*/ React.createElement(unbound.ui.Row, {
-        icon: refreshIcon,
+        icon: icons.refresh,
         label: messages.SYNC_MODELS,
         subLabel: syncSubtitle,
         disabled: syncing,
-        onPress: ()=>void handleManualSync()
+        onPress: onManualSync
     }), /*#__PURE__*/ React.createElement(unbound.ui.Row, {
-        icon: wandIcon,
+        icon: icons.wand,
         label: messages.SPEED_TEST,
         subLabel: speedSubLabel,
         trailing: speedResult ? /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Badge, {
@@ -3115,15 +3082,15 @@ function SettingsPanel() {
             variant: "primary"
         }) : undefined,
         disabled: testing,
-        onPress: ()=>void handleSpeedTest()
+        onPress: onSpeedTest
     }), /*#__PURE__*/ React.createElement(unbound.ui.Row, {
-        icon: trashIcon,
+        icon: icons.trash,
         label: messages.CLEAR_CACHE,
         subLabel: format('CLEAR_CACHE_SUB', {
             count: cacheCount
         }),
         disabled: cacheCount === 0,
-        onPress: handleClearCache
+        onPress: onClearCache
     })), models.length > 0 ? /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Stack, {
         direction: "horizontal",
         spacing: 8
@@ -3131,7 +3098,7 @@ function SettingsPanel() {
         variant: "secondary",
         size: "sm",
         text: messages.MODELS_QUICK_ALL,
-        onPress: enableAllModels,
+        onPress: onEnableAll,
         style: {
             flex: 1
         }
@@ -3139,7 +3106,7 @@ function SettingsPanel() {
         variant: "secondary",
         size: "sm",
         text: messages.MODELS_QUICK_TOP3,
-        onPress: enableTopThreeModels,
+        onPress: onEnableTopThree,
         style: {
             flex: 1
         }
@@ -3147,18 +3114,18 @@ function SettingsPanel() {
         variant: "secondary",
         size: "sm",
         text: messages.MODELS_QUICK_NONE,
-        onPress: disableAllModels,
+        onPress: onDisableAll,
         style: {
             flex: 1
         }
     })) : null, /*#__PURE__*/ React.createElement(unbound.ui.Section, {
         title: modelListTitle
     }, models.length === 0 ? /*#__PURE__*/ React.createElement(unbound.ui.Row, {
-        icon: refreshIcon,
+        icon: icons.refresh,
         label: messages.MODEL_LIST_EMPTY_TITLE,
         subLabel: messages.MODEL_LIST_EMPTY_SUB,
         disabled: syncing,
-        onPress: ()=>void handleManualSync()
+        onPress: onManualSync
     }) : models.map((model, index)=>{
         var cooldownSec = getModelCooldownSeconds(model.shortId);
         var details = [
@@ -3170,13 +3137,33 @@ function SettingsPanel() {
         ].filter(Boolean).join(' • ');
         return /*#__PURE__*/ React.createElement(unbound.ui.SwitchRow, {
             key: model.shortId,
-            icon: model.tier === 'lite' ? wandIcon : sparklesIcon,
+            icon: model.tier === 'lite' ? icons.wand : icons.sparkles,
             label: `#${index + 1} · ${model.displayName}`,
             subLabel: details,
             value: !disabledSet.has(model.shortId),
-            onValueChange: (enabled)=>toggleModel(model.shortId, enabled)
+            onValueChange: (enabled)=>onToggleModel(model.shortId, enabled)
         });
-    }))) : null, tab === 'more' ? /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Stack, {
+    })));
+}function MoreTab(param) {
+    var stats = param.stats, updateInfo = param.updateInfo, currentVersion = param.currentVersion, updating = param.updating, icons = param.icons, onResetStats = param.onResetStats, onAddCurrentChannel = param.onAddCurrentChannel, onUpdatePress = param.onUpdatePress;
+    useMessages();
+    var glossary = useSetting('glossary');
+    var autoUpdate = useSetting('autoUpdate');
+    var autoTranslateChannels = useSetting('autoTranslateChannels');
+    var skipBotMessages = useSetting('skipBotMessages');
+    var autoTranslateHistory = useSetting('autoTranslateHistory');
+    var autoTranslateOnScroll = useSetting('autoTranslateOnScroll');
+    var autoTranslateBatchSize = useSetting('autoTranslateBatchSize');
+    var customPrompt = useSetting('customPrompt');
+    var updateSubLabel = updateInfo ? updateInfo.hasUpdate ? format('UPDATE_STATUS_AVAILABLE', {
+        version: updateInfo.remoteVersion
+    }) : format('UPDATE_STATUS_LATEST', {
+        version: updateInfo.currentVersion
+    }) : format('UPDATE_STATUS_IDLE', {
+        version: currentVersion
+    });
+    var avgSpeedDisplay = stats.avgLatencyMs > 0 ? `${(stats.avgLatencyMs / 1000).toFixed(1)}s` : '—';
+    return /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Stack, {
         spacing: 20
     }, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Card, {
         variant: "secondary",
@@ -3245,13 +3232,13 @@ function SettingsPanel() {
         size: "sm",
         text: messages.STATS_RESET,
         disabled: stats.total === 0,
-        onPress: handleResetStats
+        onPress: onResetStats
     })))), /*#__PURE__*/ React.createElement(unbound.ui.Section, {
         title: messages.SECTION_AUTO_TRANSLATE
     }, [
         /*#__PURE__*/ React.createElement(unbound.ui.SwitchRow, {
             key: "__auto_history",
-            icon: clockIcon,
+            icon: icons.clock,
             label: messages.AUTO_TRANSLATE_HISTORY,
             subLabel: messages.AUTO_TRANSLATE_HISTORY_SUB,
             value: autoTranslateHistory,
@@ -3259,7 +3246,7 @@ function SettingsPanel() {
         }),
         /*#__PURE__*/ React.createElement(unbound.ui.SwitchRow, {
             key: "__auto_scroll",
-            icon: refreshIcon,
+            icon: icons.refresh,
             label: messages.AUTO_TRANSLATE_ON_SCROLL,
             subLabel: messages.AUTO_TRANSLATE_ON_SCROLL_SUB,
             value: autoTranslateOnScroll,
@@ -3288,7 +3275,7 @@ function SettingsPanel() {
         }),
         /*#__PURE__*/ React.createElement(unbound.ui.SwitchRow, {
             key: "__skip_bots",
-            icon: robotIcon,
+            icon: icons.robot,
             label: messages.SKIP_BOTS,
             subLabel: messages.SKIP_BOTS_SUB,
             value: skipBotMessages,
@@ -3296,10 +3283,10 @@ function SettingsPanel() {
         }),
         /*#__PURE__*/ React.createElement(unbound.ui.Row, {
             key: "__add_current",
-            icon: sparklesIcon,
+            icon: icons.sparkles,
             label: messages.ADD_CURRENT_CHANNEL,
             subLabel: messages.ADD_CURRENT_CHANNEL_SUB,
-            onPress: handleAddCurrentChannel
+            onPress: onAddCurrentChannel
         }),
         ...autoTranslateChannels.length === 0 ? [
             /*#__PURE__*/ React.createElement(unbound.ui.Row, {
@@ -3312,7 +3299,7 @@ function SettingsPanel() {
                 var info = getChannelLabel(channelId);
                 return /*#__PURE__*/ React.createElement(unbound.ui.SwitchRow, {
                     key: channelId,
-                    icon: languageIcon,
+                    icon: icons.language,
                     label: info.title,
                     subLabel: info.subtitle,
                     value: true,
@@ -3321,10 +3308,10 @@ function SettingsPanel() {
             }),
             /*#__PURE__*/ React.createElement(unbound.ui.Row, {
                 key: "__disable_all_channels",
-                icon: trashIcon,
+                icon: icons.trash,
                 label: messages.DISABLE_ALL_CHANNELS,
                 variant: "danger",
-                onPress: ()=>settings.autoTranslateChannels = []
+                onPress: disableAllAutoTranslateChannels
             })
         ]
     ]), /*#__PURE__*/ React.createElement(unbound.ui.Section, {
@@ -3374,13 +3361,13 @@ function SettingsPanel() {
     }))), /*#__PURE__*/ React.createElement(unbound.ui.Section, {
         title: messages.SECTION_UPDATES
     }, /*#__PURE__*/ React.createElement(unbound.ui.SwitchRow, {
-        icon: downloadIcon,
+        icon: icons.download,
         label: messages.AUTO_UPDATE,
         subLabel: messages.AUTO_UPDATE_SUB,
         value: autoUpdate,
         onValueChange: (value)=>settings.autoUpdate = value
     }), /*#__PURE__*/ React.createElement(unbound.ui.Row, {
-        icon: refreshIcon,
+        icon: icons.refresh,
         label: updateInfo?.hasUpdate ? format('INSTALL_UPDATE', {
             version: updateInfo.remoteVersion
         }) : messages.CHECK_UPDATE,
@@ -3392,8 +3379,243 @@ function SettingsPanel() {
             variant: updateInfo?.hasUpdate ? 'expressive' : 'secondary'
         }),
         disabled: updating,
-        onPress: ()=>void handleUpdatePress()
-    }))) : null);
+        onPress: onUpdatePress
+    })));
+}function SettingsPanel() {
+    useMessages();
+    var apiKey = useSetting('apiKey');
+    var disabledModels = useSetting('disabledModels');
+    var _useState = _sliced_to_array(React.useState('general'), 2), tab = _useState[0], setTab = _useState[1];
+    var _useState1 = _sliced_to_array(React.useState(()=>getCachedModels()), 2), models = _useState1[0], setModels = _useState1[1];
+    var _useState2 = _sliced_to_array(React.useState(false), 2), syncing = _useState2[0], setSyncing = _useState2[1];
+    var _useState3 = _sliced_to_array(React.useState(false), 2), updating = _useState3[0], setUpdating = _useState3[1];
+    var _useState4 = _sliced_to_array(React.useState(false), 2), testing = _useState4[0], setTesting = _useState4[1];
+    var _useState5 = _sliced_to_array(React.useState(null), 2), speedResult = _useState5[0], setSpeedResult = _useState5[1];
+    var _useState6 = _sliced_to_array(React.useState(()=>getCacheSize()), 2), cacheCount = _useState6[0], setCacheCount = _useState6[1];
+    var _useState7 = _sliced_to_array(React.useState(()=>getTranslationStats()), 2), stats = _useState7[0], setStats = _useState7[1];
+    var _useState8 = _sliced_to_array(React.useState(()=>getCachedUpdateInfo()), 2), updateInfo = _useState8[0], setUpdateInfo = _useState8[1];
+    var currentVersion = getCurrentVersion();
+    var disabledSet = new Set(disabledModels ?? []);
+    var enabledModels = models.filter((model)=>!disabledSet.has(model.shortId));
+    var hasKey = Boolean(cleanApiKey(apiKey ?? ''));
+    var icons = {
+        language: unbound.assets.getIdByName('LanguageIcon'),
+        sparkles: unbound.assets.getIdByName('SparklesIcon'),
+        wand: unbound.assets.getIdByName('MagicWandIcon'),
+        clock: unbound.assets.getIdByName('ClockIcon'),
+        refresh: unbound.assets.getIdByName('RefreshIcon'),
+        download: unbound.assets.getIdByName('DownloadIcon'),
+        copy: unbound.assets.getIdByName('CopyIcon'),
+        pencil: unbound.assets.getIdByName('PencilIcon'),
+        trash: unbound.assets.getIdByName('TrashIcon'),
+        robot: unbound.assets.getIdByName('RobotIcon')
+    };
+    React.useEffect(()=>{
+        var cancelled = false;
+        void checkForUpdate().then((info)=>{
+            if (!cancelled) setUpdateInfo(info);
+        }).catch(()=>undefined);
+        return ()=>{
+            cancelled = true;
+        };
+    }, []);
+    function handleSelectTab(nextTab) {
+        if (nextTab === 'models') {
+            setModels(getCachedModels());
+            setCacheCount(getCacheSize());
+        } else if (nextTab === 'more') {
+            setStats(getTranslationStats());
+        }
+        setTab(nextTab);
+    }
+    async function handleManualSync() {
+        var key = cleanApiKey(settings.apiKey ?? '');
+        if (!key) {
+            unbound.toasts.show({
+                title: messages.SYNC_NO_KEY
+            });
+            return;
+        }
+        setSyncing(true);
+        unbound.toasts.show({
+            title: messages.SYNC_MODELS_LOADING
+        });
+        try {
+            var fresh = await fetchAndFilterModels(key, {
+                resetCooldowns: true
+            });
+            setModels(fresh);
+            unbound.toasts.show({
+                title: format('SYNC_MODELS_DONE', {
+                    count: fresh.length
+                })
+            });
+        } catch (error) {
+            unbound.toasts.show({
+                title: messages.TRANSLATE_ERROR,
+                content: error instanceof Error ? error.message : String(error)
+            });
+        } finally{
+            setSyncing(false);
+        }
+    }
+    async function handleSpeedTest() {
+        if (!cleanApiKey(settings.apiKey ?? '')) {
+            unbound.toasts.show({
+                title: messages.SYNC_NO_KEY
+            });
+            return;
+        }
+        setTesting(true);
+        unbound.toasts.show({
+            title: messages.SPEED_TEST_RUNNING
+        });
+        try {
+            var res = await runSpeedTest();
+            setSpeedResult(res);
+            setCacheCount(getCacheSize());
+            unbound.toasts.show({
+                title: format('SPEED_TEST_RESULT', {
+                    model: res.usedModel,
+                    ms: res.latencyMs
+                }),
+                content: res.translated
+            });
+        } catch (error) {
+            unbound.toasts.show({
+                title: messages.TRANSLATE_ERROR,
+                content: error instanceof Error ? error.message : String(error)
+            });
+        } finally{
+            setTesting(false);
+        }
+    }
+    function handleClearCache() {
+        clearTranslationCache();
+        setCacheCount(0);
+        unbound.toasts.show({
+            title: messages.CACHE_CLEARED
+        });
+    }
+    function handleResetStats() {
+        resetTranslationStats();
+        setStats(getTranslationStats());
+        unbound.toasts.show({
+            title: messages.STATS_RESET_DONE
+        });
+    }
+    function handleAddCurrentChannel() {
+        var channelId = getCurrentChannelId();
+        if (!channelId) {
+            unbound.toasts.show({
+                title: messages.NO_ACTIVE_CHANNEL
+            });
+            return;
+        }
+        if ((settings.autoTranslateChannels ?? []).includes(channelId)) {
+            unbound.toasts.show({
+                title: messages.CHANNEL_ALREADY_ADDED
+            });
+            return;
+        }
+        toggleChannelAutoTranslate(channelId);
+        var queuedCount = settings.autoTranslateHistory ? translateChannelHistory(channelId) : 0;
+        if (queuedCount === 0) {
+            unbound.toasts.show({
+                title: messages.AUTO_TRANSLATE_ON_TOAST
+            });
+        }
+    }
+    async function handleUpdatePress() {
+        setUpdating(true);
+        unbound.toasts.show({
+            title: updateInfo?.hasUpdate ? format('UPDATE_INSTALLING', {
+                version: updateInfo.remoteVersion
+            }) : messages.UPDATE_CHECKING
+        });
+        try {
+            var result = await checkAndApplyUpdate();
+            setUpdateInfo(result.info);
+            if (result.updated) {
+                unbound.toasts.show({
+                    title: format('UPDATE_DONE', {
+                        version: result.info.remoteVersion
+                    })
+                });
+            } else {
+                unbound.toasts.show({
+                    title: format('UPDATE_UP_TO_DATE', {
+                        version: result.info.currentVersion
+                    })
+                });
+            }
+        } catch (error) {
+            unbound.toasts.show({
+                title: messages.UPDATE_ERROR,
+                content: error instanceof Error ? error.message : String(error)
+            });
+        } finally{
+            setUpdating(false);
+        }
+    }
+    function toggleModel(shortId, enabled) {
+        var next = new Set(settings.disabledModels ?? []);
+        if (enabled) next.delete(shortId);
+        else next.add(shortId);
+        settings.disabledModels = [
+            ...next
+        ];
+    }
+    function enableAllModels() {
+        settings.disabledModels = [];
+    }
+    function enableTopThreeModels() {
+        settings.disabledModels = models.slice(3).map((model)=>model.shortId);
+    }
+    function disableAllModels() {
+        settings.disabledModels = models.map((model)=>model.shortId);
+    }
+    return /*#__PURE__*/ React.createElement(unbound.ui.Page, null, /*#__PURE__*/ React.createElement(SettingsHero, {
+        tab: tab,
+        currentVersion: currentVersion,
+        hasKey: hasKey,
+        models: models,
+        enabledModels: enabledModels,
+        updateInfo: updateInfo,
+        syncing: syncing,
+        updating: updating,
+        languageIcon: icons.language,
+        onSelectTab: handleSelectTab,
+        onSyncPress: ()=>void handleManualSync(),
+        onUpdatePress: ()=>void handleUpdatePress()
+    }), tab === 'general' ? /*#__PURE__*/ React.createElement(GeneralTab, {
+        icons: icons
+    }) : null, tab === 'models' ? /*#__PURE__*/ React.createElement(ModelsTab, {
+        models: models,
+        disabledSet: disabledSet,
+        enabledCount: enabledModels.length,
+        syncing: syncing,
+        testing: testing,
+        speedResult: speedResult,
+        cacheCount: cacheCount,
+        icons: icons,
+        onManualSync: ()=>void handleManualSync(),
+        onSpeedTest: ()=>void handleSpeedTest(),
+        onClearCache: handleClearCache,
+        onToggleModel: toggleModel,
+        onEnableAll: enableAllModels,
+        onEnableTopThree: enableTopThreeModels,
+        onDisableAll: disableAllModels
+    }) : null, tab === 'more' ? /*#__PURE__*/ React.createElement(MoreTab, {
+        stats: stats,
+        updateInfo: updateInfo,
+        currentVersion: currentVersion,
+        updating: updating,
+        icons: icons,
+        onResetStats: handleResetStats,
+        onAddCurrentChannel: handleAddCurrentChannel,
+        onUpdatePress: ()=>void handleUpdatePress()
+    }) : null);
 }function start() {
     patchActionSheets();
     patchMessageRows();
@@ -3401,7 +3623,9 @@ function SettingsPanel() {
     scheduleAutoUpdate();
 }
 async function stop() {
+    cancelAutoUpdate();
     stopAutoTranslate();
+    unpatchActionSheets();
     await redrawOriginalText();
     unbound.patcher.unpatchAll();
 }
