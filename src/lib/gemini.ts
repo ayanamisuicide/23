@@ -25,15 +25,87 @@ const MODELS_UPDATED_KEY = '_cachedModelsAt';
 const MAX_MODEL_PAGES = 5;
 const REQUEST_TIMEOUT_MS = 10_000;
 
-const TIER_WEIGHT: Record<ModelTier, number> = {
-	ultra: 90,
-	pro: 60,
-	thinking: 45,
-	flash: 30,
-	lite: 15,
-	nano: 5,
-	other: 0,
+const BLOCKED_VARIANT_TOKENS = [
+	'image',
+	'imagen',
+	'tts',
+	'audio',
+	'live',
+	'veo',
+	'embedding',
+	'robotics',
+	'computer-use',
+	'aqa',
+	'hydrogen',
+];
+
+type AllowedSlot = {
+	key: string;
+	preferLatest?: boolean;
+	match: (id: string) => boolean;
 };
+
+// Ordered strictly from strongest to weakest as requested.
+const ALLOWED_MODEL_SLOTS: readonly AllowedSlot[] = [
+	{
+		key: '3.8-flash',
+		match: (id) =>
+			!id.includes('lite') &&
+			/^gemini-3\.8-flash(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id),
+	},
+	{
+		key: 'flash-latest',
+		preferLatest: true,
+		match: (id) => id === 'gemini-flash-latest',
+	},
+	{
+		key: '3.7-latest',
+		preferLatest: true,
+		match: (id) =>
+			!id.includes('lite') &&
+			!id.includes('pro') &&
+			(/^gemini-3\.7-(?:flash-)?(?:latest|preview|exp)(?:-[\w-]+)?$/.test(id) ||
+				id === 'gemini-3.7-flash'),
+	},
+	{
+		key: 'flash-lite-latest',
+		preferLatest: true,
+		match: (id) => id === 'gemini-flash-lite-latest',
+	},
+	{
+		key: '3.6-flash',
+		match: (id) =>
+			!id.includes('lite') &&
+			/^gemini-3\.6-flash(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id),
+	},
+	{
+		key: '3.5-flash',
+		match: (id) =>
+			!id.includes('lite') &&
+			/^gemini-3\.5-flash(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id),
+	},
+	{
+		key: '3.5-flash-lite',
+		match: (id) =>
+			/^gemini-3\.5-flash-lite(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id),
+	},
+	{
+		key: '3.1-flash-lite',
+		match: (id) =>
+			/^gemini-3\.1-flash-lite(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id),
+	},
+	{
+		key: '2.5-flash',
+		match: (id) =>
+			!id.includes('lite') &&
+			/^gemini-2\.5-flash(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id),
+	},
+	{
+		key: '2.5-flash-lite',
+		match: (id) =>
+			/^gemini-2\.5-flash-lite(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id),
+	},
+];
 
 const cooldownMap: Record<string, number> = {};
 
@@ -62,6 +134,12 @@ export function getModelTier(shortId: string): ModelTier {
 	if (id.includes('nano') || id.includes('mini')) return 'nano';
 
 	return 'other';
+}
+
+function isCleanTextModel(shortId: string): boolean {
+	const id = shortId.toLowerCase();
+
+	return !BLOCKED_VARIANT_TOKENS.some((token) => id.includes(token));
 }
 
 function extractVersion(shortId: string): number | null {
@@ -95,51 +173,59 @@ function extractSnapshotBonus(shortId: string): number {
 	return 0;
 }
 
-function scoreModel(shortId: string, maxVersion: number): number {
+function scoreCandidateInSlot(shortId: string, preferLatest = false): number {
 	const id = shortId.toLowerCase();
-	const parsedVersion = extractVersion(id);
-	const isLatest = id.includes('latest');
-	const version = parsedVersion ?? (isLatest ? maxVersion : 1.0);
-	const tier = getModelTier(id);
-
 	const isPreview = id.includes('preview');
 	const isExp = id.includes('exp');
+	const isLatest = id.includes('latest');
 	const hasDateOrRev = /-(?:\d{2}-\d{2}|\d{2}-\d{4}|\d{4}|\d{3})$/.test(id);
 
-	let releaseScore = 0;
+	let score = 0;
 
-	if (isExp) releaseScore = -4;
-	else if (isPreview) releaseScore = -2;
-	else if (!hasDateOrRev && !isLatest) releaseScore = 4;
-	else if (isLatest) releaseScore = 2;
-	else releaseScore = 1;
+	if (preferLatest && isLatest) score = 20;
+	else if (!isPreview && !isExp && !hasDateOrRev && !isLatest) score = 15;
+	else if (isLatest) score = 12;
+	else if (!isPreview && !isExp) score = 10;
+	else if (isPreview) score = 5;
+	else score = 1;
 
-	return version * 100 + TIER_WEIGHT[tier] + releaseScore + extractSnapshotBonus(id);
+	return score + extractSnapshotBonus(id);
 }
 
 export function rankModels(models: readonly Omit<ModelInfo, 'tier'>[]): ModelInfo[] {
-	let maxVersion = 2.5;
+	const clean = models.filter((model) => isCleanTextModel(model.shortId));
+	const picked: ModelInfo[] = [];
+	const usedIds = new Set<string>();
 
-	for (const model of models) {
-		const version = extractVersion(model.shortId);
+	for (const slot of ALLOWED_MODEL_SLOTS) {
+		const candidates = clean.filter((model) => {
+			const id = model.shortId.toLowerCase();
 
-		if (version !== null && version > maxVersion) {
-			maxVersion = version;
-		}
-	}
+			return !usedIds.has(id) && slot.match(id);
+		});
 
-	return models
-		.map((model) => ({
-			...model,
-			tier: getModelTier(model.shortId),
-		}))
-		.sort((a, b) => {
-			const diff = scoreModel(b.shortId, maxVersion) - scoreModel(a.shortId, maxVersion);
+		if (!candidates.length) continue;
+
+		candidates.sort((a, b) => {
+			const diff =
+				scoreCandidateInSlot(b.shortId, slot.preferLatest) -
+				scoreCandidateInSlot(a.shortId, slot.preferLatest);
 
 			if (Math.abs(diff) > 1e-9) return diff;
 
 			return a.shortId.localeCompare(b.shortId);
 		});
+
+		const best = candidates[0];
+
+		usedIds.add(best.shortId.toLowerCase());
+		picked.push({
+			...best,
+			tier: getModelTier(best.shortId),
+		});
+	}
+
+	return picked;
 }
 
 export function getModelCooldownSeconds(shortId: string): number {
@@ -261,20 +347,27 @@ async function fetchWithTimeout(
 }
 
 function isAbortError(error: unknown): boolean {
-	return error instanceof Error && (error.name === 'AbortError' || error.message.toLowerCase().includes('abort'));
+	return (
+		error instanceof Error &&
+		(error.name === 'AbortError' || error.message.toLowerCase().includes('abort'))
+	);
 }
 
 function buildThinkingConfig(shortId: string): Record<string, unknown> | undefined {
 	if (!settings.fastMode) return undefined;
 
-	const version = extractVersion(shortId);
+	const id = shortId.toLowerCase();
+	const version = extractVersion(id);
 
+	if (id === 'gemini-flash-latest') return { thinkingLevel: 'LOW' };
+	if (id === 'gemini-flash-lite-latest') return { thinkingLevel: 'MINIMAL' };
 	if (version === null) return undefined;
-	if (version >= 3) return { thinkingLevel: 'LOW' };
+
+	if (version >= 3) {
+		return { thinkingLevel: id.includes('lite') ? 'MINIMAL' : 'LOW' };
+	}
 
 	if (version >= 2.5) {
-		const id = shortId.toLowerCase();
-
 		if (id.includes('pro')) return { thinkingBudget: 128 };
 		if (id.includes('flash')) return { thinkingBudget: 0 };
 	}
@@ -337,22 +430,12 @@ export async function fetchAndFilterModels(
 		pageToken = data.nextPageToken;
 	}
 
-	const excluded = settings.excludedKeywords
-		.split(',')
-		.map((kw) => kw.trim().toLowerCase())
-		.filter(Boolean);
-
 	const seen = new Set<string>();
 	const filtered = rawModels
 		.filter((m) => {
 			if (!m.supportedGenerationMethods?.includes('generateContent')) return false;
 
-			const idLower = (m.name ?? '').toLowerCase();
-			const displayLower = (m.displayName ?? '').toLowerCase();
-
-			if (!idLower.includes('gemini')) return false;
-
-			return !excluded.some((kw) => idLower.includes(kw) || displayLower.includes(kw));
+			return (m.name ?? '').toLowerCase().includes('gemini');
 		})
 		.map((m) => {
 			const name = m.name ?? '';
@@ -475,7 +558,13 @@ export async function translateWithAutoQuota(text: string): Promise<TranslationR
 	for (const model of pool) {
 		try {
 			const thinkingConfig = buildThinkingConfig(model.shortId);
-			let res = await requestGenerateContent(apiBase, apiKey, model.shortId, prompt, thinkingConfig);
+			let res = await requestGenerateContent(
+				apiBase,
+				apiKey,
+				model.shortId,
+				prompt,
+				thinkingConfig,
+			);
 
 			if (res.status === 429 || res.status === 503) {
 				const errBody = (await res.text()).toLowerCase();

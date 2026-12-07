@@ -36,7 +36,6 @@ export function SettingsPanel() {
 	const apiBaseUrl = useSetting('apiBaseUrl');
 	const targetLang = useSetting('targetLang');
 	const display = useSetting('display');
-	const excludedKeywords = useSetting('excludedKeywords');
 	const disabledModels = useSetting('disabledModels');
 	const autoRefreshModels = useSetting('autoRefreshModels');
 	const fastMode = useSetting('fastMode');
@@ -169,12 +168,6 @@ export function SettingsPanel() {
 					subLabel={messages.AUTO_REFRESH_SUB}
 					value={autoRefreshModels}
 					onValueChange={(value) => (settings.autoRefreshModels = value)}
-				/>
-				<ui.InputRow
-					label={messages.EXCLUDED_KEYWORDS}
-					placeholder={messages.EXCLUDED_PLACEHOLDER}
-					value={excludedKeywords}
-					onChange={(value) => (settings.excludedKeywords = value)}
 				/>
 			</ui.Section>
 
