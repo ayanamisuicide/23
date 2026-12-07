@@ -56,9 +56,23 @@ describe('text-guard', () => {
 		assert.equal(isAlreadyInTargetScript('Привет, как дела сегодня?', 'Russian'), true);
 		assert.equal(isAlreadyInTargetScript('Hello, how are you doing today?', 'Russian'), false);
 		assert.equal(isAlreadyInTargetScript('Привіт, як твої справи?', 'Ukrainian'), true);
+		assert.equal(isAlreadyInTargetScript('Що ти зараз робиш?', 'Ukrainian'), true);
 		assert.equal(isAlreadyInTargetScript('こんにちは世界です', 'Japanese'), true);
 		assert.equal(isAlreadyInTargetScript('안녕하세요 반갑습니다', 'Korean'), true);
 		assert.equal(isAlreadyInTargetScript('This is what I know about that', 'English'), true);
 		assert.equal(isAlreadyInTargetScript('ok', 'Russian'), false);
+	});
+
+	it('distinguishes Russian from Ukrainian, Bulgarian, Serbian, and Belarusian Cyrillic', () => {
+		assert.equal(isAlreadyInTargetScript('Привіт, як твої справи?', 'Russian'), false);
+		assert.equal(isAlreadyInTargetScript('Що ти зараз робиш?', 'Russian'), false);
+		assert.equal(isAlreadyInTargetScript('Това е тест, няма проблем', 'Russian'), false);
+		assert.equal(isAlreadyInTargetScript('Шта радиш, нисам видео ово', 'Russian'), false);
+		assert.equal(isAlreadyInTargetScript('Прывітанне, як справы ў цябе?', 'Russian'), false);
+
+		assert.equal(isAlreadyInTargetScript('Привет, как дела сегодня?', 'Ukrainian'), false);
+		assert.equal(isAlreadyInTargetScript('Это очень простой текст', 'Ukrainian'), false);
+		assert.equal(isAlreadyInTargetScript('Това е тест, няма проблем', 'Ukrainian'), false);
+		assert.equal(isAlreadyInTargetScript('Шта радиш, нисам видео ово', 'Ukrainian'), false);
 	});
 });

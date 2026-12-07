@@ -172,6 +172,30 @@ export function parseBatchJson(raw: string): Record<string, string> | null {
 	return Object.keys(mapped).length > 0 ? mapped : null;
 }
 
+export function collectBatchMatches(
+	chunk: readonly PreparedBatchItem[],
+	parsed: Readonly<Record<string, string>>,
+): {
+	matched: { item: PreparedBatchItem; rawTranslated: string }[];
+	missing: PreparedBatchItem[];
+} {
+	const matched: { item: PreparedBatchItem; rawTranslated: string }[] = [];
+	const missing: PreparedBatchItem[] = [];
+
+	for (let i = 0; i < chunk.length; i++) {
+		const item = chunk[i];
+		const rawTranslated = parsed[String(i)];
+
+		if (rawTranslated) {
+			matched.push({ item, rawTranslated });
+		} else {
+			missing.push(item);
+		}
+	}
+
+	return { matched, missing };
+}
+
 export function chunkBatchItems(
 	items: readonly PreparedBatchItem[],
 	maxItems = BATCH_MAX_ITEMS,

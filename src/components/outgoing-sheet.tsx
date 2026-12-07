@@ -1,7 +1,7 @@
 import { assets, metro } from '@unbound-app/api';
 import { Discord } from '@unbound-app/api/metro/components';
 import { format, messages } from '@unbound-app/i18n';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, ScrollView, View } from 'react-native';
 
 import { SHEET_LANGUAGES } from '~/components/settings/constants';
@@ -35,6 +35,8 @@ function OutgoingPreviewSheet({
 	const [error, setError] = useState<string | null>(null);
 	const [selectedLang, setSelectedLang] = useState(initialTargetLang);
 	const [retryCount, setRetryCount] = useState(0);
+	const [submitting, setSubmitting] = useState(false);
+	const submittedRef = useRef(false);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -68,26 +70,34 @@ function OutgoingPreviewSheet({
 	const languageIcon = assets.getIdByName('LanguageIcon');
 	const activeResult = !loading && !error ? result : null;
 	const activeLang = selectedLang.trim().toLowerCase();
-	const canSubmit = !loading && !error && draft.trim().length > 0;
+	const canSubmit = !loading && !submitting && !error && draft.trim().length > 0;
 	const isEditMode = mode === 'edit';
 
 	function handleSelectLang(langValue: string) {
-		if (loading || activeLang === langValue.toLowerCase()) return;
+		if (loading || submitting || activeLang === langValue.toLowerCase()) return;
 
 		setRetryCount(0);
 		setSelectedLang(langValue);
 	}
 
 	function handleConfirm() {
+		if (submittedRef.current) return;
+
 		const finalText = draft.trim();
 
 		if (!finalText) return;
 
+		submittedRef.current = true;
+		setSubmitting(true);
 		onClose();
 		onConfirmSend(finalText);
 	}
 
 	function handleSendOriginal() {
+		if (submittedRef.current) return;
+
+		submittedRef.current = true;
+		setSubmitting(true);
 		onClose();
 		onSendOriginal?.();
 	}
@@ -194,7 +204,7 @@ function OutgoingPreviewSheet({
 							<Discord.TextArea
 								value={draft}
 								onChangeText={setDraft}
-								editable={!loading}
+								editable={!loading && !submitting}
 								placeholder={messages.OUTGOING_PREVIEW_TITLE}
 							/>
 
@@ -231,7 +241,7 @@ function OutgoingPreviewSheet({
 								variant={isCurrent ? 'primary' : 'secondary'}
 								size='sm'
 								text={lang.label}
-								disabled={loading}
+								disabled={loading || submitting}
 								onPress={() => handleSelectLang(lang.value)}
 								style={{ flexGrow: 1, minWidth: 48 }}
 							/>
@@ -252,7 +262,7 @@ function OutgoingPreviewSheet({
 						variant='secondary'
 						size='md'
 						text={messages.RETRY}
-						disabled={loading}
+						disabled={loading || submitting}
 						onPress={() => setRetryCount((n) => n + 1)}
 						style={{ flex: 1 }}
 					/>
@@ -263,6 +273,7 @@ function OutgoingPreviewSheet({
 						variant='tertiary'
 						size='sm'
 						text={messages.OUTGOING_SEND_ORIGINAL}
+						disabled={submitting}
 						onPress={handleSendOriginal}
 						style={{ marginTop: 8 }}
 					/>

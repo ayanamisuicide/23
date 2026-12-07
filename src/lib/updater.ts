@@ -2,6 +2,7 @@ import { plugins, storage, toasts } from '@unbound-app/api';
 import { format } from '@unbound-app/i18n';
 import { settings } from '@unbound-app/settings';
 
+import manifest from '../../manifest.json';
 import { compareSemver } from '~/lib/semver';
 
 export { compareSemver };
@@ -9,8 +10,8 @@ export { compareSemver };
 export const DIST_BASE_URL = 'https://raw.githubusercontent.com/ayanamisuicide/23/dist';
 export const MANIFEST_URL = `${DIST_BASE_URL}/manifest.json`;
 
-const FALLBACK_ID = 'ayanami.gemini-translate';
-const FALLBACK_VERSION = '1.9.1';
+const FALLBACK_ID = manifest.id;
+const FALLBACK_VERSION = manifest.version;
 const LAST_CHECK_KEY = '_lastUpdateCheckAt';
 const REMOTE_VERSION_KEY = '_remoteVersion';
 const AUTO_CHECK_INTERVAL_MS = 30 * 60 * 1000;

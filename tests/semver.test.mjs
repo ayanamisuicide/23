@@ -20,7 +20,7 @@ describe('semver', () => {
 		assert.ok(compareSemver('V2.1', '1.9.5') > 0);
 	});
 
-	it('keeps updater FALLBACK_VERSION and FALLBACK_ID synced with manifest.json', () => {
+	it('derives updater FALLBACK_VERSION and FALLBACK_ID directly from manifest.json', () => {
 		const manifest = JSON.parse(
 			fs.readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'),
 		);
@@ -29,12 +29,10 @@ describe('semver', () => {
 			'utf8',
 		);
 
-		const versionMatch = updaterSource.match(/const FALLBACK_VERSION\s*=\s*'([^']+)'/);
-		const idMatch = updaterSource.match(/const FALLBACK_ID\s*=\s*'([^']+)'/);
-
-		assert.ok(versionMatch, 'FALLBACK_VERSION constant should exist in src/lib/updater.ts');
-		assert.ok(idMatch, 'FALLBACK_ID constant should exist in src/lib/updater.ts');
-		assert.equal(versionMatch[1], manifest.version);
-		assert.equal(idMatch[1], manifest.id);
+		assert.ok(typeof manifest.version === 'string' && manifest.version.length > 0);
+		assert.ok(typeof manifest.id === 'string' && manifest.id.length > 0);
+		assert.match(updaterSource, /import manifest from ['"]\.\.\/\.\.\/manifest\.json['"]/);
+		assert.match(updaterSource, /const FALLBACK_ID\s*=\s*manifest\.id;/);
+		assert.match(updaterSource, /const FALLBACK_VERSION\s*=\s*manifest\.version;/);
 	});
 });

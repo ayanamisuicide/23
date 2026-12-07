@@ -6,6 +6,7 @@ import {
 	buildGlossaryRules,
 	buildSingleTranslationPrompt,
 	chunkBatchItems,
+	collectBatchMatches,
 	parseBatchJson,
 } from '../src/lib/gemini-prompt.ts';
 
@@ -99,5 +100,30 @@ describe('gemini-prompt', () => {
 		assert.match(batch, /Translate EVERY value in the JSON object below into Russian/);
 		assert.match(batch, /Translate "buff" as "бафф"/);
 		assert.match(batch, /\[\[T0\]\]/);
+	});
+
+	it('separates matched and missing items from partial batch JSON responses', () => {
+		const chunk = [
+			{ id: 'm0', text: 'one', cacheKey: 'k0', masked: 'one', tokens: [] },
+			{ id: 'm1', text: 'two', cacheKey: 'k1', masked: 'two', tokens: [] },
+			{ id: 'm2', text: 'three', cacheKey: 'k2', masked: 'three', tokens: [] },
+		];
+
+		const { matched, missing } = collectBatchMatches(chunk, {
+			0: 'один',
+			2: 'три',
+		});
+
+		assert.deepEqual(
+			matched.map((entry) => [entry.item.id, entry.rawTranslated]),
+			[
+				['m0', 'один'],
+				['m2', 'три'],
+			],
+		);
+		assert.deepEqual(
+			missing.map((item) => item.id),
+			['m1'],
+		);
 	});
 });

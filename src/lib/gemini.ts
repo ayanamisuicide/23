@@ -30,6 +30,7 @@ import {
 	buildSingleTranslationPrompt,
 	buildTranslationCacheKey,
 	chunkBatchItems,
+	collectBatchMatches,
 	parseBatchJson,
 	type PreparedBatchItem,
 } from '~/lib/gemini-prompt';
@@ -943,17 +944,41 @@ export async function translateBatchWithAutoQuota(
 
 	const apiBase = getApiBase();
 	const timeoutMs = settings.fastMode ? BATCH_FAST_TIMEOUT_MS : BATCH_NORMAL_TIMEOUT_MS;
-	const chunks = chunkBatchItems(uncached);
+	const pendingChunks: { items: PreparedBatchItem[]; isRetry: boolean }[] = chunkBatchItems(
+		uncached,
+	).map((items) => ({ items, isRetry: false }));
 	let lastUsedModel: string | undefined;
 
-	for (const chunk of chunks) {
+	while (pendingChunks.length > 0) {
+		const current = pendingChunks.shift();
+
+		if (!current) break;
+
+		const { items: chunk, isRetry } = current;
 		const prompt = buildBatchTranslationPrompt({
 			customPrompt,
 			targetLang,
 			chunk,
 			rawGlossary,
 		});
-		const pool = await getAvailableModelPool(apiKey);
+
+		let pool: ModelInfo[];
+
+		try {
+			pool = await getAvailableModelPool(apiKey);
+		} catch (error) {
+			if (isRetry && translations.size > 0 && !(error instanceof FatalApiError)) {
+				logger.warn(
+					`Partial batch retry skipped ${chunk.length} item(s): ${
+						error instanceof Error ? error.message : String(error)
+					}`,
+				);
+				continue;
+			}
+
+			throw error;
+		}
+
 		const startedAt = Date.now();
 		let lastError = 'Batch translation failed';
 		let networkFailures = 0;
@@ -987,14 +1012,10 @@ export async function translateBatchWithAutoQuota(
 				}
 
 				const latencyMs = Math.max(1, Date.now() - startedAt);
+				const { matched, missing } = collectBatchMatches(chunk, parsed);
 				const chunkMap = new Map<string, TranslationResult>();
 
-				for (let i = 0; i < chunk.length; i++) {
-					const rawTranslated = parsed[String(i)];
-
-					if (!rawTranslated) continue;
-
-					const item = chunk[i];
+				for (const { item, rawTranslated } of matched) {
 					const translated = restoreDiscordTokens(rawTranslated, item.tokens);
 					const entry = { translated, usedModel: model.shortId, targetLang };
 
@@ -1014,6 +1035,11 @@ export async function translateBatchWithAutoQuota(
 				lastUsedModel = model.shortId;
 				recordBatchTranslationStat(model.shortId, latencyMs, chunkMap.size, 0);
 				options?.onChunkTranslated?.(chunkMap);
+
+				if (!isRetry && missing.length > 0) {
+					pendingChunks.unshift({ items: missing, isRetry: true });
+				}
+
 				chunkDone = true;
 				break;
 			} catch (error) {
@@ -1031,12 +1057,21 @@ export async function translateBatchWithAutoQuota(
 				networkFailures += 1;
 
 				if (networkFailures >= 2) {
+					if (isRetry && translations.size > 0) {
+						break;
+					}
+
 					throw new Error(`Network error: ${lastError}`);
 				}
 			}
 		}
 
 		if (!chunkDone) {
+			if (isRetry && translations.size > 0) {
+				logger.warn(`Partial batch retry skipped ${chunk.length} item(s): ${lastError}`);
+				continue;
+			}
+
 			throw new Error(`Batch translation failed. Last error: ${lastError}`);
 		}
 	}
