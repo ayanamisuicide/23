@@ -98,7 +98,7 @@
 	"SECONDARY_LANG": "Secondary language",
 	"SECONDARY_LANG_PLACEHOLDER": "English",
 	"CONTEXT_ENABLED": "Context-aware translation",
-	"CONTEXT_ENABLED_SUB": "Use 2-3 previous messages to understand short slang and references",
+	"CONTEXT_ENABLED_SUB": "Use the last 5–7 messages and replies to match dialogue tone, slang, and references",
 	"SECTION_GLOSSARY": "Glossary",
 	"GLOSSARY_LABEL": "Terms & rules (one per line)",
 	"GLOSSARY_SUB": "Keep untouched (e.g. Ayanami) or map (e.g. buff = бафф)",

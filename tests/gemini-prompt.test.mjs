@@ -126,4 +126,38 @@ describe('gemini-prompt', () => {
 			['m1'],
 		);
 	});
+
+	it('keeps up to 7 dialogue context lines and includes direct reply context in outgoing mode', () => {
+		const lines = Array.from({ length: 8 }, (_, idx) => `User${idx}: message ${idx}`);
+		const outgoing = buildSingleTranslationPrompt({
+			customPrompt: 'Translate.',
+			targetLang: 'English',
+			masked: 'да, щас скину',
+			hasPlaceholders: false,
+			glossaryBlock: '',
+			contextLines: lines,
+			replyContext: 'Alex: can you send the build?',
+			mode: 'outgoing',
+		});
+
+		assert.doesNotMatch(outgoing.prompt, /User0: message 0/);
+		assert.match(outgoing.prompt, /User1: message 1/);
+		assert.match(outgoing.prompt, /User7: message 7/);
+		assert.match(outgoing.prompt, /Direct message being replied to/);
+		assert.match(outgoing.prompt, /Alex: can you send the build\?/);
+		assert.match(outgoing.prompt, /NEXT outgoing reply/);
+
+		const incoming = buildSingleTranslationPrompt({
+			customPrompt: 'Translate.',
+			targetLang: 'English',
+			masked: 'да, щас скину',
+			hasPlaceholders: false,
+			glossaryBlock: '',
+			contextLines: lines,
+			replyContext: 'Alex: can you send the build?',
+			mode: 'incoming',
+		});
+
+		assert.notEqual(outgoing.contextBlock, incoming.contextBlock);
+	});
 });

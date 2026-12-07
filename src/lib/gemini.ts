@@ -33,6 +33,7 @@ import {
 	collectBatchMatches,
 	parseBatchJson,
 	type PreparedBatchItem,
+	type TranslationDirection,
 } from '~/lib/gemini-prompt';
 import {
 	clearDailyExhausted,
@@ -76,6 +77,8 @@ export type TranslateOptions = {
 	targetLang?: string;
 	disableTwoWay?: boolean;
 	contextLines?: readonly string[];
+	replyContext?: string;
+	mode?: TranslationDirection;
 	skipStats?: boolean;
 };
 
@@ -923,6 +926,8 @@ export async function translateWithAutoQuota(
 		hasPlaceholders: protectedText.tokens.length > 0,
 		glossaryBlock,
 		contextLines: options?.contextLines,
+		replyContext: options?.replyContext,
+		mode: options?.mode,
 	});
 	const cacheKey = buildTranslationCacheKey(
 		targetLang,

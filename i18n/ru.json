@@ -98,7 +98,7 @@
 	"SECONDARY_LANG": "Второй язык",
 	"SECONDARY_LANG_PLACEHOLDER": "English",
 	"CONTEXT_ENABLED": "Контекстный перевод",
-	"CONTEXT_ENABLED_SUB": "Учитывать 2–3 предыдущих сообщения для точного перевода сленга",
+	"CONTEXT_ENABLED_SUB": "Учитывать последние 5–7 сообщений и ответы в диалоге для точного тона, сленга и контекста",
 	"SECTION_GLOSSARY": "Глоссарий",
 	"GLOSSARY_LABEL": "Термины и правила (по одному на строку)",
 	"GLOSSARY_SUB": "Оставить без перевода (Unbound) или задать перевод (buff = бафф)",

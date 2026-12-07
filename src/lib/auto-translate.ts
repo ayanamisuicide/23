@@ -2,7 +2,7 @@ import { flux, toasts } from '@unbound-app/api';
 import { format, messages } from '@unbound-app/i18n';
 import { settings } from '@unbound-app/settings';
 
-import { getRecentContext } from '~/lib/context';
+import { getRecentDialogueContext } from '~/lib/context';
 import {
 	cleanApiKey,
 	translateBatchWithAutoQuota,
@@ -537,7 +537,7 @@ function drainQueue(): void {
 		activeCount += 1;
 
 		const targetLang = (settings.targetLang ?? '').trim() || 'Russian';
-		const contextLines = getRecentContext(item.channelId, item.messageId);
+		const dialogue = getRecentDialogueContext(item.channelId, item.messageId);
 
 		showInlinePending(
 			item.channelId,
@@ -546,7 +546,13 @@ function drainQueue(): void {
 			messages.INLINE_TRANSLATING,
 		);
 
-		void translateWithAutoQuota(item.content, { targetLang, disableTwoWay: true, contextLines })
+		void translateWithAutoQuota(item.content, {
+			targetLang,
+			disableTwoWay: true,
+			contextLines: dialogue.lines,
+			replyContext: dialogue.replyLine,
+			mode: 'incoming',
+		})
 			.then((result) => {
 				if (generation !== runGeneration) return;
 

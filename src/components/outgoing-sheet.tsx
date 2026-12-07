@@ -11,6 +11,7 @@ import { translateOutgoingText } from '~/lib/outgoing';
 export type OutgoingSheetProps = {
 	channelId: string;
 	messageId?: string;
+	replyToMessageId?: string;
 	mode?: 'send' | 'edit';
 	originalText: string;
 	initialTargetLang: string;
@@ -22,6 +23,7 @@ export type OutgoingSheetProps = {
 function OutgoingPreviewSheet({
 	channelId,
 	messageId,
+	replyToMessageId,
 	mode = 'send',
 	originalText,
 	initialTargetLang,
@@ -46,6 +48,7 @@ function OutgoingPreviewSheet({
 
 		void translateOutgoingText(channelId, originalText, selectedLang, {
 			messageId,
+			replyToMessageId,
 			bypassCache: retryCount > 0,
 		})
 			.then((res) => {
@@ -65,7 +68,7 @@ function OutgoingPreviewSheet({
 		return () => {
 			cancelled = true;
 		};
-	}, [channelId, messageId, originalText, selectedLang, retryCount]);
+	}, [channelId, messageId, replyToMessageId, originalText, selectedLang, retryCount]);
 
 	const languageIcon = assets.getIdByName('LanguageIcon');
 	const activeResult = !loading && !error ? result : null;

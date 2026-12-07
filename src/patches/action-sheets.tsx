@@ -10,7 +10,7 @@ import {
 	toggleChannelAutoTranslate,
 	translateChannelHistory,
 } from '~/lib/auto-translate';
-import { getRecentContext } from '~/lib/context';
+import { getRecentDialogueContext } from '~/lib/context';
 import { cleanApiKey, translateWithAutoQuota } from '~/lib/gemini';
 import {
 	clearInlinePending,
@@ -47,11 +47,11 @@ async function runTranslation(message: TranslatableMessage) {
 		return;
 	}
 
-	const contextLines = getRecentContext(message.channel_id, message.id);
+	const dialogue = getRecentDialogueContext(message.channel_id, message.id);
 
 	// Embed-only announcements are multi-line and read much better in the sheet unless user chose toast.
 	if (settings.display === 'sheet' || (extracted.isEmbedOnly && settings.display !== 'toast')) {
-		openTranslateSheet(extracted.text, contextLines);
+		openTranslateSheet(extracted.text, dialogue.lines, dialogue.replyLine);
 
 		return;
 	}
@@ -76,7 +76,11 @@ async function runTranslation(message: TranslatableMessage) {
 	}
 
 	try {
-		const result = await translateWithAutoQuota(extracted.text, { contextLines });
+		const result = await translateWithAutoQuota(extracted.text, {
+			contextLines: dialogue.lines,
+			replyContext: dialogue.replyLine,
+			mode: 'incoming',
+		});
 
 		if (settings.display === 'toast' || settings.autoCopy || !canInline) {
 			await metro.common.Clipboard.setString(result.translated);
@@ -207,9 +211,9 @@ export function patchActionSheets(): void {
 						onPress={() => {
 							if (sheetKey) ActionSheets.hideActionSheet(sheetKey);
 
-							const contextLines = getRecentContext(target.channel_id, target.id);
+							const dialogue = getRecentDialogueContext(target.channel_id, target.id);
 
-							openTranslateSheet(extracted.text, contextLines);
+							openTranslateSheet(extracted.text, dialogue.lines, dialogue.replyLine);
 						}}
 					/>,
 				);

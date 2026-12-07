@@ -22,10 +22,51 @@ type SendActionsHost = {
 };
 
 let cleanupOutgoingPatch: (() => void) | undefined;
+const channelSendQueues = new Map<string, Promise<unknown>>();
+
+function extractReplyMessageId(rest: readonly unknown[]): string | undefined {
+	for (const arg of rest) {
+		if (!arg || typeof arg !== 'object') continue;
+
+		const record = arg as {
+			messageReference?: { message_id?: unknown };
+			replyOptions?: { messageReference?: { message_id?: unknown } };
+		};
+		const direct = record.messageReference?.message_id;
+
+		if (typeof direct === 'string' && direct) return direct;
+
+		const nested = record.replyOptions?.messageReference?.message_id;
+
+		if (typeof nested === 'string' && nested) return nested;
+	}
+
+	return undefined;
+}
+
+function enqueueChannelSend<T>(channelId: string, task: () => Promise<T>): Promise<T> {
+	const previous = channelSendQueues.get(channelId) ?? Promise.resolve();
+	const next = previous.catch(() => undefined).then(task);
+	const settled = next.then(
+		() => undefined,
+		() => undefined,
+	);
+
+	channelSendQueues.set(channelId, settled);
+
+	void settled.finally(() => {
+		if (channelSendQueues.get(channelId) === settled) {
+			channelSendQueues.delete(channelId);
+		}
+	});
+
+	return next;
+}
 
 export function unpatchOutgoingMessages(): void {
 	cleanupOutgoingPatch?.();
 	cleanupOutgoingPatch = undefined;
+	channelSendQueues.clear();
 }
 
 export function patchOutgoingMessages(): void {
@@ -75,6 +116,7 @@ export function patchOutgoingMessages(): void {
 
 		const sendWithContent = (content: string) =>
 			callOriginal([channelId, { ...message, content }, ...rest]);
+		const replyToMessageId = extractReplyMessageId(rest);
 
 		if (!cleanApiKey(settings.apiKey ?? '')) {
 			void metro.common.Clipboard.setString(parsed.text);
@@ -89,6 +131,7 @@ export function patchOutgoingMessages(): void {
 		if (settings.outgoingConfirm) {
 			openOutgoingSheet({
 				channelId,
+				replyToMessageId,
 				originalText: parsed.text,
 				initialTargetLang: parsed.targetLang,
 				onConfirmSend: (translatedText) => {
@@ -102,14 +145,23 @@ export function patchOutgoingMessages(): void {
 			return Promise.resolve();
 		}
 
-		const toast = toasts.show({ title: messages.OUTGOING_TRANSLATING });
+		// Serialize outgoing sends per channel so back-to-back messages stay in order
+		// and each message sees the just-sent previous one in dialogue context.
+		return enqueueChannelSend(channelId, async () => {
+			const toast = toasts.show({ title: messages.OUTGOING_TRANSLATING });
 
-		return translateOutgoingText(channelId, parsed.text, parsed.targetLang)
-			.then((result) => {
+			try {
+				const result = await translateOutgoingText(
+					channelId,
+					parsed.text,
+					parsed.targetLang,
+					{ replyToMessageId },
+				);
+
 				toast.close();
-				return sendWithContent(result.translated);
-			})
-			.catch((error: unknown) => {
+
+				return await sendWithContent(result.translated);
+			} catch (error: unknown) {
 				void metro.common.Clipboard.setString(parsed.text);
 				toast.update({
 					title: messages.TRANSLATE_ERROR,
@@ -118,6 +170,7 @@ export function patchOutgoingMessages(): void {
 					}`,
 					duration: 4500,
 				});
-			});
+			}
+		});
 	});
 }

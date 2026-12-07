@@ -10,10 +10,11 @@ import { translateWithAutoQuota, type TranslationResult } from '~/lib/gemini';
 type TranslateSheetProps = {
 	text: string;
 	contextLines?: string[];
+	replyContext?: string;
 	onClose: () => void;
 };
 
-function TranslateSheet({ text, contextLines, onClose }: TranslateSheetProps) {
+function TranslateSheet({ text, contextLines, replyContext, onClose }: TranslateSheetProps) {
 	const [loading, setLoading] = useState(true);
 	const [result, setResult] = useState<TranslationResult | null>(null);
 	const [error, setError] = useState<string | null>(null);
@@ -62,6 +63,8 @@ function TranslateSheet({ text, contextLines, onClose }: TranslateSheetProps) {
 			bypassCache: retryCount > 0,
 			targetLang: selectedLang,
 			contextLines,
+			replyContext,
+			mode: 'incoming',
 		})
 			.then((res) => {
 				if (cancelled) return;
@@ -94,7 +97,7 @@ function TranslateSheet({ text, contextLines, onClose }: TranslateSheetProps) {
 		return () => {
 			cancelled = true;
 		};
-	}, [text, contextLines, selectedLang, retryCount, opacity, translateY]);
+	}, [text, contextLines, replyContext, selectedLang, retryCount, opacity, translateY]);
 
 	const languageIcon = assets.getIdByName('LanguageIcon');
 	const activeResult = !loading && !error ? result : null;
@@ -285,7 +288,11 @@ function TranslateSheet({ text, contextLines, onClose }: TranslateSheetProps) {
 	);
 }
 
-export function openTranslateSheet(text: string, contextLines?: string[]): void {
+export function openTranslateSheet(
+	text: string,
+	contextLines?: string[],
+	replyContext?: string,
+): void {
 	const { ActionSheets } = metro.api;
 
 	if (!ActionSheets) return;
@@ -295,6 +302,7 @@ export function openTranslateSheet(text: string, contextLines?: string[]): void 
 	ActionSheets.openLazy(Promise.resolve({ default: TranslateSheet }), key, {
 		text,
 		contextLines,
+		replyContext,
 		onClose: () => ActionSheets.hideActionSheet(key),
 	});
 }

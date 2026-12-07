@@ -2,7 +2,7 @@ import { metro, toasts } from '@unbound-app/api';
 import { format, messages } from '@unbound-app/i18n';
 import { settings } from '@unbound-app/settings';
 
-import { getLatestChannelContext, getRecentContext } from '~/lib/context';
+import { getLatestDialogueContext, getRecentDialogueContext } from '~/lib/context';
 import { cleanApiKey, translateWithAutoQuota, type TranslationResult } from '~/lib/gemini';
 
 export type MessageActionsModule = {
@@ -100,17 +100,24 @@ export async function translateOutgoingText(
 	targetLang: string,
 	options?: {
 		messageId?: string;
+		replyToMessageId?: string;
 		bypassCache?: boolean;
 	},
 ): Promise<TranslationResult> {
-	const contextLines = options?.messageId
-		? getRecentContext(channelId, options.messageId)
-		: getLatestChannelContext(channelId);
+	const dialogue = options?.messageId
+		? getRecentDialogueContext(channelId, options.messageId, {
+				replyToMessageId: options.replyToMessageId,
+			})
+		: getLatestDialogueContext(channelId, {
+				replyToMessageId: options?.replyToMessageId,
+			});
 
 	return translateWithAutoQuota(text, {
 		targetLang: targetLang.trim() || (settings.outgoingLang ?? '').trim() || 'English',
 		disableTwoWay: true,
-		contextLines,
+		contextLines: dialogue.lines,
+		replyContext: dialogue.replyLine,
+		mode: 'outgoing',
 		bypassCache: options?.bypassCache,
 	});
 }

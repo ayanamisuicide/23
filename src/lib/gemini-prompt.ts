@@ -1,5 +1,8 @@
 export const BATCH_MAX_ITEMS = 20;
 export const BATCH_MAX_CHARS = 4500;
+export const MAX_PROMPT_CONTEXT_LINES = 7;
+
+export type TranslationDirection = 'incoming' | 'outgoing';
 
 export type PreparedBatchItem = {
 	id: string;
@@ -59,20 +62,50 @@ export function buildSingleTranslationPrompt(params: {
 	hasPlaceholders: boolean;
 	glossaryBlock: string;
 	contextLines?: readonly string[];
+	replyContext?: string;
+	mode?: TranslationDirection;
 }): { prompt: string; contextBlock: string } {
-	const contextLines = params.contextLines?.length ? params.contextLines.slice(-3) : [];
-	const contextBlock = contextLines.length
-		? `\nPrevious chat messages (CONTEXT ONLY — DO NOT translate them, use only to understand slang/references):\n${contextLines.join('\n')}`
-		: '';
+	const mode: TranslationDirection = params.mode ?? 'incoming';
+	const contextLines = params.contextLines?.length
+		? params.contextLines.slice(-MAX_PROMPT_CONTEXT_LINES)
+		: [];
+	const replyContext = params.replyContext?.trim() || '';
+	const hasDialogueContext = contextLines.length > 0 || Boolean(replyContext);
+
+	const contextParts: string[] = [];
+
+	if (contextLines.length) {
+		const header =
+			mode === 'outgoing'
+				? 'Recent dialogue messages in chronological order (CONTEXT ONLY — DO NOT translate, summarize, or repeat them):'
+				: 'Previous chat messages (CONTEXT ONLY — DO NOT translate or repeat them; use them to understand references, pronouns, tone, and slang):';
+
+		contextParts.push(`\n${header}\n${contextLines.join('\n')}`);
+	}
+
+	if (replyContext) {
+		const replyHeader =
+			mode === 'outgoing'
+				? 'Direct message being replied to (CONTEXT ONLY — make sure the translation directly answers or references it):'
+				: 'Message being replied to (CONTEXT ONLY):';
+
+		contextParts.push(`\n${replyHeader}\n${replyContext}`);
+	}
+
+	const rawContextBlock = contextParts.join('');
 	const placeholderRule = params.hasPlaceholders
 		? '\nKeep placeholders like [[T0]], [[T1]] strictly unchanged.'
 		: '';
-	const contextRule = contextBlock
-		? '\nReturn ONLY the translation of the Target Text below.'
-		: '';
-	const prompt = `${params.customPrompt}${placeholderRule}${params.glossaryBlock}${contextBlock}${contextRule}\nTarget language: ${params.targetLang}\n\nTarget Text:\n${params.masked}`;
+	const directionRule =
+		mode === 'outgoing' && hasDialogueContext
+			? '\nYou are translating the user\'s ("You") NEXT outgoing reply so it fits naturally and accurately into the dialogue above. Match the conversation\'s tone, slang/formality, pronouns, names, and references to what was just said. Return ONLY the translated reply for Target Text below, with no speaker label, quotes, or explanations.'
+			: hasDialogueContext
+				? '\nReturn ONLY the translation of the Target Text below, with no speaker label or explanations.'
+				: '';
+	const prompt = `${params.customPrompt}${placeholderRule}${params.glossaryBlock}${rawContextBlock}${directionRule}\nTarget language: ${params.targetLang}\n\nTarget Text:\n${params.masked}`;
+	const cacheContextBlock = mode === 'outgoing' ? `[outgoing]${rawContextBlock}` : rawContextBlock;
 
-	return { prompt, contextBlock };
+	return { prompt, contextBlock: cacheContextBlock };
 }
 
 export function buildBatchTranslationPrompt(params: {

@@ -1,118 +1,171 @@
 import { flux } from '@unbound-app/api';
 import { settings } from '@unbound-app/settings';
 
-import { extractMessageText, type MessageEmbed } from '~/lib/message-extract';
+import {
+	buildDialogueContext,
+	DEFAULT_CONTEXT_MESSAGES,
+	parseTimestampMs,
+	type ContextMessageLike,
+	type DialogueContext,
+} from '~/lib/context-format';
 import { toMessageArray, type MessageCollection } from '~/lib/message-store';
 
-type RawStoredMessage = {
-	id?: string;
-	content?: string;
-	embeds?: MessageEmbed[];
-	timestamp?: unknown;
-	author?: {
-		id?: string;
-		globalName?: string | null;
-		username?: string;
-	};
-};
-
 type MessageStoreLike = {
-	getMessages?: (channelId: string) => MessageCollection<RawStoredMessage> | undefined;
+	getMessages?: (channelId: string) => MessageCollection<ContextMessageLike> | undefined;
+	getMessage?: (channelId: string, messageId: string) => ContextMessageLike | undefined;
 };
 
-const MAX_CONTEXT_LOOKBACK = 6;
-const MAX_LINE_CHARS = 180;
-const MAX_AGE_MS = 15 * 60 * 1000;
+type PendingReplyStoreLike = {
+	getPendingReply?: (channelId: string) => { message?: ContextMessageLike } | undefined;
+};
 
-function parseTimestampMs(raw: unknown): number | null {
-	if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
-	if (typeof raw === 'string') {
-		const ms = Date.parse(raw);
-
-		return Number.isNaN(ms) ? null : ms;
+function getCurrentUserId(): string | undefined {
+	try {
+		return flux.getStore('User').getCurrentUser()?.id;
+	} catch {
+		return undefined;
 	}
-
-	if (typeof raw === 'object' && raw !== null && 'valueOf' in raw) {
-		const val = Number((raw as { valueOf: () => unknown }).valueOf());
-
-		return Number.isFinite(val) ? val : null;
-	}
-
-	return null;
 }
 
-function collectContextLines(
-	list: readonly RawStoredMessage[],
-	startIndex: number,
-	targetTs: number | null,
-	maxMessages: number,
-): string[] {
-	const lines: string[] = [];
+function getMessageStore(): MessageStoreLike | undefined {
+	try {
+		return flux.getStore('Message') as unknown as MessageStoreLike | undefined;
+	} catch {
+		return undefined;
+	}
+}
 
-	for (let i = startIndex; i >= Math.max(0, startIndex - MAX_CONTEXT_LOOKBACK + 1); i--) {
-		const item = list[i];
+function getPendingReplyMessage(channelId: string): ContextMessageLike | undefined {
+	try {
+		const store = (flux.getStore as (name: string) => PendingReplyStoreLike | undefined)(
+			'PendingReply',
+		);
 
-		if (!item) continue;
+		return store?.getPendingReply?.(channelId)?.message;
+	} catch {
+		return undefined;
+	}
+}
 
-		if (targetTs !== null) {
-			const itemTs = parseTimestampMs(item.timestamp);
-
-			if (itemTs !== null && targetTs - itemTs > MAX_AGE_MS) break;
-		}
-
-		const { text } = extractMessageText(item);
-
-		if (!text) continue;
-
-		const compact = text.replace(/\s+/g, ' ').trim();
-		const clipped =
-			compact.length > MAX_LINE_CHARS ? `${compact.slice(0, MAX_LINE_CHARS)}…` : compact;
-		const author = item.author?.globalName || item.author?.username || 'User';
-
-		lines.unshift(`${author}: ${clipped}`);
-
-		if (lines.length >= maxMessages) break;
+function resolveReplyMessage(
+	store: MessageStoreLike | undefined,
+	list: readonly ContextMessageLike[],
+	channelId: string,
+	target?: ContextMessageLike,
+	explicitReplyId?: string,
+): ContextMessageLike | undefined {
+	if (target?.referenced_message) {
+		return target.referenced_message;
 	}
 
-	return lines;
+	const replyId = explicitReplyId || target?.messageReference?.message_id;
+
+	if (replyId) {
+		const fromList = list.find((item) => item?.id === replyId);
+
+		if (fromList) return fromList;
+
+		const fromStore = store?.getMessage?.(channelId, replyId);
+
+		if (fromStore) return fromStore;
+	}
+
+	if (!target) {
+		return getPendingReplyMessage(channelId);
+	}
+
+	return undefined;
+}
+
+export function getRecentDialogueContext(
+	channelId?: string,
+	messageId?: string,
+	options?: {
+		maxMessages?: number;
+		replyToMessageId?: string;
+	},
+): DialogueContext {
+	if (!settings.contextEnabled || !channelId || !messageId) return { lines: [] };
+
+	try {
+		const store = getMessageStore();
+		const list = toMessageArray(store?.getMessages?.(channelId));
+
+		if (!list.length) return { lines: [] };
+
+		const index = list.findIndex((item) => item?.id === messageId);
+
+		if (index < 0) return { lines: [] };
+
+		const target = list[index];
+		const targetTimestampMs = parseTimestampMs(target?.timestamp);
+		const replyMessage = resolveReplyMessage(
+			store,
+			list,
+			channelId,
+			target,
+			options?.replyToMessageId,
+		);
+
+		return buildDialogueContext({
+			messages: list,
+			startIndex: index - 1,
+			targetTimestampMs,
+			maxMessages: options?.maxMessages ?? DEFAULT_CONTEXT_MESSAGES,
+			currentUserId: getCurrentUserId(),
+			replyMessage,
+		});
+	} catch {
+		return { lines: [] };
+	}
+}
+
+export function getLatestDialogueContext(
+	channelId?: string,
+	options?: {
+		maxMessages?: number;
+		replyToMessageId?: string;
+	},
+): DialogueContext {
+	if (!settings.contextEnabled || !channelId) return { lines: [] };
+
+	try {
+		const store = getMessageStore();
+		const list = toMessageArray(store?.getMessages?.(channelId));
+		const replyMessage = resolveReplyMessage(
+			store,
+			list,
+			channelId,
+			undefined,
+			options?.replyToMessageId,
+		);
+
+		if (!list.length && !replyMessage) return { lines: [] };
+
+		return buildDialogueContext({
+			messages: list,
+			startIndex: list.length - 1,
+			targetTimestampMs: Date.now(),
+			maxMessages: options?.maxMessages ?? DEFAULT_CONTEXT_MESSAGES,
+			currentUserId: getCurrentUserId(),
+			replyMessage,
+		});
+	} catch {
+		return { lines: [] };
+	}
 }
 
 export function getRecentContext(
 	channelId?: string,
 	messageId?: string,
-	maxMessages = 3,
+	maxMessages = DEFAULT_CONTEXT_MESSAGES,
 ): string[] {
-	if (!settings.contextEnabled || !channelId || !messageId) return [];
-
-	try {
-		const store = flux.getStore('Message') as unknown as MessageStoreLike | undefined;
-		const list = toMessageArray(store?.getMessages?.(channelId));
-
-		if (!list.length) return [];
-
-		const index = list.findIndex((item) => item?.id === messageId);
-
-		if (index <= 0) return [];
-
-		const targetTs = parseTimestampMs(list[index]?.timestamp);
-
-		return collectContextLines(list, index - 1, targetTs, maxMessages);
-	} catch {
-		return [];
-	}
+	return getRecentDialogueContext(channelId, messageId, { maxMessages }).lines;
 }
 
-export function getLatestChannelContext(channelId?: string, maxMessages = 3): string[] {
-	if (!settings.contextEnabled || !channelId) return [];
-
-	try {
-		const store = flux.getStore('Message') as unknown as MessageStoreLike | undefined;
-		const list = toMessageArray(store?.getMessages?.(channelId));
-
-		if (!list.length) return [];
-
-		return collectContextLines(list, list.length - 1, Date.now(), maxMessages);
-	} catch {
-		return [];
-	}
+export function getLatestChannelContext(
+	channelId?: string,
+	maxMessages = DEFAULT_CONTEXT_MESSAGES,
+): string[] {
+	return getLatestDialogueContext(channelId, { maxMessages }).lines;
 }
