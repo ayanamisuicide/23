@@ -906,6 +906,14 @@ export async function translateMessage(
     }
 }
 
+const bypassedEditIds = new Set<string>();
+
+export function consumeOutgoingEditBypass(messageId: string): boolean {
+    if (!bypassedEditIds.has(messageId)) return false;
+    bypassedEditIds.delete(messageId);
+    return true;
+}
+
 export async function translateAndEditOwnMessage(message: Message) {
     const content = message.content?.trim();
     if (!content) return;
@@ -936,6 +944,7 @@ export async function translateAndEditOwnMessage(message: Message) {
         return;
     }
 
+    bypassedEditIds.add(message.id);
     try {
         await MessageActions.editMessage(message.channel_id, message.id, { content: res.text });
         showToast({ text: `Сообщение отредактировано (${res.model})`, variant: "success" });
@@ -944,5 +953,7 @@ export async function translateAndEditOwnMessage(message: Message) {
             text: `Не удалось отредактировать: ${err instanceof Error ? err.message : String(err)}`,
             variant: "critical"
         });
+    } finally {
+        bypassedEditIds.delete(message.id);
     }
 }

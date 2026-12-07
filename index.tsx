@@ -25,6 +25,7 @@ import {
 } from "./autoTranslate";
 import {
     clearTranslations,
+    consumeOutgoingEditBypass,
     translateAndEditOwnMessage,
     translateMessage,
     translateTextWithChain
@@ -147,6 +148,91 @@ const messageCtxPatch: NavContextMenuPatchCallback = (children, { message }: { m
     }
 };
 
+async function handleOutgoingMessage(
+    channelId: string,
+    messageObj: { content: string; },
+    options?: { messageId?: string; replyToMessageId?: string; }
+): Promise<{ cancel: boolean; } | void> {
+    if (!messageObj.content) return;
+
+    const parsed = parseOutgoingMessage(messageObj.content, {
+        channelEnabled: isChannelOutgoingEnabled(channelId),
+        prefixEnabled: Boolean(settings.store.outgoingPrefixEnabled),
+        outgoingLang: settings.store.outgoingLanguage || "English"
+    });
+
+    if (parsed.action === "passthrough") return;
+
+    if (parsed.action === "raw") {
+        messageObj.content = parsed.text;
+        return;
+    }
+
+    if (getConfiguredApiKeys().length === 0) {
+        void copyToClipboard(parsed.text);
+        showToast({
+            text: "Укажите Gemini API Key в настройках плагина (оригинал скопирован в буфер).",
+            variant: "critical"
+        });
+        return { cancel: true };
+    }
+
+    if (settings.store.outgoingConfirm) {
+        const preview = await openOutgoingPreviewModal(
+            channelId,
+            parsed.text,
+            parsed.targetLang,
+            options?.replyToMessageId
+        );
+        if (preview.action === "send") {
+            messageObj.content = preview.text;
+            return;
+        }
+        return { cancel: true };
+    }
+
+    showToast({ text: `Перевожу → ${parsed.targetLang}...`, variant: "default" });
+    const res = await translateTextWithChain(parsed.text, {
+        channelId,
+        messageId: options?.messageId,
+        replyToMessageId: options?.replyToMessageId,
+        explicitTargetLang: parsed.targetLang,
+        disableTwoWay: true,
+        isOutgoing: true
+    });
+
+    if (!res.ok) {
+        void copyToClipboard(parsed.text);
+        showToast({
+            text: `${res.error} (оригинал скопирован в буфер)`,
+            variant: "critical"
+        });
+        return { cancel: true };
+    }
+
+    const maxLen = getDiscordMaxMessageLength();
+    if (res.text.length > maxLen) {
+        showToast({
+            text: `Перевод длиннее лимита Discord (${res.text.length}/${maxLen}) — открываю предпросмотр`,
+            variant: "default"
+        });
+        const preview = await openOutgoingPreviewModal(
+            channelId,
+            parsed.text,
+            parsed.targetLang,
+            options?.replyToMessageId,
+            res
+        );
+        if (preview.action === "send") {
+            messageObj.content = preview.text;
+            return;
+        }
+        return { cancel: true };
+    }
+
+    messageObj.content = res.text;
+}
+
 export default definePlugin({
     name: "GeminiTranslate",
     description: "Перевод входящих и исходящих сообщений с контекстом, глоссарием, автопереводом чатов и ротацией моделей через Gemini API",
@@ -189,87 +275,17 @@ export default definePlugin({
     },
 
     async onBeforeMessageSend(channelId, messageObj, extra) {
-        if (!messageObj.content) return;
-
-        const parsed = parseOutgoingMessage(messageObj.content, {
-            channelEnabled: isChannelOutgoingEnabled(channelId),
-            prefixEnabled: Boolean(settings.store.outgoingPrefixEnabled),
-            outgoingLang: settings.store.outgoingLanguage || "English"
-        });
-
-        if (parsed.action === "passthrough") return;
-
-        if (parsed.action === "raw") {
-            messageObj.content = parsed.text;
-            return;
-        }
-
         const replyToMessageId = (extra as {
             replyOptions?: { messageReference?: { message_id?: string; }; };
         } | undefined)?.replyOptions?.messageReference?.message_id;
 
-        if (getConfiguredApiKeys().length === 0) {
-            void copyToClipboard(parsed.text);
-            showToast({
-                text: "Укажите Gemini API Key в настройках плагина (оригинал скопирован в буфер).",
-                variant: "critical"
-            });
-            return { cancel: true };
-        }
+        return handleOutgoingMessage(channelId, messageObj, { replyToMessageId });
+    },
 
-        if (settings.store.outgoingConfirm) {
-            const preview = await openOutgoingPreviewModal(
-                channelId,
-                parsed.text,
-                parsed.targetLang,
-                replyToMessageId
-            );
-            if (preview.action === "send") {
-                messageObj.content = preview.text;
-                return;
-            }
-            return { cancel: true };
-        }
+    async onBeforeMessageEdit(channelId, messageId, messageObj) {
+        if (consumeOutgoingEditBypass(messageId)) return;
 
-        showToast({ text: `Перевожу → ${parsed.targetLang}...`, variant: "default" });
-        const res = await translateTextWithChain(parsed.text, {
-            channelId,
-            replyToMessageId,
-            explicitTargetLang: parsed.targetLang,
-            disableTwoWay: true,
-            isOutgoing: true
-        });
-
-        if (!res.ok) {
-            void copyToClipboard(parsed.text);
-            showToast({
-                text: `${res.error} (оригинал скопирован в буфер)`,
-                variant: "critical"
-            });
-            return { cancel: true };
-        }
-
-        const maxLen = getDiscordMaxMessageLength();
-        if (res.text.length > maxLen) {
-            showToast({
-                text: `Перевод длиннее лимита Discord (${res.text.length}/${maxLen}) — открываю предпросмотр`,
-                variant: "default"
-            });
-            const preview = await openOutgoingPreviewModal(
-                channelId,
-                parsed.text,
-                parsed.targetLang,
-                replyToMessageId,
-                res
-            );
-            if (preview.action === "send") {
-                messageObj.content = preview.text;
-                return;
-            }
-            return { cancel: true };
-        }
-
-        messageObj.content = res.text;
+        return handleOutgoingMessage(channelId, messageObj, { messageId });
     },
 
     start() {

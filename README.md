@@ -5,7 +5,7 @@
 <br />
 <br />
 
-<a href="https://github.com/ayanamisuicide/23/blob/ios/manifest.json"><img src="assets/badges/version.svg" height="30" alt="v1.11.0" /></a>&nbsp;&nbsp;<a href="https://github.com/ayanamisuicide/23/actions/workflows/build.yml"><img src="assets/badges/ios.svg" height="30" alt="iOS Unbound" /></a>&nbsp;&nbsp;<a href="https://github.com/ayanamisuicide/23/actions/workflows/ci-pc.yml"><img src="assets/badges/pc.svg" height="30" alt="PC Vencord" /></a>&nbsp;&nbsp;<a href="https://aistudio.google.com/"><img src="assets/badges/gemini.svg" height="30" alt="Gemini API" /></a>&nbsp;&nbsp;<a href="index.tsx"><img src="assets/badges/typescript.svg" height="30" alt="TypeScript 5" /></a>
+<a href="https://github.com/ayanamisuicide/23/blob/ios/manifest.json"><img src="assets/badges/version.svg" height="30" alt="v1.11.1" /></a>&nbsp;&nbsp;<a href="https://github.com/ayanamisuicide/23/actions/workflows/build.yml"><img src="assets/badges/ios.svg" height="30" alt="iOS Unbound" /></a>&nbsp;&nbsp;<a href="https://github.com/ayanamisuicide/23/actions/workflows/ci-pc.yml"><img src="assets/badges/pc.svg" height="30" alt="PC Vencord" /></a>&nbsp;&nbsp;<a href="https://aistudio.google.com/"><img src="assets/badges/gemini.svg" height="30" alt="Gemini API" /></a>&nbsp;&nbsp;<a href="index.tsx"><img src="assets/badges/typescript.svg" height="30" alt="TypeScript 5" /></a>
 
 </div>
 
