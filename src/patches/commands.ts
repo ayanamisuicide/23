@@ -9,7 +9,8 @@ import {
 	toggleChannelAutoTranslate,
 	translateChannelHistory,
 } from '~/lib/auto-translate';
-import { cleanApiKey, getCachedModels, pickActiveTopModel } from '~/lib/gemini';
+import { getCachedModels, getConfiguredApiKeys, pickActiveTopModel } from '~/lib/gemini';
+import { isInlineAvailable } from '~/lib/inline';
 import {
 	isChannelOutgoingTranslated,
 	sendRawChannelMessage,
@@ -18,9 +19,9 @@ import {
 } from '~/lib/outgoing';
 import {
 	formatDurationMs,
-	getDailyUsageSnapshot,
+	getAggregatedQuotaOverview,
+	getKeyFingerprint,
 	getMsUntilPacificMidnight,
-	getPersistedNoQuotaModels,
 } from '~/lib/quota';
 
 let cleanupCommands: (() => void) | undefined;
@@ -82,7 +83,7 @@ export function registerCommands(): void {
 					return { ephemeral: true, content: messages.NOTHING_TO_TRANSLATE };
 				}
 
-				if (!cleanApiKey(settings.apiKey ?? '')) {
+				if (!getConfiguredApiKeys().length) {
 					return { ephemeral: true, content: messages.SYNC_NO_KEY };
 				}
 
@@ -166,6 +167,39 @@ export function registerCommands(): void {
 						};
 					},
 				},
+				history: {
+					description: 'CMD_GT_HISTORY_DESC',
+					options: {
+						count: option.integer({
+							description: 'CMD_GT_HISTORY_COUNT_DESC',
+							minValue: 1,
+							maxValue: 30,
+						}),
+					},
+					execute({ count }, context) {
+						if (!getConfiguredApiKeys().length) {
+							return { ephemeral: true, content: messages.SYNC_NO_KEY };
+						}
+
+						if (!isInlineAvailable()) {
+							return { ephemeral: true, content: messages.CMD_HISTORY_UNAVAILABLE };
+						}
+
+						const queued = translateChannelHistory(context.channel.id, {
+							force: true,
+							limit: count,
+						});
+
+						if (queued === 0) {
+							return { ephemeral: true, content: messages.CMD_HISTORY_EMPTY };
+						}
+
+						return {
+							ephemeral: true,
+							content: format('CMD_HISTORY_QUEUED', { count: queued }),
+						};
+					},
+				},
 				confirm: {
 					description: 'CMD_GT_CONFIRM_DESC',
 					execute() {
@@ -208,23 +242,32 @@ export function registerCommands(): void {
 				status: {
 					description: 'CMD_GT_STATUS_DESC',
 					execute(_args, context) {
-						const apiKey = cleanApiKey(settings.apiKey ?? '');
+						const apiKeys = getConfiguredApiKeys();
+						const keyFps = apiKeys.map((k) => getKeyFingerprint(k)).filter(Boolean);
 						const outOn = isChannelOutgoingTranslated(context.channel.id);
 						const autoOn = isChannelAutoTranslated(context.channel.id);
 						const confirmOn = Boolean(settings.outgoingConfirm);
 						const outLang = (settings.outgoingLang ?? '').trim() || 'English';
 						const inLang = (settings.targetLang ?? '').trim() || 'Russian';
+						const preferred = (settings.preferredModel ?? '').trim();
 						const models = getCachedModels();
 						const disabledSet = new Set(settings.disabledModels ?? []);
-						const noQuotaSet = new Set(getPersistedNoQuotaModels(apiKey));
-						const usage = getDailyUsageSnapshot(apiKey);
+						const { noQuotaSet, dailyUsage } = getAggregatedQuotaOverview(apiKeys);
 						const topModel = pickActiveTopModel(
 							models,
 							disabledSet,
 							noQuotaSet,
-							usage.exhausted,
+							dailyUsage.exhausted,
+							Date.now(),
+							preferred,
+							keyFps,
 						);
 						const resetIn = formatDurationMs(getMsUntilPacificMidnight());
+						const topLabel = topModel
+							? preferred && topModel.shortId === preferred
+								? `★ ${topModel.shortId}`
+								: topModel.shortId
+							: '—';
 
 						return {
 							ephemeral: true,
@@ -250,17 +293,26 @@ export function registerCommands(): void {
 										},
 										{
 											name: messages.CMD_STATUS_MODEL,
-											value: topModel?.shortId ?? '—',
+											value: topLabel,
 											inline: true,
 										},
 										{
 											name: messages.CMD_STATUS_QUOTA,
 											value: format('CMD_STATUS_QUOTA_VAL', {
-												used: usage.totalToday,
+												used: dailyUsage.totalToday,
 												reset: resetIn,
 											}),
 											inline: true,
 										},
+										...(apiKeys.length > 1
+											? [
+													{
+														name: messages.CMD_STATUS_KEYS,
+														value: String(apiKeys.length),
+														inline: true,
+													},
+												]
+											: []),
 									],
 								},
 							],

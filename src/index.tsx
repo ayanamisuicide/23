@@ -1,6 +1,7 @@
 import { patcher } from '@unbound-app/api';
 
 import { startAutoTranslate, stopAutoTranslate } from '~/lib/auto-translate';
+import { flushTranslationCache, hydratePersistedCache } from '~/lib/gemini';
 import { redrawOriginalText } from '~/lib/inline';
 import { cancelAutoUpdate, scheduleAutoUpdate } from '~/lib/updater';
 import { patchActionSheets, unpatchActionSheets } from '~/patches/action-sheets';
@@ -11,6 +12,7 @@ import { patchOutgoingMessages, unpatchOutgoingMessages } from '~/patches/outgoi
 export { SettingsPanel } from '~/settings';
 
 export function start() {
+	hydratePersistedCache();
 	patchActionSheets();
 	patchMessageRows();
 	patchOutgoingMessages();
@@ -25,6 +27,7 @@ export async function stop() {
 	unregisterCommands();
 	unpatchOutgoingMessages();
 	unpatchActionSheets();
+	flushTranslationCache();
 	await redrawOriginalText();
 	patcher.unpatchAll();
 }

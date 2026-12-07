@@ -5,7 +5,8 @@ import { settings } from '@unbound-app/settings';
 import { ToastSparkleIcon } from '~/components/motion';
 import { getRecentDialogueContext } from '~/lib/context';
 import {
-	cleanApiKey,
+	getConfiguredApiKeys,
+	isExternalAbortError,
 	translateBatchWithAutoQuota,
 	translateWithAutoQuota,
 	type BatchInputItem,
@@ -14,7 +15,10 @@ import {
 import { hapticError, hapticLight, hapticSuccess } from '~/lib/haptics';
 import {
 	clearInlinePending,
+	forgetTranslation,
+	getTranslation,
 	isInlineAvailable,
+	isInternalRedraw,
 	isShownInline,
 	showInline,
 	showInlinePending,
@@ -32,6 +36,8 @@ type QueueItem = {
 type RawChatMessage = {
 	id?: string;
 	content?: string;
+	channel_id?: string;
+	edited_timestamp?: string | null;
 	author?: {
 		id?: string;
 		bot?: boolean;
@@ -56,6 +62,7 @@ type PreparedHistoryItem = BatchInputItem & {
 type BatchJob = {
 	channelId: string;
 	items: PreparedHistoryItem[];
+	force?: boolean;
 };
 
 type ActiveToastHandle = ReturnType<typeof toasts.show>;
@@ -74,6 +81,8 @@ let startupTimer: ReturnType<typeof setTimeout> | undefined;
 let progressTimer: ReturnType<typeof setInterval> | undefined;
 let activeBatchToast: ActiveToastHandle | undefined;
 let activeBatchChannelId: string | undefined;
+let activeBatchForced = false;
+let activeBatchAbortController: AbortController | undefined;
 let activeCount = 0;
 let batchRunning = false;
 let runGeneration = 0;
@@ -82,6 +91,7 @@ const queue: QueueItem[] = [];
 const batchQueue: BatchJob[] = [];
 const inFlight = new Set<string>();
 const attemptedHistory = new Set<string>();
+const editedContentSeen = new Map<string, string>();
 const waveTimers = new Set<ReturnType<typeof setTimeout>>();
 
 function getBatchLimit(): number {
@@ -110,6 +120,18 @@ function rememberAttempted(key: string): void {
 	}
 
 	attemptedHistory.add(key);
+}
+
+function rememberEditedContent(messageId: string, content: string): void {
+	if (editedContentSeen.size >= MAX_ATTEMPTED_CACHE) {
+		const oldest = editedContentSeen.keys().next().value;
+
+		if (oldest !== undefined) {
+			editedContentSeen.delete(oldest);
+		}
+	}
+
+	editedContentSeen.set(messageId, content);
 }
 
 function readChannelMessages(channelId: string): RawChatMessage[] {
@@ -168,11 +190,11 @@ export function toggleChannelAutoTranslate(channelId: string): boolean {
 	settings.autoTranslateChannels = [...next];
 
 	if (!enabled) {
-		if (activeBatchChannelId === channelId) {
-			stopProgressIndicator(true);
+		if (activeBatchChannelId === channelId && !activeBatchForced) {
+			cancelActiveBatch(channelId, false);
+		} else {
+			purgeChannelQueues(channelId);
 		}
-
-		purgeChannelQueues(channelId);
 	}
 
 	return enabled;
@@ -180,7 +202,13 @@ export function toggleChannelAutoTranslate(channelId: string): boolean {
 
 export function disableAllAutoTranslateChannels(): void {
 	settings.autoTranslateChannels = [];
-	stopProgressIndicator(true);
+
+	if (activeBatchChannelId && !activeBatchForced) {
+		cancelActiveBatch(activeBatchChannelId, false);
+	} else {
+		stopProgressIndicator(true);
+	}
+
 	purgeChannelQueues();
 }
 
@@ -219,9 +247,15 @@ export function getChannelLabel(channelId: string): { title: string; subtitle: s
 	return { title: `Channel ${channelId}`, subtitle: channelId };
 }
 
-function cancelActiveBatch(channelId: string): void {
+function cancelActiveBatch(channelId: string, withHaptic = true): void {
 	batchGeneration += 1;
-	hapticLight();
+
+	if (withHaptic) {
+		hapticLight();
+	}
+
+	activeBatchAbortController?.abort();
+	activeBatchAbortController = undefined;
 
 	for (const timer of waveTimers) {
 		clearTimeout(timer);
@@ -232,12 +266,17 @@ function cancelActiveBatch(channelId: string): void {
 	purgeChannelQueues(channelId);
 }
 
+function isBatchStillAllowed(channelId: string, force?: boolean): boolean {
+	return Boolean(force) || isChannelAutoTranslated(channelId);
+}
+
 function applyChunkStaggered(
 	channelId: string,
 	originals: ReadonlyMap<string, string>,
 	chunk: Map<string, TranslationResult>,
 	generation: number,
 	currentBatchGen: number,
+	force?: boolean,
 ): void {
 	const entries = [...chunk.entries()];
 
@@ -250,7 +289,7 @@ function applyChunkStaggered(
 			generation !== runGeneration ||
 			currentBatchGen !== batchGeneration ||
 			!isInlineAvailable() ||
-			!isChannelAutoTranslated(channelId)
+			!isBatchStillAllowed(channelId, force)
 		) {
 			return;
 		}
@@ -284,6 +323,7 @@ function filterEligibleBatchItems(
 	rawMessages: readonly RawChatMessage[],
 	targetLang: string,
 	limit: number,
+	force = false,
 ): PreparedHistoryItem[] {
 	const currentUserId = getCurrentUserId();
 	const deduped = new Map<string, RawChatMessage>();
@@ -311,12 +351,12 @@ function filterEligibleBatchItems(
 
 		const attemptKey = `${targetLang}:${id}`;
 
-		if (attemptedHistory.has(attemptKey)) continue;
+		if (!force && attemptedHistory.has(attemptKey)) continue;
 		if (settings.skipBotMessages && msg.author?.bot) continue;
-		if (currentUserId && msg.author?.id === currentUserId) continue;
+		if (!force && currentUserId && msg.author?.id === currentUserId) continue;
 
 		if (!hasTranslatableText(content) || isAlreadyInTargetScript(content, targetLang)) {
-			rememberAttempted(attemptKey);
+			if (!force) rememberAttempted(attemptKey);
 			continue;
 		}
 
@@ -345,7 +385,7 @@ function drainBatchQueue(): void {
 
 	if (!job) return;
 
-	if (!isInlineAvailable() || !isChannelAutoTranslated(job.channelId)) {
+	if (!isInlineAvailable() || !isBatchStillAllowed(job.channelId, job.force)) {
 		for (const item of job.items) {
 			inFlight.delete(item.id);
 		}
@@ -363,11 +403,15 @@ function drainBatchQueue(): void {
 		job.items.map((item) => [item.id, item.rawContent]),
 	);
 	const startedAt = Date.now();
+	const abortController =
+		typeof AbortController !== 'undefined' ? new AbortController() : undefined;
 	let completedCount = 0;
 	let visualProgress = 0.08;
 
 	batchRunning = true;
 	activeBatchChannelId = job.channelId;
+	activeBatchForced = Boolean(job.force);
+	activeBatchAbortController = abortController;
 
 	stopProgressIndicator(false);
 	const toast = toasts.show({
@@ -390,7 +434,7 @@ function drainBatchQueue(): void {
 		if (
 			generation !== runGeneration ||
 			currentBatchGen !== batchGeneration ||
-			!isChannelAutoTranslated(job.channelId)
+			!isBatchStillAllowed(job.channelId, job.force)
 		) {
 			stopProgressIndicator(true);
 
@@ -407,12 +451,13 @@ function drainBatchQueue(): void {
 
 	void translateBatchWithAutoQuota(job.items, {
 		targetLang,
+		signal: abortController?.signal,
 		onModelAttempt: (modelShortId, attemptIndex) => {
 			if (
 				generation !== runGeneration ||
 				currentBatchGen !== batchGeneration ||
 				activeBatchToast !== toast ||
-				!isChannelAutoTranslated(job.channelId)
+				!isBatchStillAllowed(job.channelId, job.force)
 			) {
 				return;
 			}
@@ -434,7 +479,7 @@ function drainBatchQueue(): void {
 				rememberAttempted(`${targetLang}:${messageId}`);
 			}
 
-			if (activeBatchToast === toast && isChannelAutoTranslated(job.channelId)) {
+			if (activeBatchToast === toast && isBatchStillAllowed(job.channelId, job.force)) {
 				toast.update({
 					title: format('AUTO_TRANSLATE_PROGRESS_TITLE', {
 						done: completedCount,
@@ -444,7 +489,14 @@ function drainBatchQueue(): void {
 				});
 			}
 
-			applyChunkStaggered(job.channelId, originals, chunk, generation, currentBatchGen);
+			applyChunkStaggered(
+				job.channelId,
+				originals,
+				chunk,
+				generation,
+				currentBatchGen,
+				job.force,
+			);
 		},
 	})
 		.then((res) => {
@@ -454,7 +506,7 @@ function drainBatchQueue(): void {
 
 			if (activeBatchToast !== toast) return;
 
-			if (!isChannelAutoTranslated(job.channelId)) {
+			if (!isBatchStillAllowed(job.channelId, job.force)) {
 				toast.close();
 
 				return;
@@ -483,7 +535,13 @@ function drainBatchQueue(): void {
 			}
 		})
 		.catch((error: unknown) => {
-			if (generation !== runGeneration || currentBatchGen !== batchGeneration) return;
+			if (
+				generation !== runGeneration ||
+				currentBatchGen !== batchGeneration ||
+				isExternalAbortError(error, abortController?.signal)
+			) {
+				return;
+			}
 
 			stopProgressIndicator(false);
 			hapticError();
@@ -494,7 +552,7 @@ function drainBatchQueue(): void {
 
 			if (activeBatchToast !== toast) return;
 
-			if (isChannelAutoTranslated(job.channelId)) {
+			if (isBatchStillAllowed(job.channelId, job.force)) {
 				toast.update({
 					title: messages.TRANSLATE_ERROR,
 					content: detail,
@@ -514,7 +572,12 @@ function drainBatchQueue(): void {
 				activeBatchToast = undefined;
 			}
 
+			if (activeBatchAbortController === abortController) {
+				activeBatchAbortController = undefined;
+			}
+
 			activeBatchChannelId = undefined;
+			activeBatchForced = false;
 
 			for (const item of job.items) {
 				inFlight.delete(item.id);
@@ -529,17 +592,25 @@ export function translateChannelHistory(
 	channelId: string,
 	options?: {
 		rawMessages?: readonly RawChatMessage[];
+		force?: boolean;
+		limit?: number;
 	},
 ): number {
-	if (!channelId || !isChannelAutoTranslated(channelId)) return 0;
-	if (!isInlineAvailable() || !cleanApiKey(settings.apiKey ?? '')) return 0;
+	const force = Boolean(options?.force);
+
+	if (!channelId || (!force && !isChannelAutoTranslated(channelId))) return 0;
+	if (!isInlineAvailable() || !getConfiguredApiKeys().length) return 0;
 
 	const targetLang = (settings.targetLang ?? '').trim() || 'Russian';
 	const source = options?.rawMessages ?? readChannelMessages(channelId);
 
 	if (!source.length) return 0;
 
-	const items = filterEligibleBatchItems(source, targetLang, getBatchLimit());
+	const resolvedLimit =
+		typeof options?.limit === 'number' && Number.isFinite(options.limit)
+			? Math.min(30, Math.max(1, Math.floor(options.limit)))
+			: getBatchLimit();
+	const items = filterEligibleBatchItems(source, targetLang, resolvedLimit, force);
 
 	if (!items.length) return 0;
 
@@ -550,6 +621,7 @@ export function translateChannelHistory(
 	batchQueue.push({
 		channelId,
 		items,
+		force,
 	});
 	drainBatchQueue();
 
@@ -638,7 +710,7 @@ export function startAutoTranslate(): void {
 
 	const unsubCreate = flux.onAction('MESSAGE_CREATE', ({ channelId, message, optimistic }) => {
 		if (optimistic || !channelId || !isChannelAutoTranslated(channelId)) return;
-		if (!isInlineAvailable() || !cleanApiKey(settings.apiKey ?? '')) return;
+		if (!isInlineAvailable() || !getConfiguredApiKeys().length) return;
 
 		const messageId = message?.id;
 		const rawContent = message?.content ?? '';
@@ -659,6 +731,55 @@ export function startAutoTranslate(): void {
 		if (isAlreadyInTargetScript(content, targetLang)) return;
 
 		enqueue({ channelId, messageId, rawContent, content });
+	});
+
+	const unsubUpdate = flux.onAction('MESSAGE_UPDATE', ({ message }) => {
+		const updated = message as unknown as RawChatMessage | undefined;
+		const messageId = updated?.id;
+		const channelId = updated?.channel_id;
+
+		if (!messageId || !channelId || isInternalRedraw(messageId)) return;
+		if (typeof updated.content !== 'string') return;
+		if (!isChannelAutoTranslated(channelId)) return;
+		if (!isInlineAvailable() || !getConfiguredApiKeys().length) return;
+
+		const rawContent = updated.content;
+		const content = rawContent.trim();
+		const existing = getTranslation(messageId);
+
+		if (existing) {
+			if (existing.original === rawContent) return;
+
+			forgetTranslation(messageId);
+		} else {
+			if (!updated.edited_timestamp) return;
+			if (editedContentSeen.get(messageId) === rawContent) return;
+		}
+
+		rememberEditedContent(messageId, rawContent);
+
+		if (!content || inFlight.has(messageId)) return;
+		if (settings.skipBotMessages && updated.author?.bot) return;
+
+		const currentUserId = getCurrentUserId();
+
+		if (currentUserId && updated.author?.id === currentUserId) return;
+		if (!hasTranslatableText(content)) return;
+
+		const targetLang = (settings.targetLang ?? '').trim() || 'Russian';
+
+		attemptedHistory.delete(`${targetLang}:${messageId}`);
+
+		if (isAlreadyInTargetScript(content, targetLang)) return;
+
+		enqueue({ channelId, messageId, rawContent, content });
+	});
+
+	const unsubDelete = flux.onAction('MESSAGE_DELETE', ({ id }) => {
+		if (!id) return;
+
+		forgetTranslation(id);
+		editedContentSeen.delete(id);
 	});
 
 	const unsubSelect = flux.onAction('CHANNEL_SELECT', ({ channelId }) => {
@@ -696,7 +817,7 @@ export function startAutoTranslate(): void {
 		translateChannelHistory(channelId, { rawMessages: chunkMessages });
 	});
 
-	unsubscribes = [unsubCreate, unsubSelect, unsubLoad];
+	unsubscribes = [unsubCreate, unsubUpdate, unsubDelete, unsubSelect, unsubLoad];
 
 	startupTimer = setTimeout(() => {
 		startupTimer = undefined;
@@ -713,6 +834,10 @@ export function startAutoTranslate(): void {
 
 export function stopAutoTranslate(): void {
 	runGeneration += 1;
+	batchGeneration += 1;
+
+	activeBatchAbortController?.abort();
+	activeBatchAbortController = undefined;
 
 	for (const unsub of unsubscribes) {
 		unsub();
@@ -737,10 +862,12 @@ export function stopAutoTranslate(): void {
 	waveTimers.clear();
 	stopProgressIndicator(true);
 	activeBatchChannelId = undefined;
+	activeBatchForced = false;
 	activeCount = 0;
 	queue.length = 0;
 	batchQueue.length = 0;
 	inFlight.clear();
 	attemptedHistory.clear();
+	editedContentSeen.clear();
 	batchRunning = false;
 }

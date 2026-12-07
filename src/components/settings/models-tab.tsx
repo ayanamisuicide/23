@@ -14,7 +14,8 @@ import {
 } from '~/components/motion';
 import { tierLabel, type SettingsIcons } from '~/components/settings/constants';
 import {
-	getModelCooldownSeconds,
+	applyPreferredModel,
+	getMinModelCooldownSeconds,
 	type ModelInfo,
 	type ScanProgress,
 	type TranslationResult,
@@ -23,6 +24,8 @@ import { formatUsageBadge, type DailyUsageSnapshot } from '~/lib/quota';
 
 type ModelsTabProps = {
 	models: readonly ModelInfo[];
+	preferredModel: string;
+	keyFingerprints: readonly string[];
 	disabledSet: ReadonlySet<string>;
 	workingSet: ReadonlySet<string>;
 	noQuotaSet: ReadonlySet<string>;
@@ -43,14 +46,21 @@ type ModelsTabProps = {
 	onOpenAiStudio: () => void;
 	onSpeedTest: () => void;
 	onClearCache: () => void;
+	onSelectPreferredModel: (shortId: string) => void;
 	onToggleModel: (shortId: string, enabled: boolean) => void;
 	onEnableAll: () => void;
 	onEnableTopThree: () => void;
 	onDisableAll: () => void;
 };
 
+function shortChipName(shortId: string): string {
+	return shortId.replace(/^gemini-/, '').replace(/-latest$/, '★');
+}
+
 export function ModelsTab({
 	models,
+	preferredModel,
+	keyFingerprints,
 	disabledSet,
 	workingSet,
 	noQuotaSet,
@@ -71,6 +81,7 @@ export function ModelsTab({
 	onOpenAiStudio,
 	onSpeedTest,
 	onClearCache,
+	onSelectPreferredModel,
 	onToggleModel,
 	onEnableAll,
 	onEnableTopThree,
@@ -78,6 +89,9 @@ export function ModelsTab({
 }: ModelsTabProps) {
 	const autoRefreshModels = useSetting('autoRefreshModels');
 	const fastMode = useSetting('fastMode');
+
+	const orderedModels = applyPreferredModel(models, preferredModel);
+	const pinCandidates = orderedModels.filter((m) => !noQuotaSet.has(m.shortId)).slice(0, 8);
 
 	const syncSubtitle = models.length
 		? format('SYNC_MODELS_SUMMARY', { enabled: enabledCount, total: models.length })
@@ -320,6 +334,50 @@ export function ModelsTab({
 				/>
 			</ui.Section>
 
+			{pinCandidates.length > 0 ? (
+				<Discord.Card
+					variant='secondary'
+					border='subtle'
+					radius={16}
+					style={{ padding: 14 }}
+				>
+					<Discord.Text variant='text-sm/semibold' color='text-muted'>
+						{messages.PINNED_MODEL_TITLE}
+					</Discord.Text>
+					<Discord.Text
+						variant='text-xs/normal'
+						color='text-muted'
+						style={{ marginTop: 2, marginBottom: 10 }}
+					>
+						{messages.PINNED_MODEL_SUB}
+					</Discord.Text>
+					<View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+						<Discord.Button
+							key='__auto_pin'
+							variant={!preferredModel ? 'primary' : 'secondary'}
+							size='sm'
+							text={messages.PINNED_MODEL_AUTO}
+							onPress={() => onSelectPreferredModel('')}
+						/>
+						{pinCandidates.map((model) => {
+							const isPinned = preferredModel === model.shortId;
+
+							return (
+								<Discord.Button
+									key={`pin_${model.shortId}`}
+									variant={isPinned ? 'primary' : 'secondary'}
+									size='sm'
+									text={`${isPinned ? '★ ' : ''}${shortChipName(model.shortId)}`}
+									onPress={() =>
+										onSelectPreferredModel(isPinned ? '' : model.shortId)
+									}
+								/>
+							);
+						})}
+					</View>
+				</Discord.Card>
+			) : null}
+
 			{models.length > 0 ? (
 				<Discord.Stack direction='horizontal' spacing={8}>
 					<Discord.Button
@@ -347,7 +405,7 @@ export function ModelsTab({
 			) : null}
 
 			<ui.Section title={modelListTitle}>
-				{models.length === 0 ? (
+				{orderedModels.length === 0 ? (
 					<ui.Row
 						icon={icons.refresh}
 						label={messages.MODEL_LIST_EMPTY_TITLE}
@@ -356,8 +414,12 @@ export function ModelsTab({
 						onPress={onManualSync}
 					/>
 				) : (
-					models.map((model, index) => {
-						const cooldownSec = getModelCooldownSeconds(model.shortId);
+					orderedModels.map((model, index) => {
+						const cooldownSec = getMinModelCooldownSeconds(
+							model.shortId,
+							keyFingerprints,
+						);
+						const isPinned = preferredModel === model.shortId;
 						const isNoQuota = noQuotaSet.has(model.shortId);
 						const isDaily = dailyUsage.exhausted.has(model.shortId);
 						const isVerified = workingSet.has(model.shortId);
@@ -393,7 +455,7 @@ export function ModelsTab({
 							<ui.SwitchRow
 								key={model.shortId}
 								icon={model.tier === 'lite' ? icons.wand : icons.sparkles}
-								label={`#${index + 1} · ${model.displayName}`}
+								label={`${isPinned ? '★ ' : ''}#${index + 1} · ${model.displayName}`}
 								subLabel={details}
 								value={!disabledSet.has(model.shortId)}
 								onValueChange={(enabled) => onToggleModel(model.shortId, enabled)}

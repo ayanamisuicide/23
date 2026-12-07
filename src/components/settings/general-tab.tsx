@@ -1,10 +1,12 @@
 import { ui } from '@unbound-app/api';
 import { Discord } from '@unbound-app/api/metro/components';
-import { messages } from '@unbound-app/i18n';
+import { format, messages } from '@unbound-app/i18n';
 import { settings, useSetting } from '@unbound-app/settings';
 import { View } from 'react-native';
 
 import { QUICK_LANGUAGES, type SettingsIcons } from '~/components/settings/constants';
+import { parseApiKeys } from '~/lib/gemini';
+import { refreshInlineFormatting } from '~/lib/inline';
 
 type GeneralTabProps = {
 	icons: SettingsIcons;
@@ -12,6 +14,7 @@ type GeneralTabProps = {
 
 export function GeneralTab({ icons }: GeneralTabProps) {
 	const apiKey = useSetting('apiKey');
+	const extraApiKeys = useSetting('extraApiKeys');
 	const apiBaseUrl = useSetting('apiBaseUrl');
 	const targetLang = useSetting('targetLang');
 	const smartTwoWay = useSetting('smartTwoWay');
@@ -22,6 +25,12 @@ export function GeneralTab({ icons }: GeneralTabProps) {
 	const autoCopy = useSetting('autoCopy');
 	const showModelTag = useSetting('showModelTag');
 	const animationsEnabled = useSetting('animationsEnabled');
+
+	const totalKeyCount = parseApiKeys(apiKey ?? '', extraApiKeys ?? '').length;
+	const extraKeysSubLabel =
+		totalKeyCount > 1
+			? format('EXTRA_API_KEYS_ACTIVE', { count: totalKeyCount })
+			: messages.EXTRA_API_KEYS_SUB;
 
 	const displayDescription =
 		display === 'sheet'
@@ -43,6 +52,13 @@ export function GeneralTab({ icons }: GeneralTabProps) {
 					placeholder={messages.API_KEY_PLACEHOLDER}
 					value={apiKey}
 					onChange={(value) => (settings.apiKey = value)}
+				/>
+				<ui.MultilineRow
+					label={messages.EXTRA_API_KEYS}
+					subLabel={extraKeysSubLabel}
+					placeholder={messages.EXTRA_API_KEYS_PLACEHOLDER}
+					value={extraApiKeys}
+					onChange={(value) => (settings.extraApiKeys = value)}
 				/>
 				<ui.UrlRow
 					label={messages.API_BASE_URL}
@@ -141,9 +157,10 @@ export function GeneralTab({ icons }: GeneralTabProps) {
 										{ value: 'below', label: messages.INLINE_STYLE_BELOW },
 										{ value: 'replace', label: messages.INLINE_STYLE_REPLACE },
 									]}
-									onChange={(value) =>
-										(settings.inlineStyle = value as typeof inlineStyle)
-									}
+									onChange={(value) => {
+										settings.inlineStyle = value as typeof inlineStyle;
+										refreshInlineFormatting();
+									}}
 								/>,
 							]
 						: []),
@@ -161,7 +178,10 @@ export function GeneralTab({ icons }: GeneralTabProps) {
 						label={messages.SHOW_MODEL_TAG}
 						subLabel={messages.SHOW_MODEL_TAG_SUB}
 						value={showModelTag}
-						onValueChange={(value) => (settings.showModelTag = value)}
+						onValueChange={(value) => {
+							settings.showModelTag = value;
+							refreshInlineFormatting();
+						}}
 					/>,
 					<ui.SwitchRow
 						key='__animations_enabled'

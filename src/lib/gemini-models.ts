@@ -30,6 +30,26 @@ export function cleanApiKey(raw: string): string {
 	return raw.trim().replace(/^["']+|["']+$/g, '');
 }
 
+export function parseApiKeys(primary: string, extra?: string): string[] {
+	const seen = new Set<string>();
+	const keys: string[] = [];
+
+	for (const source of [primary, extra ?? '']) {
+		if (!source) continue;
+
+		for (const part of source.split(/[\r\n,;]+/)) {
+			const cleaned = cleanApiKey(part);
+
+			if (!cleaned || seen.has(cleaned)) continue;
+
+			seen.add(cleaned);
+			keys.push(cleaned);
+		}
+	}
+
+	return keys;
+}
+
 export function isTextChatModel(shortId: string): boolean {
 	const id = shortId.toLowerCase();
 
@@ -162,6 +182,21 @@ export function filterRawGeminiModels(rawModels: readonly RawModel[]): ModelInfo
 		});
 
 	return rankModels(mapped);
+}
+
+export function applyPreferredModel(
+	models: readonly ModelInfo[],
+	preferredModel?: string,
+): ModelInfo[] {
+	const target = (preferredModel ?? '').trim().replace(/^models\//, '');
+
+	if (!target || models.length <= 1) return [...models];
+
+	const index = models.findIndex((model) => model.shortId === target);
+
+	if (index <= 0) return [...models];
+
+	return [models[index], ...models.slice(0, index), ...models.slice(index + 1)];
 }
 
 export function buildThinkingConfig(

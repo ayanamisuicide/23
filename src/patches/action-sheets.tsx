@@ -11,10 +11,11 @@ import {
 	translateChannelHistory,
 } from '~/lib/auto-translate';
 import { getRecentDialogueContext } from '~/lib/context';
-import { cleanApiKey, translateWithAutoQuota } from '~/lib/gemini';
+import { getConfiguredApiKeys, translateWithAutoQuota } from '~/lib/gemini';
 import { hapticError, hapticLight, hapticSuccess } from '~/lib/haptics';
 import {
 	clearInlinePending,
+	getTranslation,
 	hideInline,
 	isInlineAvailable,
 	isShownInline,
@@ -216,8 +217,16 @@ export function patchActionSheets(): void {
 							if (sheetKey) ActionSheets.hideActionSheet(sheetKey);
 
 							const dialogue = getRecentDialogueContext(target.channel_id, target.id);
+							const existing = target.id ? getTranslation(target.id) : undefined;
+							const initialResult =
+								existing && !existing.pending ? existing.result : undefined;
 
-							openTranslateSheet(extracted.text, dialogue.lines, dialogue.replyLine);
+							openTranslateSheet(
+								extracted.text,
+								dialogue.lines,
+								dialogue.replyLine,
+								initialResult,
+							);
 						}}
 					/>,
 				);
@@ -244,7 +253,7 @@ export function patchActionSheets(): void {
 						if (sheetKey) ActionSheets.hideActionSheet(sheetKey);
 
 						if (settings.outgoingConfirm) {
-							if (!cleanApiKey(settings.apiKey ?? '')) {
+							if (!getConfiguredApiKeys().length) {
 								toasts.show({ title: messages.SYNC_NO_KEY });
 								return;
 							}

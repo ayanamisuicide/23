@@ -58,7 +58,9 @@ describe('text-guard', () => {
 		assert.equal(isAlreadyInTargetScript('Привіт, як твої справи?', 'Ukrainian'), true);
 		assert.equal(isAlreadyInTargetScript('Що ти зараз робиш?', 'Ukrainian'), true);
 		assert.equal(isAlreadyInTargetScript('こんにちは世界です', 'Japanese'), true);
+		assert.equal(isAlreadyInTargetScript('こんにちは世界です', '日本語'), true);
 		assert.equal(isAlreadyInTargetScript('안녕하세요 반갑습니다', 'Korean'), true);
+		assert.equal(isAlreadyInTargetScript('안녕하세요 반갑습니다', '한국어'), true);
 		assert.equal(isAlreadyInTargetScript('This is what I know about that', 'English'), true);
 		assert.equal(isAlreadyInTargetScript('ok', 'Russian'), false);
 	});
@@ -74,5 +76,40 @@ describe('text-guard', () => {
 		assert.equal(isAlreadyInTargetScript('Это очень простой текст', 'Ukrainian'), false);
 		assert.equal(isAlreadyInTargetScript('Това е тест, няма проблем', 'Ukrainian'), false);
 		assert.equal(isAlreadyInTargetScript('Шта радиш, нисам видео ово', 'Ukrainian'), false);
+	});
+
+	it('preserves balanced parentheses inside URLs without breaking markdown links', () => {
+		const input =
+			'Check [Rust](https://en.wikipedia.org/wiki/Rust_(programming_language)) right now';
+		const protectedText = protectDiscordTokens(input);
+
+		assert.deepEqual(protectedText.tokens, [
+			'https://en.wikipedia.org/wiki/Rust_(programming_language)',
+		]);
+		assert.equal(protectedText.masked, 'Check [Rust]([[T0]]) right now');
+		assert.equal(
+			restoreDiscordTokens('Проверь [Rust]([[T0]]) сейчас', protectedText.tokens),
+			'Проверь [Rust](https://en.wikipedia.org/wiki/Rust_(programming_language)) сейчас',
+		);
+	});
+
+	it('detects Chinese and major European languages conservatively without English false positives', () => {
+		assert.equal(isAlreadyInTargetScript('今天天气真不错，我们去吃饭吧', 'Chinese'), true);
+		assert.equal(isAlreadyInTargetScript('こんにちは世界です', 'Chinese'), false);
+
+		assert.equal(isAlreadyInTargetScript('Ich kann heute nicht kommen, danke!', 'German'), true);
+		assert.equal(isAlreadyInTargetScript('This is a normal English sentence', 'German'), false);
+
+		assert.equal(isAlreadyInTargetScript('Hola, gracias por todo, estoy muy bien', 'Spanish'), true);
+		assert.equal(isAlreadyInTargetScript('This is a normal English sentence', 'Spanish'), false);
+
+		assert.equal(isAlreadyInTargetScript("Bonjour, merci beaucoup, c'est très bien", 'French'), true);
+		assert.equal(isAlreadyInTargetScript('This is a normal English sentence', 'French'), false);
+
+		assert.equal(isAlreadyInTargetScript('Merhaba, bugün çok güzel bir gün', 'Turkish'), true);
+		assert.equal(isAlreadyInTargetScript('This is a normal English sentence', 'Turkish'), false);
+
+		assert.equal(isAlreadyInTargetScript('Cześć, bardzo dziękuję, wszystko jest ok', 'Polish'), true);
+		assert.equal(isAlreadyInTargetScript('This is a normal English sentence', 'Polish'), false);
 	});
 });

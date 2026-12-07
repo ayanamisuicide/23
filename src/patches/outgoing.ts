@@ -5,9 +5,10 @@ import { settings } from '@unbound-app/settings';
 import { ToastSparkleIcon } from '~/components/motion';
 import { openOutgoingSheet } from '~/components/outgoing-sheet';
 import { getLatestDialogueContext } from '~/lib/context';
-import { cleanApiKey } from '~/lib/gemini';
+import { getConfiguredApiKeys } from '~/lib/gemini';
 import { hapticError, hapticSuccess } from '~/lib/haptics';
 import {
+	getDiscordMaxMessageLength,
 	getMessageActions,
 	isBypassingOutgoingSend,
 	isChannelOutgoingTranslated,
@@ -100,147 +101,176 @@ export function patchOutgoingMessages(): void {
 				return callOriginal(args);
 			}
 
-		const [channelId, message, ...rest] = args as [
-			string | undefined,
-			Record<string, unknown> | undefined,
-			...unknown[],
-		];
+			const [channelId, message, ...rest] = args as [
+				string | undefined,
+				Record<string, unknown> | undefined,
+				...unknown[],
+			];
 
-		if (!channelId || !message || typeof message.content !== 'string') {
-			return callOriginal(args);
-		}
+			if (!channelId || !message || typeof message.content !== 'string') {
+				return callOriginal(args);
+			}
 
-		const parsed = parseOutgoingMessage(message.content, {
-			channelEnabled: isChannelOutgoingTranslated(channelId),
-			prefixEnabled: settings.outgoingPrefixEnabled ?? true,
-			outgoingLang: settings.outgoingLang ?? 'English',
-		});
-
-		if (parsed.action === 'passthrough') {
-			return callOriginal(args);
-		}
-
-		if (parsed.action === 'raw') {
-			return callOriginal([channelId, { ...message, content: parsed.text }, ...rest]);
-		}
-
-		const sendWithContent = (content: string) =>
-			callOriginal([channelId, { ...message, content }, ...rest]);
-		const replyToMessageId = extractReplyMessageId(rest);
-
-		if (!cleanApiKey(settings.apiKey ?? '')) {
-			void metro.common.Clipboard.setString(parsed.text);
-			toasts.show({
-				title: messages.SYNC_NO_KEY,
-				content: messages.OUTGOING_COPIED_BACKUP,
+			const parsed = parseOutgoingMessage(message.content, {
+				channelEnabled: isChannelOutgoingTranslated(channelId),
+				prefixEnabled: settings.outgoingPrefixEnabled ?? true,
+				outgoingLang: settings.outgoingLang ?? 'English',
 			});
 
-			return Promise.resolve();
-		}
+			if (parsed.action === 'passthrough') {
+				return callOriginal(args);
+			}
 
-		if (settings.outgoingConfirm) {
-			openOutgoingSheet({
-				channelId,
-				replyToMessageId,
-				originalText: parsed.text,
-				initialTargetLang: parsed.targetLang,
-				onConfirmSend: (translatedText) => {
-					void sendWithContent(translatedText);
-				},
-				onSendOriginal: () => {
-					void sendWithContent(parsed.text);
-				},
-			});
+			if (parsed.action === 'raw') {
+				return callOriginal([channelId, { ...message, content: parsed.text }, ...rest]);
+			}
 
-			return Promise.resolve();
-		}
+			const sendWithContent = (content: string) =>
+				callOriginal([channelId, { ...message, content }, ...rest]);
+			const replyToMessageId = extractReplyMessageId(rest);
 
-		// Serialize outgoing sends per channel so back-to-back messages stay in order
-		// and each message sees the just-sent previous one in dialogue context.
-		return enqueueChannelSend(channelId, async () => {
-			const dialoguePreview = getLatestDialogueContext(channelId, { replyToMessageId });
-			const contextSubtitle =
-				dialoguePreview.lines.length > 0 && dialoguePreview.replyLine
-					? format('OUTGOING_TOAST_CONTEXT_REPLY', {
-							count: dialoguePreview.lines.length,
-						})
-					: dialoguePreview.lines.length > 0
-						? format('OUTGOING_TOAST_CONTEXT', {
+			if (!getConfiguredApiKeys().length) {
+				void metro.common.Clipboard.setString(parsed.text);
+				toasts.show({
+					title: messages.SYNC_NO_KEY,
+					content: messages.OUTGOING_COPIED_BACKUP,
+				});
+
+				return Promise.resolve();
+			}
+
+			if (settings.outgoingConfirm) {
+				openOutgoingSheet({
+					channelId,
+					replyToMessageId,
+					originalText: parsed.text,
+					initialTargetLang: parsed.targetLang,
+					onConfirmSend: (translatedText) => {
+						void sendWithContent(translatedText);
+					},
+					onSendOriginal: () => {
+						void sendWithContent(parsed.text);
+					},
+				});
+
+				return Promise.resolve();
+			}
+
+			// Serialize outgoing sends per channel so back-to-back messages stay in order
+			// and each message sees the just-sent previous one in dialogue context.
+			return enqueueChannelSend(channelId, async () => {
+				const dialoguePreview = getLatestDialogueContext(channelId, { replyToMessageId });
+				const contextSubtitle =
+					dialoguePreview.lines.length > 0 && dialoguePreview.replyLine
+						? format('OUTGOING_TOAST_CONTEXT_REPLY', {
 								count: dialoguePreview.lines.length,
 							})
-						: dialoguePreview.replyLine
-							? messages.OUTGOING_TOAST_REPLY_ONLY
-							: undefined;
+						: dialoguePreview.lines.length > 0
+							? format('OUTGOING_TOAST_CONTEXT', {
+									count: dialoguePreview.lines.length,
+								})
+							: dialoguePreview.replyLine
+								? messages.OUTGOING_TOAST_REPLY_ONLY
+								: undefined;
 
-			let progress = 0.14;
-			const toast = toasts.show({
-				id: `gemini-outgoing-${channelId}`,
-				icon: settings.animationsEnabled === false ? 'LanguageIcon' : ToastSparkleIcon,
-				title: format('OUTGOING_TRANSLATING_TO', { lang: parsed.targetLang }),
-				content: contextSubtitle,
-				progress,
-			});
-
-			const progressTimer = setInterval(() => {
-				if (progress < 0.88) {
-					progress = Math.min(0.88, progress + 0.09);
-					toast.update({ progress });
-				}
-			}, 260);
-
-			activeOutgoingTimers.add(progressTimer);
-
-			const stopTimer = () => {
-				clearInterval(progressTimer);
-				activeOutgoingTimers.delete(progressTimer);
-			};
-
-			try {
-				const result = await translateOutgoingText(
-					channelId,
-					parsed.text,
-					parsed.targetLang,
-					{ replyToMessageId, dialogue: dialoguePreview },
-				);
-
-				stopTimer();
-				hapticSuccess();
-				toast.update({
-					title: result.cached
-						? format('OUTGOING_SENT_CACHED', { model: result.usedModel })
-						: format('OUTGOING_SENT_TIMED', {
-								model: result.usedModel,
-								sec: (result.latencyMs / 1000).toFixed(1),
-							}),
-					content: undefined,
-					progress: undefined,
-					duration: 1400,
+				let progress = 0.14;
+				const toast = toasts.show({
+					id: `gemini-outgoing-${channelId}`,
+					icon: settings.animationsEnabled === false ? 'LanguageIcon' : ToastSparkleIcon,
+					title: format('OUTGOING_TRANSLATING_TO', { lang: parsed.targetLang }),
+					content: contextSubtitle,
+					progress,
 				});
 
-				return await sendWithContent(result.translated);
-			} catch (error: unknown) {
-				stopTimer();
-				hapticError();
-				void metro.common.Clipboard.setString(parsed.text);
-				toast.update({
-					title: messages.TRANSLATE_ERROR,
-					content: `${messages.OUTGOING_COPIED_BACKUP}: ${
-						error instanceof Error ? error.message : String(error)
-					}`,
-					progress: undefined,
-					duration: 6000,
-					buttons: [
-						{
-							content: messages.OUTGOING_SEND_ORIGINAL,
-							variant: 'secondary',
-							onPress: () => {
-								toast.close();
+				const progressTimer = setInterval(() => {
+					if (progress < 0.88) {
+						progress = Math.min(0.88, progress + 0.09);
+						toast.update({ progress });
+					}
+				}, 260);
+
+				activeOutgoingTimers.add(progressTimer);
+
+				const stopTimer = () => {
+					clearInterval(progressTimer);
+					activeOutgoingTimers.delete(progressTimer);
+				};
+
+				try {
+					const result = await translateOutgoingText(
+						channelId,
+						parsed.text,
+						parsed.targetLang,
+						{ replyToMessageId, dialogue: dialoguePreview },
+					);
+
+					stopTimer();
+
+					const maxLen = getDiscordMaxMessageLength();
+
+					if (result.translated.length > maxLen) {
+						hapticError();
+						toast.update({
+							title: format('OUTGOING_OVER_LIMIT_TOAST', { max: maxLen }),
+							content: undefined,
+							progress: undefined,
+							duration: 3200,
+						});
+						openOutgoingSheet({
+							channelId,
+							replyToMessageId,
+							originalText: parsed.text,
+							initialTargetLang: parsed.targetLang,
+							initialResult: result,
+							onConfirmSend: (translatedText) => {
+								void sendWithContent(translatedText);
+							},
+							onSendOriginal: () => {
 								void sendWithContent(parsed.text);
 							},
-						},
-					],
-				});
-			}
-		});
-	});
+						});
+
+						return undefined;
+					}
+
+					hapticSuccess();
+					toast.update({
+						title: result.cached
+							? format('OUTGOING_SENT_CACHED', { model: result.usedModel })
+							: format('OUTGOING_SENT_TIMED', {
+									model: result.usedModel,
+									sec: (result.latencyMs / 1000).toFixed(1),
+								}),
+						content: undefined,
+						progress: undefined,
+						duration: 1400,
+					});
+
+					return await sendWithContent(result.translated);
+				} catch (error: unknown) {
+					stopTimer();
+					hapticError();
+					void metro.common.Clipboard.setString(parsed.text);
+					toast.update({
+						title: messages.TRANSLATE_ERROR,
+						content: `${messages.OUTGOING_COPIED_BACKUP}: ${
+							error instanceof Error ? error.message : String(error)
+						}`,
+						progress: undefined,
+						duration: 6000,
+						buttons: [
+							{
+								content: messages.OUTGOING_SEND_ORIGINAL,
+								variant: 'secondary',
+								onPress: () => {
+									toast.close();
+									void sendWithContent(parsed.text);
+								},
+							},
+						],
+					});
+				}
+			});
+		},
+	);
 }

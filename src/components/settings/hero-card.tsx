@@ -21,6 +21,8 @@ type SettingsHeroProps = {
 	tab: SettingsTab;
 	currentVersion: string;
 	hasKey: boolean;
+	keyCount: number;
+	preferredModel: string;
 	models: readonly ModelInfo[];
 	enabledModels: readonly ModelInfo[];
 	topModel?: ModelInfo;
@@ -46,6 +48,8 @@ export function SettingsHero({
 	tab,
 	currentVersion,
 	hasKey,
+	keyCount,
+	preferredModel,
 	models,
 	enabledModels,
 	topModel,
@@ -82,6 +86,9 @@ export function SettingsHero({
 				: POSITIVE_COLOR;
 
 	const resolvedTop = topModel ?? enabledModels[0];
+	const isTopPinned = Boolean(
+		preferredModel && resolvedTop && resolvedTop.shortId === preferredModel,
+	);
 
 	const statusText = scanning && scanProgress
 		? format('SCAN_PROGRESS', {
@@ -134,6 +141,12 @@ export function SettingsHero({
 									type={{ text: `v${currentVersion}` }}
 									variant='primary'
 								/>
+								{keyCount > 1 ? (
+									<Discord.Badge
+										type={{ text: format('HERO_KEYS_BADGE', { count: keyCount }) }}
+										variant='secondary'
+									/>
+								) : null}
 								{updateInfo?.hasUpdate ? (
 									<Discord.Badge
 										type={{ text: messages.UPDATE_BADGE_NEW }}
@@ -237,7 +250,9 @@ export function SettingsHero({
 									numberOfLines={1}
 									style={{ marginTop: 3 }}
 								>
-									{resolvedTop ? shortenModelName(resolvedTop.shortId) : '—'}
+									{resolvedTop
+										? `${isTopPinned ? '★ ' : ''}${shortenModelName(resolvedTop.shortId)}`
+										: '—'}
 								</Discord.Text>
 							</View>
 						</Discord.Stack>

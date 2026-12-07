@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import {
+	applyPreferredModel,
 	buildThinkingConfig,
 	cleanApiKey,
 	extractVersion,
 	filterRawGeminiModels,
 	getModelTier,
+	parseApiKeys,
 	rankModels,
 } from '../src/lib/gemini-models.ts';
 
@@ -138,5 +140,38 @@ describe('gemini-models', () => {
 		assert.deepEqual(buildThinkingConfig('gemini-flash-lite-latest', true), {
 			thinkingBudget: 0,
 		});
+	});
+
+	it('parses, cleans, and deduplicates multiple API keys from primary and extra fields', () => {
+		assert.deepEqual(
+			parseApiKeys(' "AIzaKey1" ', 'AIzaKey2,\n"AIzaKey1"; AIzaKey3\r\n  '),
+			['AIzaKey1', 'AIzaKey2', 'AIzaKey3'],
+		);
+		assert.deepEqual(parseApiKeys('', 'AIzaBackup1\nAIzaBackup2'), [
+			'AIzaBackup1',
+			'AIzaBackup2',
+		]);
+		assert.deepEqual(parseApiKeys('   ', ''), []);
+	});
+
+	it('promotes pinned preferredModel to index 0 while preserving fallback order', () => {
+		const models = rankModels([
+			{ name: 'models/gemini-flash-latest', shortId: 'gemini-flash-latest', displayName: 'FL' },
+			{ name: 'models/gemini-2.5-flash', shortId: 'gemini-2.5-flash', displayName: '2.5F' },
+			{ name: 'models/gemma-3-27b-it', shortId: 'gemma-3-27b-it', displayName: 'Gemma' },
+		]);
+
+		assert.deepEqual(
+			applyPreferredModel(models, 'gemma-3-27b-it').map((m) => m.shortId),
+			['gemma-3-27b-it', 'gemini-flash-latest', 'gemini-2.5-flash'],
+		);
+		assert.deepEqual(
+			applyPreferredModel(models, 'models/gemini-2.5-flash').map((m) => m.shortId),
+			['gemini-2.5-flash', 'gemini-flash-latest', 'gemma-3-27b-it'],
+		);
+		assert.deepEqual(
+			applyPreferredModel(models, '').map((m) => m.shortId),
+			['gemini-flash-latest', 'gemini-2.5-flash', 'gemma-3-27b-it'],
+		);
 	});
 });

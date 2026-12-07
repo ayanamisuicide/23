@@ -1,10 +1,27 @@
-import { metro, toasts } from '@unbound-app/api';
+import { flux, metro, toasts } from '@unbound-app/api';
 import { format, messages } from '@unbound-app/i18n';
 import { settings } from '@unbound-app/settings';
 
 import { getLatestDialogueContext, getRecentDialogueContext } from '~/lib/context';
 import type { DialogueContext } from '~/lib/context-format';
-import { cleanApiKey, translateWithAutoQuota, type TranslationResult } from '~/lib/gemini';
+import {
+	getConfiguredApiKeys,
+	translateWithAutoQuota,
+	type TranslationResult,
+} from '~/lib/gemini';
+
+export const DISCORD_MAX_MESSAGE_LENGTH = 2000;
+export const DISCORD_NITRO_MESSAGE_LENGTH = 4000;
+
+export function getDiscordMaxMessageLength(): number {
+	try {
+		const user = flux.getStore('User').getCurrentUser();
+
+		return user?.premiumType === 2 ? DISCORD_NITRO_MESSAGE_LENGTH : DISCORD_MAX_MESSAGE_LENGTH;
+	} catch {
+		return DISCORD_MAX_MESSAGE_LENGTH;
+	}
+}
 
 export type MessageActionsModule = {
 	sendMessage?: (channelId: string, message: Record<string, unknown>, ...rest: unknown[]) => unknown;
@@ -104,6 +121,8 @@ export async function translateOutgoingText(
 		replyToMessageId?: string;
 		dialogue?: DialogueContext;
 		bypassCache?: boolean;
+		customPromptOverride?: string;
+		signal?: AbortSignal;
 	},
 ): Promise<TranslationResult> {
 	const dialogue =
@@ -123,6 +142,8 @@ export async function translateOutgoingText(
 		replyContext: dialogue.replyLine,
 		mode: 'outgoing',
 		bypassCache: options?.bypassCache,
+		customPromptOverride: options?.customPromptOverride,
+		signal: options?.signal,
 	});
 }
 
@@ -163,7 +184,7 @@ export async function translateAndEditMessage(
 	originalText: string,
 	targetLang?: string,
 ): Promise<void> {
-	if (!cleanApiKey(settings.apiKey ?? '')) {
+	if (!getConfiguredApiKeys().length) {
 		toasts.show({ title: messages.SYNC_NO_KEY });
 		return;
 	}

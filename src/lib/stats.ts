@@ -23,15 +23,32 @@ const EMPTY_STATS: StoredStats = {
 	models: {},
 };
 
+let cachedRawStats: string | undefined;
+let cachedParsedStats: StoredStats | undefined;
+
+function cloneStats(stats: StoredStats): StoredStats {
+	return {
+		...stats,
+		models: { ...stats.models },
+	};
+}
+
 function readRawStats(): StoredStats {
 	const raw = storage.getBucket().get<string>(STATS_KEY, '');
 
-	if (!raw) return { ...EMPTY_STATS, models: {} };
+	if (!raw) {
+		cachedRawStats = '';
+		cachedParsedStats = undefined;
+		return cloneStats(EMPTY_STATS);
+	}
+
+	if (raw === cachedRawStats && cachedParsedStats) {
+		return cloneStats(cachedParsedStats);
+	}
 
 	try {
 		const parsed = JSON.parse(raw) as Partial<StoredStats>;
-
-		return {
+		const normalized: StoredStats = {
 			total: typeof parsed.total === 'number' ? parsed.total : 0,
 			cacheHits: typeof parsed.cacheHits === 'number' ? parsed.cacheHits : 0,
 			apiCount: typeof parsed.apiCount === 'number' ? parsed.apiCount : 0,
@@ -39,13 +56,22 @@ function readRawStats(): StoredStats {
 			models:
 				parsed.models && typeof parsed.models === 'object' ? { ...parsed.models } : {},
 		};
+
+		cachedRawStats = raw;
+		cachedParsedStats = normalized;
+
+		return cloneStats(normalized);
 	} catch {
-		return { ...EMPTY_STATS, models: {} };
+		return cloneStats(EMPTY_STATS);
 	}
 }
 
 function saveRawStats(stats: StoredStats): void {
-	storage.getBucket().set(STATS_KEY, JSON.stringify(stats));
+	const serialized = JSON.stringify(stats);
+
+	storage.getBucket().set(STATS_KEY, serialized);
+	cachedRawStats = serialized;
+	cachedParsedStats = cloneStats(stats);
 }
 
 export function getTranslationStats(): TranslationStats {

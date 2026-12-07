@@ -4,21 +4,28 @@ import { settings } from '@unbound-app/settings';
 
 import {
 	clearModelCooldown,
-	clearTranslationCache,
+	clearTranslationCache as clearInMemoryTranslationCache,
+	exportTranslationCache,
 	getCachedTranslation,
-	getCacheSize,
+	getCacheSize as getInMemoryCacheSize,
+	getMinModelCooldownSeconds,
+	getMinModelCooldownUntil,
 	getModelCooldownSeconds,
 	getModelCooldownUntil,
+	hydrateTranslationCache,
 	isModelOnCooldown,
+	makeScopedCooldownKey,
 	resetAllCooldowns,
 	setCachedTranslation,
 	setModelCooldown,
 } from '~/lib/gemini-cache';
 import {
+	applyPreferredModel,
 	buildThinkingConfig,
 	cleanApiKey,
 	filterRawGeminiModels,
 	getModelTier,
+	parseApiKeys,
 	rankModels,
 	type ModelInfo,
 	type ModelTier,
@@ -36,10 +43,11 @@ import {
 	type TranslationDirection,
 } from '~/lib/gemini-prompt';
 import {
-	clearDailyExhausted,
-	clearNoQuotaModels,
+	clearDailyExhaustedForKeys,
+	clearNoQuotaModelsForKeys,
 	extractRetryAfterMs,
 	getDailyUsageSnapshot,
+	getKeyFingerprint,
 	getMsUntilPacificMidnight,
 	getPersistedNoQuotaModels,
 	markModelDailyExhausted,
@@ -54,11 +62,12 @@ import {
 } from '~/lib/text-guard';
 
 export {
+	applyPreferredModel,
 	cleanApiKey,
-	clearTranslationCache,
-	getCacheSize,
+	getMinModelCooldownSeconds,
 	getModelCooldownSeconds,
 	getModelTier,
+	parseApiKeys,
 	rankModels,
 	type ModelInfo,
 	type ModelTier,
@@ -80,6 +89,8 @@ export type TranslateOptions = {
 	replyContext?: string;
 	mode?: TranslationDirection;
 	skipStats?: boolean;
+	customPromptOverride?: string;
+	signal?: AbortSignal;
 };
 
 export type BatchInputItem = {
@@ -89,6 +100,7 @@ export type BatchInputItem = {
 
 export type BatchTranslateOptions = {
 	targetLang?: string;
+	signal?: AbortSignal;
 	onModelAttempt?: (modelShortId: string, attemptIndex: number) => void;
 	onChunkTranslated?: (chunk: Map<string, TranslationResult>) => void;
 };
@@ -116,6 +128,8 @@ export const DEFAULT_API_BASE = 'https://generativelanguage.googleapis.com/v1bet
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const MODELS_KEY = '_cachedModels';
 const MODELS_UPDATED_KEY = '_cachedModelsAt';
+const PERSISTED_CACHE_KEY = '_translationCache';
+const PERSIST_CACHE_DEBOUNCE_MS = 1_500;
 const MAX_MODEL_PAGES = 10;
 const REQUEST_TIMEOUT_MS = 10_000;
 const NORMAL_TIMEOUT_MS = 30_000;
@@ -132,6 +146,92 @@ const SCAN_CONCURRENCY = 2;
 type ThinkingPreference = 'budget0' | 'levelMinimal' | 'none';
 const thinkingPrefCache = new Map<string, ThinkingPreference>();
 let inFlightModelRefresh: Promise<ModelInfo[]> | null = null;
+let cachedRawModels: string | undefined;
+let cachedParsedModels: ModelInfo[] | undefined;
+let persistedCacheHydrated = false;
+let persistCacheTimer: ReturnType<typeof setTimeout> | undefined;
+
+export function getConfiguredApiKeys(): string[] {
+	return parseApiKeys(settings.apiKey ?? '', settings.extraApiKeys ?? '');
+}
+
+export function hydratePersistedCache(): void {
+	if (persistedCacheHydrated) return;
+
+	persistedCacheHydrated = true;
+
+	try {
+		const raw = storage.getBucket().get<string>(PERSISTED_CACHE_KEY, '');
+
+		if (raw) {
+			hydrateTranslationCache(raw);
+		}
+	} catch {
+		// Ignore storage read failures.
+	}
+}
+
+export function flushTranslationCache(): void {
+	if (persistCacheTimer !== undefined) {
+		clearTimeout(persistCacheTimer);
+		persistCacheTimer = undefined;
+	}
+
+	if (!persistedCacheHydrated) return;
+
+	try {
+		storage.getBucket().set(PERSISTED_CACHE_KEY, exportTranslationCache());
+	} catch {
+		// Ignore storage write failures.
+	}
+}
+
+function schedulePersistCache(): void {
+	if (persistCacheTimer !== undefined) {
+		clearTimeout(persistCacheTimer);
+	}
+
+	persistCacheTimer = setTimeout(() => {
+		persistCacheTimer = undefined;
+		flushTranslationCache();
+	}, PERSIST_CACHE_DEBOUNCE_MS);
+}
+
+export function getCacheSize(): number {
+	hydratePersistedCache();
+	return getInMemoryCacheSize();
+}
+
+export function clearTranslationCache(): void {
+	persistedCacheHydrated = true;
+
+	if (persistCacheTimer !== undefined) {
+		clearTimeout(persistCacheTimer);
+		persistCacheTimer = undefined;
+	}
+
+	clearInMemoryTranslationCache();
+
+	try {
+		storage.getBucket().set(PERSISTED_CACHE_KEY, '');
+	} catch {
+		// Ignore storage write failures.
+	}
+}
+
+function createAbortError(): Error {
+	const error = new Error('Aborted');
+
+	error.name = 'AbortError';
+
+	return error;
+}
+
+export function isExternalAbortError(error: unknown, signal?: AbortSignal): boolean {
+	if (signal?.aborted) return true;
+
+	return isAbortError(error);
+}
 
 function resolveThinkingConfigForModel(shortId: string): Record<string, unknown> | undefined {
 	if (!settings.fastMode) return undefined;
@@ -218,21 +318,28 @@ export function pickActiveTopModel(
 	noQuotaSet: ReadonlySet<string>,
 	dailyExhausted: ReadonlySet<string>,
 	now = Date.now(),
+	preferredModel?: string,
+	keyFingerprints?: readonly string[],
 ): ModelInfo | undefined {
-	const active = models.filter(
+	const ordered = applyPreferredModel(models, preferredModel);
+	const active = ordered.filter(
 		(model) => !disabledSet.has(model.shortId) && !noQuotaSet.has(model.shortId),
 	);
 
 	if (!active.length) return undefined;
 
 	const ready = active.find(
-		(model) => !dailyExhausted.has(model.shortId) && !isModelOnCooldown(model.shortId, now),
+		(model) =>
+			!dailyExhausted.has(model.shortId) &&
+			getMinModelCooldownSeconds(model.shortId, keyFingerprints, now) === 0,
 	);
 
 	if (ready) return ready;
 
 	return [...active].sort(
-		(a, b) => getModelCooldownUntil(a.shortId) - getModelCooldownUntil(b.shortId),
+		(a, b) =>
+			getMinModelCooldownUntil(a.shortId, keyFingerprints) -
+			getMinModelCooldownUntil(b.shortId, keyFingerprints),
 	)[0];
 }
 
@@ -240,9 +347,23 @@ type GenerateContentOptions = {
 	thinkingConfig?: Record<string, unknown>;
 	responseMimeType?: string;
 	timeoutMs?: number;
+	signal?: AbortSignal;
 };
 
-type ModelCallResult = { ok: true; text: string } | { ok: false; error: string };
+type ModelCallResult =
+	| { ok: true; text: string }
+	| { ok: false; error: string; keyFatal?: boolean };
+
+type ModelAttempt = {
+	model: ModelInfo;
+	apiKey: string;
+	keyFp: string;
+	cooldownKey: string;
+};
+
+function makeKeyCooldownKey(keyFp: string): string {
+	return `__key__:${keyFp}`;
+}
 
 function getBucket() {
 	return storage.getBucket();
@@ -257,10 +378,18 @@ export function getApiBase(): string {
 export function getCachedModels(): ModelInfo[] {
 	const raw = getBucket().get<string>(MODELS_KEY, '[]');
 
+	if (raw === cachedRawModels && cachedParsedModels) {
+		return [...cachedParsedModels];
+	}
+
 	try {
 		const parsed: unknown = JSON.parse(raw);
 
-		if (!Array.isArray(parsed)) return [];
+		if (!Array.isArray(parsed)) {
+			cachedRawModels = raw;
+			cachedParsedModels = [];
+			return [];
+		}
 
 		const valid = parsed.filter(
 			(item): item is Omit<ModelInfo, 'tier'> =>
@@ -270,13 +399,18 @@ export function getCachedModels(): ModelInfo[] {
 				typeof (item as ModelInfo).name === 'string',
 		);
 
-		return rankModels(
+		const ranked = rankModels(
 			valid.map((item) => ({
 				name: item.name,
 				shortId: item.shortId,
 				displayName: item.displayName || item.shortId,
 			})),
 		);
+
+		cachedRawModels = raw;
+		cachedParsedModels = ranked;
+
+		return [...ranked];
 	} catch {
 		return [];
 	}
@@ -284,17 +418,26 @@ export function getCachedModels(): ModelInfo[] {
 
 function saveCachedModels(models: ModelInfo[]): void {
 	const bucket = getBucket();
+	const serialized = JSON.stringify(models);
 
-	bucket.set(MODELS_KEY, JSON.stringify(models));
+	bucket.set(MODELS_KEY, serialized);
 	bucket.set(MODELS_UPDATED_KEY, Date.now());
+	cachedRawModels = serialized;
+	cachedParsedModels = [...models];
 }
 
-export function resetTemporaryCooldowns(rawApiKey: string): void {
-	const apiKey = cleanApiKey(rawApiKey);
+function normalizeApiKeysInput(rawApiKeyOrKeys: string | readonly string[]): string[] {
+	return typeof rawApiKeyOrKeys === 'string'
+		? parseApiKeys(rawApiKeyOrKeys)
+		: rawApiKeyOrKeys.map((k) => cleanApiKey(k)).filter(Boolean);
+}
+
+export function resetTemporaryCooldowns(rawApiKeyOrKeys: string | readonly string[]): void {
+	const apiKeys = normalizeApiKeysInput(rawApiKeyOrKeys);
 
 	resetAllCooldowns();
-	if (apiKey) {
-		clearDailyExhausted(apiKey);
+	if (apiKeys.length) {
+		clearDailyExhaustedForKeys(apiKeys);
 	}
 }
 
@@ -302,6 +445,7 @@ type ParsedApiError = {
 	detail: string;
 	rawMessage: string;
 	fatal: boolean;
+	keyFatal: boolean;
 	isNoQuota: boolean;
 	isDailyLimit: boolean;
 	isOverloaded: boolean;
@@ -350,18 +494,22 @@ async function readApiError(res: Response): Promise<ParsedApiError> {
 		status === 'UNAVAILABLE' ||
 		/high demand|overloaded|temporarily unavailable/i.test(message);
 
-	const fatal =
-		res.status === 401 ||
-		res.status === 403 ||
-		lowered.includes('api_key_invalid') ||
-		lowered.includes('api key not valid') ||
-		lowered.includes('user location is not supported') ||
-		lowered.includes('permission_denied');
+	const isLocationBlocked = lowered.includes('user location is not supported');
+	const keyFatal =
+		!isLocationBlocked &&
+		(res.status === 401 ||
+			res.status === 403 ||
+			lowered.includes('api_key_invalid') ||
+			lowered.includes('api key not valid') ||
+			lowered.includes('permission_denied'));
+
+	const fatal = isLocationBlocked || keyFatal;
 
 	return {
 		detail,
 		rawMessage: message,
 		fatal,
+		keyFatal,
 		isNoQuota,
 		isDailyLimit,
 		isOverloaded,
@@ -373,18 +521,28 @@ async function fetchWithTimeout(
 	url: string,
 	init: RequestInit,
 	timeoutMs: number,
+	externalSignal?: AbortSignal,
 ): Promise<Response> {
+	if (externalSignal?.aborted) {
+		throw createAbortError();
+	}
+
 	if (typeof AbortController === 'undefined') {
 		return fetch(url, init);
 	}
 
 	const controller = new AbortController();
+	const onExternalAbort = () => controller.abort();
+
+	externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
+
 	const timer = setTimeout(() => controller.abort(), timeoutMs);
 
 	try {
 		return await fetch(url, { ...init, signal: controller.signal });
 	} finally {
 		clearTimeout(timer);
+		externalSignal?.removeEventListener('abort', onExternalAbort);
 	}
 }
 
@@ -421,16 +579,17 @@ function isGenerationConfigFallbackError(detail: string): boolean {
 	);
 }
 
-export async function fetchAndFilterModels(
-	rawApiKey: string,
-	options?: { resetCooldowns?: boolean },
-): Promise<ModelInfo[]> {
-	const apiKey = cleanApiKey(rawApiKey);
-	const apiBase = getApiBase();
+async function fetchRawModelsWithKey(
+	apiBase: string,
+	apiKey: string,
+	signal?: AbortSignal,
+): Promise<RawModel[]> {
 	const rawModels: RawModel[] = [];
 	let pageToken: string | undefined;
 
 	for (let page = 0; page < MAX_MODEL_PAGES; page++) {
+		if (signal?.aborted) throw createAbortError();
+
 		const query = pageToken
 			? `pageSize=200&pageToken=${encodeURIComponent(pageToken)}`
 			: 'pageSize=200';
@@ -441,6 +600,7 @@ export async function fetchAndFilterModels(
 				headers: { 'x-goog-api-key': apiKey },
 			},
 			15_000,
+			signal,
 		);
 
 		if (!res.ok) {
@@ -463,27 +623,58 @@ export async function fetchAndFilterModels(
 		pageToken = data.nextPageToken;
 	}
 
-	const ranked = filterRawGeminiModels(rawModels);
-
-	if (options?.resetCooldowns) {
-		resetAllCooldowns();
-		clearDailyExhausted(apiKey);
-	}
-
-	saveCachedModels(ranked);
-
-	return ranked;
+	return rawModels;
 }
 
-async function getAvailableModelPool(apiKey: string): Promise<ModelInfo[]> {
+export async function fetchAndFilterModels(
+	rawApiKeyOrKeys: string | readonly string[],
+	options?: { resetCooldowns?: boolean; signal?: AbortSignal },
+): Promise<ModelInfo[]> {
+	const apiKeys = normalizeApiKeysInput(rawApiKeyOrKeys);
+
+	if (!apiKeys.length) {
+		throw new Error('Gemini API Key is not set in plugin settings.');
+	}
+
+	const apiBase = getApiBase();
+	let lastError: unknown;
+
+	for (const apiKey of apiKeys) {
+		if (options?.signal?.aborted) throw createAbortError();
+
+		try {
+			const rawModels = await fetchRawModelsWithKey(apiBase, apiKey, options?.signal);
+			const ranked = filterRawGeminiModels(rawModels);
+
+			if (options?.resetCooldowns) {
+				resetAllCooldowns();
+				clearDailyExhaustedForKeys(apiKeys);
+			}
+
+			saveCachedModels(ranked);
+
+			return ranked;
+		} catch (error) {
+			if (options?.signal?.aborted) throw createAbortError();
+			lastError = error;
+		}
+	}
+
+	throw lastError instanceof Error ? lastError : new Error('Failed to fetch models');
+}
+
+async function getAvailableModelAttempts(
+	apiKeys: readonly string[],
+	signal?: AbortSignal,
+): Promise<ModelAttempt[]> {
 	let pool = getCachedModels();
 	const updatedAt = getBucket().get<number>(MODELS_UPDATED_KEY, 0);
 	const stale = Date.now() - updatedAt > CACHE_TTL_MS;
 
 	if (!pool.length) {
-		pool = await fetchAndFilterModels(apiKey);
+		pool = await fetchAndFilterModels(apiKeys, { signal });
 	} else if (settings.autoRefreshModels && stale && !inFlightModelRefresh) {
-		inFlightModelRefresh = fetchAndFilterModels(apiKey)
+		inFlightModelRefresh = fetchAndFilterModels(apiKeys)
 			.catch(() => [])
 			.finally(() => {
 				inFlightModelRefresh = null;
@@ -494,46 +685,76 @@ async function getAvailableModelPool(apiKey: string): Promise<ModelInfo[]> {
 		throw new Error('No suitable Gemini models left after filtering.');
 	}
 
+	const orderedPool = applyPreferredModel(pool, settings.preferredModel);
 	const disabledSet = new Set(settings.disabledModels ?? []);
-	const noQuotaSet = new Set(getPersistedNoQuotaModels(apiKey));
-	const dailyExhausted = getDailyUsageSnapshot(apiKey).exhausted;
+	const notDisabled = orderedPool.filter((model) => !disabledSet.has(model.shortId));
 
-	// Hydrate daily exhausted cooldowns until Pacific midnight if not already set.
-	if (dailyExhausted.size > 0) {
-		const untilMidnightMs = getMsUntilPacificMidnight();
+	if (!notDisabled.length) {
+		throw new Error(messages.ALL_MODELS_DISABLED);
+	}
 
-		for (const id of dailyExhausted) {
-			if (!isModelOnCooldown(id)) {
-				setModelCooldown(id, untilMidnightMs);
+	const now = Date.now();
+	const untilMidnightMs = getMsUntilPacificMidnight();
+	const keyStates = apiKeys.map((apiKey) => {
+		const keyFp = getKeyFingerprint(apiKey);
+		const noQuotaSet = new Set(getPersistedNoQuotaModels(apiKey));
+		const dailyExhausted = getDailyUsageSnapshot(apiKey).exhausted;
+
+		// Hydrate daily exhausted cooldowns until Pacific midnight if not already set.
+		if (dailyExhausted.size > 0) {
+			for (const id of dailyExhausted) {
+				const scopedKey = makeScopedCooldownKey(id, keyFp);
+
+				if (!isModelOnCooldown(scopedKey, now)) {
+					setModelCooldown(scopedKey, untilMidnightMs, now);
+				}
+			}
+		}
+
+		return { apiKey, keyFp, noQuotaSet };
+	});
+
+	const activeKeyStates = keyStates.filter(
+		({ keyFp }) => !isModelOnCooldown(makeKeyCooldownKey(keyFp), now),
+	);
+	const candidateKeys = activeKeyStates.length > 0 ? activeKeyStates : keyStates;
+
+	if (activeKeyStates.length === 0) {
+		for (const { keyFp } of keyStates) {
+			clearModelCooldown(makeKeyCooldownKey(keyFp));
+		}
+	}
+
+	// Priority order: preferred model > Flash-latest > Flash > Flash-Lite > Pro > Gemma.
+	// Across each model, rotate through all eligible API keys before downgrading to a lower-tier model.
+	const eligible: ModelAttempt[] = [];
+	const ready: ModelAttempt[] = [];
+
+	for (const model of notDisabled) {
+		for (const { apiKey, keyFp, noQuotaSet } of candidateKeys) {
+			if (noQuotaSet.has(model.shortId)) continue;
+
+			const cooldownKey = makeScopedCooldownKey(model.shortId, keyFp);
+			const attempt: ModelAttempt = { model, apiKey, keyFp, cooldownKey };
+
+			eligible.push(attempt);
+
+			if (!isModelOnCooldown(cooldownKey, now)) {
+				ready.push(attempt);
 			}
 		}
 	}
 
-	// Keep strict speed/quality rank order (Flash-latest > Flash > Flash-Lite > Pro > Gemma)
-	// while excluding disabled and confirmed zero-quota models.
-	const enabled = pool.filter(
-		(model) => !disabledSet.has(model.shortId) && !noQuotaSet.has(model.shortId),
-	);
-
-	if (!enabled.length) {
-		const anyNotDisabled = pool.some((model) => !disabledSet.has(model.shortId));
-
-		if (!anyNotDisabled) {
-			throw new Error(messages.ALL_MODELS_DISABLED);
-		}
-
+	if (!eligible.length) {
 		throw new Error(messages.ALL_MODELS_NO_QUOTA);
 	}
 
-	const now = Date.now();
-	const ready = enabled.filter((model) => !isModelOnCooldown(model.shortId, now));
-
 	if (!ready.length) {
-		const earliest = [...enabled].sort(
-			(a, b) => getModelCooldownUntil(a.shortId) - getModelCooldownUntil(b.shortId),
+		const earliest = [...eligible].sort(
+			(a, b) => getModelCooldownUntil(a.cooldownKey) - getModelCooldownUntil(b.cooldownKey),
 		)[0];
 
-		clearModelCooldown(earliest.shortId);
+		clearModelCooldown(earliest.cooldownKey);
 
 		return [earliest];
 	}
@@ -574,6 +795,7 @@ async function requestGenerateContent(
 			}),
 		},
 		timeoutMs,
+		options?.signal,
 	);
 }
 
@@ -587,7 +809,12 @@ function extractResponseText(data: GenerateContentResponse): string {
 		.trim();
 }
 
-function applyQuotaErrorState(apiKey: string, shortId: string, err: ParsedApiError): void {
+function applyQuotaErrorState(
+	apiKey: string,
+	shortId: string,
+	cooldownKey: string,
+	err: ParsedApiError,
+): void {
 	if (err.isNoQuota) {
 		persistModelOutcome(apiKey, shortId, 'no_quota');
 		return;
@@ -595,39 +822,53 @@ function applyQuotaErrorState(apiKey: string, shortId: string, err: ParsedApiErr
 
 	if (err.isDailyLimit) {
 		markModelDailyExhausted(apiKey, shortId);
-		setModelCooldown(shortId, err.retryAfterMs ?? getMsUntilPacificMidnight());
+		setModelCooldown(cooldownKey, err.retryAfterMs ?? getMsUntilPacificMidnight());
 		return;
 	}
 
 	if (err.isOverloaded) {
-		setModelCooldown(shortId, Math.max(45_000, err.retryAfterMs ?? OVERLOADED_COOLDOWN_MS));
+		setModelCooldown(cooldownKey, Math.max(45_000, err.retryAfterMs ?? OVERLOADED_COOLDOWN_MS));
 		return;
 	}
 
-	setModelCooldown(shortId, Math.max(15_000, err.retryAfterMs ?? RATE_LIMIT_COOLDOWN_MS));
+	setModelCooldown(cooldownKey, Math.max(15_000, err.retryAfterMs ?? RATE_LIMIT_COOLDOWN_MS));
 }
 
 async function callModelForText(params: {
 	apiBase: string;
 	apiKey: string;
 	shortId: string;
+	cooldownKey: string;
 	prompt: string;
 	responseMimeType?: string;
 	timeoutMs?: number;
+	signal?: AbortSignal;
+	allowKeyFallback?: boolean;
 }): Promise<ModelCallResult> {
-	const { apiBase, apiKey, shortId, prompt, responseMimeType, timeoutMs } = params;
+	const {
+		apiBase,
+		apiKey,
+		shortId,
+		cooldownKey,
+		prompt,
+		responseMimeType,
+		timeoutMs,
+		signal,
+		allowKeyFallback,
+	} = params;
 	const thinkingConfig = resolveThinkingConfigForModel(shortId);
 
 	let res = await requestGenerateContent(apiBase, apiKey, shortId, prompt, {
 		thinkingConfig,
 		responseMimeType,
 		timeoutMs,
+		signal,
 	});
 
 	if (res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504) {
 		const err = await readApiError(res);
 
-		applyQuotaErrorState(apiKey, shortId, err);
+		applyQuotaErrorState(apiKey, shortId, cooldownKey, err);
 
 		return { ok: false, error: `${shortId}: ${err.detail}` };
 	}
@@ -645,6 +886,7 @@ async function callModelForText(params: {
 					thinkingConfig: alt.config,
 					responseMimeType,
 					timeoutMs,
+					signal,
 				});
 
 				if (res.ok) {
@@ -657,7 +899,7 @@ async function callModelForText(params: {
 				) {
 					const retryErr = await readApiError(res);
 
-					applyQuotaErrorState(apiKey, shortId, retryErr);
+					applyQuotaErrorState(apiKey, shortId, cooldownKey, retryErr);
 
 					return { ok: false, error: `${shortId}: ${retryErr.detail}` };
 				} else {
@@ -678,7 +920,10 @@ async function callModelForText(params: {
 				thinkingPrefCache.set(shortId, 'none');
 			}
 
-			res = await requestGenerateContent(apiBase, apiKey, shortId, prompt, { timeoutMs });
+			res = await requestGenerateContent(apiBase, apiKey, shortId, prompt, {
+				timeoutMs,
+				signal,
+			});
 
 			if (
 				res.status === 429 ||
@@ -688,7 +933,7 @@ async function callModelForText(params: {
 			) {
 				const retryErr = await readApiError(res);
 
-				applyQuotaErrorState(apiKey, shortId, retryErr);
+				applyQuotaErrorState(apiKey, shortId, cooldownKey, retryErr);
 
 				return { ok: false, error: `${shortId}: ${retryErr.detail}` };
 			}
@@ -699,11 +944,15 @@ async function callModelForText(params: {
 		}
 
 		if (!res.ok) {
+			if (err.keyFatal && allowKeyFallback) {
+				return { ok: false, error: `${shortId}: ${err.detail}`, keyFatal: true };
+			}
+
 			if (err.fatal) {
 				throw new FatalApiError(err.detail);
 			}
 
-			setModelCooldown(shortId, ERROR_COOLDOWN_MS);
+			setModelCooldown(cooldownKey, ERROR_COOLDOWN_MS);
 
 			return { ok: false, error: `${shortId}: ${err.detail}` };
 		}
@@ -753,8 +1002,14 @@ function buildProbeGenerationConfig(
 	};
 }
 
-export async function testModel(rawApiKey: string, shortId: string): Promise<ModelProbeResult> {
+export async function testModel(
+	rawApiKey: string,
+	shortId: string,
+	signal?: AbortSignal,
+): Promise<ModelProbeResult> {
 	const apiKey = cleanApiKey(rawApiKey);
+	const keyFp = getKeyFingerprint(apiKey);
+	const cooldownKey = makeScopedCooldownKey(shortId, keyFp);
 	const apiBase = getApiBase();
 	const endpoint = `${apiBase}/models/${encodeURIComponent(shortId)}:generateContent`;
 	const sendProbe = (thinkingConfig?: Record<string, unknown>) =>
@@ -772,9 +1027,14 @@ export async function testModel(rawApiKey: string, shortId: string): Promise<Mod
 				}),
 			},
 			12_000,
+			signal,
 		);
 
 	try {
+		if (signal?.aborted) {
+			return { status: 'error', message: 'Aborted' };
+		}
+
 		const thinkingConfig = resolveThinkingConfigForModel(shortId);
 		let res = await sendProbe(thinkingConfig);
 		let err: ParsedApiError | undefined;
@@ -805,7 +1065,7 @@ export async function testModel(rawApiKey: string, shortId: string): Promise<Mod
 		}
 
 		if (res.ok) {
-			clearModelCooldown(shortId);
+			clearModelCooldown(cooldownKey);
 			recordModelSuccess(apiKey, shortId);
 
 			return { status: 'ok', message: 'OK' };
@@ -820,12 +1080,12 @@ export async function testModel(rawApiKey: string, shortId: string): Promise<Mod
 		}
 
 		if (res.status === 429 || finalErr.isOverloaded) {
-			applyQuotaErrorState(apiKey, shortId, finalErr);
+			applyQuotaErrorState(apiKey, shortId, cooldownKey, finalErr);
 
 			return { status: 'rate_limited', message: finalErr.detail };
 		}
 
-		setModelCooldown(shortId, ERROR_COOLDOWN_MS);
+		setModelCooldown(cooldownKey, ERROR_COOLDOWN_MS);
 
 		return { status: 'error', message: finalErr.detail };
 	} catch (error) {
@@ -837,36 +1097,45 @@ export async function testModel(rawApiKey: string, shortId: string): Promise<Mod
 }
 
 export async function scanWorkingModels(
-	rawApiKey: string,
+	rawApiKeyOrKeys: string | readonly string[],
 	models: readonly ModelInfo[],
 	onProgress?: (progress: ScanProgress) => void,
 	isCancelled?: () => boolean,
+	signal?: AbortSignal,
 ): Promise<ScanProgress> {
-	const apiKey = cleanApiKey(rawApiKey);
+	const apiKeys = normalizeApiKeysInput(rawApiKeyOrKeys);
 
-	if (!apiKey || !models.length) {
+	if (!apiKeys.length || !models.length) {
 		return { done: 0, total: 0, ok: 0 };
 	}
 
-	clearNoQuotaModels(apiKey);
+	clearNoQuotaModelsForKeys(apiKeys);
 	resetAllCooldowns();
-	clearDailyExhausted(apiKey);
+	clearDailyExhaustedForKeys(apiKeys);
 
 	let nextIndex = 0;
 	let done = 0;
 	let ok = 0;
 	const total = models.length;
+	const stopped = () => Boolean(signal?.aborted || isCancelled?.());
 
 	onProgress?.({ done: 0, total, ok: 0 });
 
 	const worker = async () => {
-		while (nextIndex < total && !isCancelled?.()) {
+		while (nextIndex < total && !stopped()) {
 			const target = models[nextIndex++];
-			const res = await testModel(apiKey, target.shortId);
+			let anyKeyOk = false;
 
-			if (isCancelled?.()) return;
+			for (const apiKey of apiKeys) {
+				if (stopped()) return;
 
-			if (res.status === 'ok') ok += 1;
+				const res = await testModel(apiKey, target.shortId, signal);
+
+				if (stopped()) return;
+				if (res.status === 'ok') anyKeyOk = true;
+			}
+
+			if (anyKeyOk) ok += 1;
 			done += 1;
 			onProgress?.({ done, total, ok });
 		}
@@ -904,9 +1173,15 @@ export async function translateWithAutoQuota(
 	text: string,
 	options?: TranslateOptions,
 ): Promise<TranslationResult> {
-	const apiKey = cleanApiKey(settings.apiKey ?? '');
+	if (options?.signal?.aborted) {
+		throw createAbortError();
+	}
 
-	if (!apiKey) {
+	hydratePersistedCache();
+
+	const apiKeys = getConfiguredApiKeys();
+
+	if (!apiKeys.length) {
 		throw new Error('Gemini API Key is not set in plugin settings.');
 	}
 
@@ -916,7 +1191,7 @@ export async function translateWithAutoQuota(
 		throw new Error(messages.NOTHING_TO_TRANSLATE);
 	}
 
-	const customPrompt = settings.customPrompt ?? '';
+	const customPrompt = options?.customPromptOverride ?? settings.customPrompt ?? '';
 	const targetLang = resolveTargetLang(text, options);
 	const glossaryBlock = buildGlossaryRules(settings.glossary ?? '', text);
 	const { prompt, contextBlock } = buildSingleTranslationPrompt({
@@ -950,45 +1225,66 @@ export async function translateWithAutoQuota(
 	}
 
 	const apiBase = getApiBase();
-	const pool = await getAvailableModelPool(apiKey);
+	const attempts = await getAvailableModelAttempts(apiKeys, options?.signal);
 	const startedAt = Date.now();
+	const failedKeys = new Set<string>();
+	const allowKeyFallback = apiKeys.length > 1;
 
 	let lastError = 'Translation failed';
 	let networkFailures = 0;
 
-	for (const model of pool) {
+	for (const attempt of attempts) {
+		if (options?.signal?.aborted) {
+			throw createAbortError();
+		}
+
+		if (failedKeys.has(attempt.keyFp)) continue;
+
 		try {
 			const call = await callModelForText({
 				apiBase,
-				apiKey,
-				shortId: model.shortId,
+				apiKey: attempt.apiKey,
+				shortId: attempt.model.shortId,
+				cooldownKey: attempt.cooldownKey,
 				prompt,
+				signal: options?.signal,
+				allowKeyFallback,
 			});
 
 			if (!call.ok) {
+				if (call.keyFatal) {
+					failedKeys.add(attempt.keyFp);
+					setModelCooldown(makeKeyCooldownKey(attempt.keyFp), ERROR_COOLDOWN_MS);
+				}
+
 				lastError = call.error;
 				continue;
 			}
 
 			const translated = restoreDiscordTokens(call.text, protectedText.tokens);
 			const latencyMs = Math.max(1, Date.now() - startedAt);
-			const entry = { translated, usedModel: model.shortId, targetLang };
+			const entry = { translated, usedModel: attempt.model.shortId, targetLang };
 
 			setCachedTranslation(cacheKey, entry);
+			schedulePersistCache();
 
 			if (!options?.skipStats) {
-				recordTranslationStat(model.shortId, latencyMs, false);
+				recordTranslationStat(attempt.model.shortId, latencyMs, false);
 			}
 
 			return { ...entry, latencyMs, cached: false };
 		} catch (error) {
+			if (options?.signal?.aborted) {
+				throw createAbortError();
+			}
+
 			if (error instanceof FatalApiError) {
 				throw error;
 			}
 
 			if (isAbortError(error)) {
-				setModelCooldown(model.shortId, TIMEOUT_COOLDOWN_MS);
-				lastError = `${model.shortId}: timeout`;
+				setModelCooldown(attempt.cooldownKey, TIMEOUT_COOLDOWN_MS);
+				lastError = `${attempt.model.shortId}: timeout`;
 				continue;
 			}
 
@@ -1004,11 +1300,12 @@ export async function translateWithAutoQuota(
 	throw new Error(`All enabled models failed or hit quota. Last error: ${lastError}`);
 }
 
-export async function runSpeedTest(): Promise<TranslationResult> {
+export async function runSpeedTest(signal?: AbortSignal): Promise<TranslationResult> {
 	return translateWithAutoQuota(SPEED_TEST_SAMPLE, {
 		bypassCache: true,
 		disableTwoWay: true,
 		skipStats: true,
+		signal,
 	});
 }
 
@@ -1016,9 +1313,15 @@ export async function translateBatchWithAutoQuota(
 	items: readonly BatchInputItem[],
 	options?: BatchTranslateOptions,
 ): Promise<BatchTranslationResult> {
-	const apiKey = cleanApiKey(settings.apiKey ?? '');
+	if (options?.signal?.aborted) {
+		throw createAbortError();
+	}
 
-	if (!apiKey) {
+	hydratePersistedCache();
+
+	const apiKeys = getConfiguredApiKeys();
+
+	if (!apiKeys.length) {
 		throw new Error('Gemini API Key is not set in plugin settings.');
 	}
 
@@ -1068,12 +1371,17 @@ export async function translateBatchWithAutoQuota(
 
 	const apiBase = getApiBase();
 	const timeoutMs = settings.fastMode ? BATCH_FAST_TIMEOUT_MS : BATCH_NORMAL_TIMEOUT_MS;
+	const allowKeyFallback = apiKeys.length > 1;
 	const pendingChunks: { items: PreparedBatchItem[]; isRetry: boolean }[] = chunkBatchItems(
 		uncached,
 	).map((items) => ({ items, isRetry: false }));
 	let lastUsedModel: string | undefined;
 
 	while (pendingChunks.length > 0) {
+		if (options?.signal?.aborted) {
+			throw createAbortError();
+		}
+
 		const current = pendingChunks.shift();
 
 		if (!current) break;
@@ -1086,11 +1394,15 @@ export async function translateBatchWithAutoQuota(
 			rawGlossary,
 		});
 
-		let pool: ModelInfo[];
+		let attempts: ModelAttempt[];
 
 		try {
-			pool = await getAvailableModelPool(apiKey);
+			attempts = await getAvailableModelAttempts(apiKeys, options?.signal);
 		} catch (error) {
+			if (options?.signal?.aborted) {
+				throw createAbortError();
+			}
+
 			if (isRetry && translations.size > 0 && !(error instanceof FatalApiError)) {
 				logger.warn(
 					`Partial batch retry skipped ${chunk.length} item(s): ${
@@ -1104,26 +1416,41 @@ export async function translateBatchWithAutoQuota(
 		}
 
 		const startedAt = Date.now();
+		const failedKeys = new Set<string>();
 		let lastError = 'Batch translation failed';
 		let networkFailures = 0;
 		let attemptIndex = 0;
 		let chunkDone = false;
 
-		for (const model of pool) {
+		for (const attempt of attempts) {
+			if (options?.signal?.aborted) {
+				throw createAbortError();
+			}
+
+			if (failedKeys.has(attempt.keyFp)) continue;
+
 			try {
-				options?.onModelAttempt?.(model.shortId, attemptIndex);
+				options?.onModelAttempt?.(attempt.model.shortId, attemptIndex);
 				attemptIndex += 1;
 
 				const call = await callModelForText({
 					apiBase,
-					apiKey,
-					shortId: model.shortId,
+					apiKey: attempt.apiKey,
+					shortId: attempt.model.shortId,
+					cooldownKey: attempt.cooldownKey,
 					prompt,
 					responseMimeType: 'application/json',
 					timeoutMs,
+					signal: options?.signal,
+					allowKeyFallback,
 				});
 
 				if (!call.ok) {
+					if (call.keyFatal) {
+						failedKeys.add(attempt.keyFp);
+						setModelCooldown(makeKeyCooldownKey(attempt.keyFp), ERROR_COOLDOWN_MS);
+					}
+
 					lastError = call.error;
 					continue;
 				}
@@ -1131,7 +1458,7 @@ export async function translateBatchWithAutoQuota(
 				const parsed = parseBatchJson(call.text);
 
 				if (!parsed) {
-					lastError = `${model.shortId}: invalid batch JSON`;
+					lastError = `${attempt.model.shortId}: invalid batch JSON`;
 					continue;
 				}
 
@@ -1141,7 +1468,7 @@ export async function translateBatchWithAutoQuota(
 
 				for (const { item, rawTranslated } of matched) {
 					const translated = restoreDiscordTokens(rawTranslated, item.tokens);
-					const entry = { translated, usedModel: model.shortId, targetLang };
+					const entry = { translated, usedModel: attempt.model.shortId, targetLang };
 
 					setCachedTranslation(item.cacheKey, entry);
 
@@ -1152,12 +1479,13 @@ export async function translateBatchWithAutoQuota(
 				}
 
 				if (chunkMap.size === 0) {
-					lastError = `${model.shortId}: batch JSON missing expected keys`;
+					lastError = `${attempt.model.shortId}: batch JSON missing expected keys`;
 					continue;
 				}
 
-				lastUsedModel = model.shortId;
-				recordBatchTranslationStat(model.shortId, latencyMs, chunkMap.size, 0);
+				schedulePersistCache();
+				lastUsedModel = attempt.model.shortId;
+				recordBatchTranslationStat(attempt.model.shortId, latencyMs, chunkMap.size, 0);
 				options?.onChunkTranslated?.(chunkMap);
 
 				if (!isRetry && missing.length > 0) {
@@ -1167,13 +1495,17 @@ export async function translateBatchWithAutoQuota(
 				chunkDone = true;
 				break;
 			} catch (error) {
+				if (options?.signal?.aborted) {
+					throw createAbortError();
+				}
+
 				if (error instanceof FatalApiError) {
 					throw error;
 				}
 
 				if (isAbortError(error)) {
-					setModelCooldown(model.shortId, TIMEOUT_COOLDOWN_MS);
-					lastError = `${model.shortId}: timeout`;
+					setModelCooldown(attempt.cooldownKey, TIMEOUT_COOLDOWN_MS);
+					lastError = `${attempt.model.shortId}: timeout`;
 					continue;
 				}
 

@@ -15,12 +15,21 @@ export type MessageEmbed = {
 	author?: { name?: string };
 };
 
+export type MessageSnapshot = {
+	message?: {
+		content?: string;
+		embeds?: MessageEmbed[];
+	};
+};
+
 export type TranslatableMessage = {
 	id?: string;
 	channel_id?: string;
 	content?: string;
 	author?: { id?: string };
 	embeds?: MessageEmbed[];
+	messageSnapshots?: MessageSnapshot[];
+	message_snapshots?: MessageSnapshot[];
 };
 
 export type ExtractedMessage = {
@@ -29,6 +38,7 @@ export type ExtractedMessage = {
 };
 
 const MAX_EMBEDS = 3;
+const MAX_SNAPSHOTS = 3;
 const MAX_FIELDS_PER_EMBED = 8;
 const MAX_EMBED_CHARS = 3200;
 
@@ -74,6 +84,35 @@ export function extractEmbedText(embeds?: readonly MessageEmbed[]): string {
 	return joined.length > MAX_EMBED_CHARS ? `${joined.slice(0, MAX_EMBED_CHARS)}…` : joined;
 }
 
+export function extractSnapshotText(snapshots?: readonly MessageSnapshot[]): string {
+	if (!Array.isArray(snapshots) || !snapshots.length) return '';
+
+	const blocks: string[] = [];
+
+	for (const snapshot of snapshots.slice(0, MAX_SNAPSHOTS)) {
+		const snapMsg = snapshot?.message;
+
+		if (!snapMsg || typeof snapMsg !== 'object') continue;
+
+		const content = (snapMsg.content ?? '').trim();
+
+		if (content && hasTranslatableText(content)) {
+			blocks.push(content);
+			continue;
+		}
+
+		const embedText = extractEmbedText(snapMsg.embeds);
+
+		if (embedText && hasTranslatableText(embedText)) {
+			blocks.push(embedText);
+		}
+	}
+
+	const joined = blocks.join('\n\n').trim();
+
+	return joined.length > MAX_EMBED_CHARS ? `${joined.slice(0, MAX_EMBED_CHARS)}…` : joined;
+}
+
 export function extractMessageText(message?: TranslatableMessage): ExtractedMessage {
 	if (!message) return { text: '', isEmbedOnly: false };
 
@@ -81,6 +120,13 @@ export function extractMessageText(message?: TranslatableMessage): ExtractedMess
 
 	if (content && hasTranslatableText(content)) {
 		return { text: content, isEmbedOnly: false };
+	}
+
+	const snapshots = message.messageSnapshots ?? message.message_snapshots;
+	const snapshotText = extractSnapshotText(snapshots);
+
+	if (snapshotText && hasTranslatableText(snapshotText)) {
+		return { text: snapshotText, isEmbedOnly: true };
 	}
 
 	const embedText = extractEmbedText(message.embeds);

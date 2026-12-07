@@ -30,6 +30,7 @@ export type InlineTranslation = {
 	channelId: string;
 	original: string;
 	shown: string;
+	result?: TranslationResult;
 	pending?: boolean;
 	pendingLabel?: string;
 	pendingSince?: number;
@@ -37,10 +38,15 @@ export type InlineTranslation = {
 
 const translations = new Map<string, InlineTranslation>();
 const pendingRenders = new Set<string>();
+const internalRedrawCounts = new Map<string, number>();
 let active = false;
 let onRendersHandled: (() => void) | undefined;
 let pendingAnimTimer: ReturnType<typeof setInterval> | undefined;
 let pendingFrame = 0;
+
+export function isInternalRedraw(messageId: string): boolean {
+	return (internalRedrawCounts.get(messageId) ?? 0) > 0;
+}
 
 function hasAnyPending(): boolean {
 	for (const entry of translations.values()) {
@@ -119,16 +125,34 @@ function redraw(channelId: string, messageId: string): Promise<void> {
 	if (!message) return Promise.resolve();
 
 	pendingRenders.add(messageId);
+	internalRedrawCounts.set(messageId, (internalRedrawCounts.get(messageId) ?? 0) + 1);
 
-	return flux.dispatch({
-		type: 'MESSAGE_UPDATE',
-		message: {
-			id: messageId,
-			channel_id: channelId,
-			content: message.content,
-			author: message.author,
-		},
-	} as Parameters<typeof flux.dispatch>[0]);
+	const clearInternalFlag = () => {
+		const next = (internalRedrawCounts.get(messageId) ?? 1) - 1;
+
+		if (next <= 0) {
+			internalRedrawCounts.delete(messageId);
+		} else {
+			internalRedrawCounts.set(messageId, next);
+		}
+	};
+
+	try {
+		return Promise.resolve(
+			flux.dispatch({
+				type: 'MESSAGE_UPDATE',
+				message: {
+					id: messageId,
+					channel_id: channelId,
+					content: message.content,
+					author: message.author,
+				},
+			} as Parameters<typeof flux.dispatch>[0]),
+		).finally(clearInternalFlag);
+	} catch {
+		clearInternalFlag();
+		return Promise.resolve();
+	}
 }
 
 function setTranslation(messageId: string, entry: InlineTranslation): void {
@@ -178,6 +202,21 @@ function formatInline(original: string, result: TranslationResult): string {
 	});
 }
 
+export function refreshInlineFormatting(): void {
+	if (!active || !translations.size) return;
+
+	for (const [messageId, entry] of translations.entries()) {
+		if (entry.pending || !entry.result) continue;
+
+		const nextShown = formatInline(entry.original, entry.result);
+
+		if (nextShown !== entry.shown) {
+			entry.shown = nextShown;
+			void redraw(entry.channelId, messageId);
+		}
+	}
+}
+
 export function showInlinePending(
 	channelId: string,
 	messageId: string,
@@ -218,6 +257,7 @@ export function showInline(
 		channelId,
 		original,
 		shown: formatInline(original, result),
+		result,
 		pending: false,
 	});
 	void redraw(channelId, messageId);
@@ -249,5 +289,8 @@ export function redrawOriginalText(): Promise<void> {
 		shown.map(([messageId, { channelId }]) => redraw(channelId, messageId)),
 	)
 		.then(rendersHandled)
-		.then(() => pendingRenders.clear());
+		.then(() => {
+			pendingRenders.clear();
+			internalRedrawCounts.clear();
+		});
 }

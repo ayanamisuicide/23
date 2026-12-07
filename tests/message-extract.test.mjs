@@ -41,6 +41,32 @@ describe('message-extract & message-store', () => {
 		);
 	});
 
+	it('extracts text and embeds from forwarded messageSnapshots and message_snapshots', () => {
+		const camel = extractMessageText({
+			content: '',
+			messageSnapshots: [{ message: { content: 'Forwarded hello world' } }],
+		});
+
+		assert.deepEqual(camel, { text: 'Forwarded hello world', isEmbedOnly: true });
+
+		const snake = extractMessageText({
+			content: '',
+			message_snapshots: [
+				{
+					message: {
+						content: '',
+						embeds: [{ title: 'Announcement', description: 'Server maintenance soon' }],
+					},
+				},
+			],
+		});
+
+		assert.deepEqual(snake, {
+			text: 'Announcement\nServer maintenance soon',
+			isEmbedOnly: true,
+		});
+	});
+
 	it('normalizes array, _array, and toArray message collections', () => {
 		const a = [{ id: '1' }, { id: '2' }];
 

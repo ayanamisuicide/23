@@ -1,9 +1,15 @@
-import { extractMessageText, type MessageEmbed } from '~/lib/message-extract';
+import {
+	extractMessageText,
+	type MessageEmbed,
+	type MessageSnapshot,
+} from '~/lib/message-extract';
 
 export type ContextMessageLike = {
 	id?: string;
 	content?: string;
 	embeds?: MessageEmbed[];
+	messageSnapshots?: MessageSnapshot[];
+	message_snapshots?: MessageSnapshot[];
 	timestamp?: unknown;
 	author?: {
 		id?: string;

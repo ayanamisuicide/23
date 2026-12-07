@@ -6,6 +6,11 @@ export default defineSettings({
 		default: '',
 		hidden: true,
 	}),
+	extraApiKeys: setting.string({
+		displayAs: 'multiline',
+		default: '',
+		hidden: true,
+	}),
 	apiBaseUrl: setting.string({
 		displayAs: 'url',
 		default: '',
@@ -52,6 +57,10 @@ export default defineSettings({
 	disabledModels: setting.array({
 		of: setting.string(),
 		default: [],
+		hidden: true,
+	}),
+	preferredModel: setting.string({
+		default: '',
 		hidden: true,
 	}),
 	autoRefreshModels: setting.boolean({

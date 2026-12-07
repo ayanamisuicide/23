@@ -12,29 +12,50 @@ import {
 	SURFACE_TINT,
 } from '~/components/motion';
 import { SHEET_LANGUAGES } from '~/components/settings/constants';
-import { translateWithAutoQuota, type TranslationResult } from '~/lib/gemini';
+import {
+	isExternalAbortError,
+	translateWithAutoQuota,
+	type TranslationResult,
+} from '~/lib/gemini';
 import { hapticError, hapticLight, hapticSuccess } from '~/lib/haptics';
 
 type TranslateSheetProps = {
 	text: string;
 	contextLines?: string[];
 	replyContext?: string;
+	initialResult?: TranslationResult;
 	onClose: () => void;
 };
 
-function TranslateSheet({ text, contextLines, replyContext, onClose }: TranslateSheetProps) {
-	const [loading, setLoading] = useState(true);
-	const [result, setResult] = useState<TranslationResult | null>(null);
+function TranslateSheet({
+	text,
+	contextLines,
+	replyContext,
+	initialResult,
+	onClose,
+}: TranslateSheetProps) {
+	const [loading, setLoading] = useState(!initialResult);
+	const [result, setResult] = useState<TranslationResult | null>(initialResult ?? null);
 	const [error, setError] = useState<string | null>(null);
 	const [selectedLang, setSelectedLang] = useState<string | undefined>(undefined);
 	const [retryCount, setRetryCount] = useState(0);
 	const [showOriginal, setShowOriginal] = useState(false);
 
-	const opacity = useRef(new Animated.Value(0)).current;
-	const translateY = useRef(new Animated.Value(12)).current;
+	const opacity = useRef(new Animated.Value(initialResult ? 1 : 0)).current;
+	const translateY = useRef(new Animated.Value(initialResult ? 0 : 12)).current;
 
 	useEffect(() => {
+		if (initialResult && retryCount === 0 && selectedLang === undefined) {
+			setResult(initialResult);
+			setError(null);
+			setLoading(false);
+			opacity.setValue(1);
+			translateY.setValue(0);
+			return;
+		}
+
 		let cancelled = false;
+		const controller = typeof AbortController !== 'undefined' ? new AbortController() : undefined;
 		const allowAnim = settings.animationsEnabled !== false;
 
 		setLoading(true);
@@ -48,6 +69,7 @@ function TranslateSheet({ text, contextLines, replyContext, onClose }: Translate
 			contextLines,
 			replyContext,
 			mode: 'incoming',
+			signal: controller?.signal,
 		})
 			.then((res) => {
 				if (cancelled) return;
@@ -78,7 +100,7 @@ function TranslateSheet({ text, contextLines, replyContext, onClose }: Translate
 				]).start();
 			})
 			.catch((err: unknown) => {
-				if (cancelled) return;
+				if (cancelled || isExternalAbortError(err, controller?.signal)) return;
 
 				setError(err instanceof Error ? err.message : String(err));
 				setLoading(false);
@@ -87,8 +109,18 @@ function TranslateSheet({ text, contextLines, replyContext, onClose }: Translate
 
 		return () => {
 			cancelled = true;
+			controller?.abort();
 		};
-	}, [text, contextLines, replyContext, selectedLang, retryCount, opacity, translateY]);
+	}, [
+		text,
+		contextLines,
+		replyContext,
+		initialResult,
+		selectedLang,
+		retryCount,
+		opacity,
+		translateY,
+	]);
 
 	const languageIcon = assets.getIdByName('LanguageIcon');
 	const activeResult = !loading && !error ? result : null;
@@ -299,6 +331,7 @@ export function openTranslateSheet(
 	text: string,
 	contextLines?: string[],
 	replyContext?: string,
+	initialResult?: TranslationResult,
 ): void {
 	const { ActionSheets } = metro.api;
 
@@ -310,6 +343,7 @@ export function openTranslateSheet(
 		text,
 		contextLines,
 		replyContext,
+		initialResult,
 		onClose: () => ActionSheets.hideActionSheet(key),
 	});
 }

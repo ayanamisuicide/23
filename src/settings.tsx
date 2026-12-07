@@ -16,11 +16,12 @@ import {
 	translateChannelHistory,
 } from '~/lib/auto-translate';
 import {
-	cleanApiKey,
 	clearTranslationCache,
 	fetchAndFilterModels,
 	getCachedModels,
 	getCacheSize,
+	getConfiguredApiKeys,
+	parseApiKeys,
 	pickActiveTopModel,
 	resetTemporaryCooldowns,
 	runSpeedTest,
@@ -33,8 +34,9 @@ import { hapticError, hapticLight, hapticSuccess } from '~/lib/haptics';
 import { toggleChannelOutgoingTranslate } from '~/lib/outgoing';
 import {
 	formatDurationMs,
+	getAggregatedQuotaOverview,
+	getKeyFingerprint,
 	getMsUntilPacificMidnight,
-	getQuotaOverview,
 } from '~/lib/quota';
 import {
 	getTranslationStats,
@@ -53,7 +55,9 @@ const AI_STUDIO_RATE_LIMIT_URL = 'https://aistudio.google.com/rate-limit';
 
 export function SettingsPanel() {
 	const apiKey = useSetting('apiKey');
+	const extraApiKeys = useSetting('extraApiKeys');
 	const disabledModels = useSetting('disabledModels');
+	const preferredModel = useSetting('preferredModel');
 	const animationsEnabled = useSetting('animationsEnabled');
 
 	const [tab, setTab] = useState<SettingsTab>('general');
@@ -70,18 +74,29 @@ export function SettingsPanel() {
 	const [, setQuotaTick] = useState(0);
 
 	const scanRunIdRef = useRef(0);
+	const scanAbortRef = useRef<AbortController | null>(null);
 
-	const cleanedKey = cleanApiKey(apiKey ?? '');
+	const apiKeys = parseApiKeys(apiKey ?? '', extraApiKeys ?? '');
+	const keyFingerprints = apiKeys.map((k) => getKeyFingerprint(k)).filter(Boolean);
+	const pinnedModel = (preferredModel ?? '').trim();
 	const currentVersion = getCurrentVersion();
 	const disabledSet = new Set(disabledModels ?? []);
-	const { workingSet, noQuotaSet, dailyUsage } = getQuotaOverview(cleanedKey);
+	const { workingSet, noQuotaSet, dailyUsage } = getAggregatedQuotaOverview(apiKeys);
 	const resetInLabel = formatDurationMs(getMsUntilPacificMidnight());
 
 	const enabledModels = models.filter(
 		(model) => !disabledSet.has(model.shortId) && !noQuotaSet.has(model.shortId),
 	);
-	const topModel = pickActiveTopModel(models, disabledSet, noQuotaSet, dailyUsage.exhausted);
-	const hasKey = Boolean(cleanedKey);
+	const topModel = pickActiveTopModel(
+		models,
+		disabledSet,
+		noQuotaSet,
+		dailyUsage.exhausted,
+		Date.now(),
+		pinnedModel,
+		keyFingerprints,
+	);
+	const hasKey = apiKeys.length > 0;
 
 	const icons: SettingsIcons = {
 		language: assets.getIdByName('LanguageIcon'),
@@ -108,6 +123,8 @@ export function SettingsPanel() {
 		return () => {
 			cancelled = true;
 			scanRunIdRef.current += 1;
+			scanAbortRef.current?.abort();
+			scanAbortRef.current = null;
 		};
 	}, []);
 
@@ -128,9 +145,9 @@ export function SettingsPanel() {
 	}
 
 	async function handleManualSync() {
-		const key = cleanApiKey(settings.apiKey ?? '');
+		const keys = getConfiguredApiKeys();
 
-		if (!key) {
+		if (!keys.length) {
 			toasts.show({ title: messages.SYNC_NO_KEY });
 
 			return;
@@ -140,7 +157,7 @@ export function SettingsPanel() {
 		toasts.show({ title: messages.SYNC_MODELS_LOADING });
 
 		try {
-			const fresh = await fetchAndFilterModels(key, { resetCooldowns: true });
+			const fresh = await fetchAndFilterModels(keys, { resetCooldowns: true });
 
 			setModels(fresh);
 			setQuotaTick((n) => n + 1);
@@ -160,13 +177,15 @@ export function SettingsPanel() {
 	async function handleScanModels() {
 		if (scanning) {
 			scanRunIdRef.current += 1;
+			scanAbortRef.current?.abort();
+			scanAbortRef.current = null;
 			setScanning(false);
 			return;
 		}
 
-		const key = cleanApiKey(settings.apiKey ?? '');
+		const keys = getConfiguredApiKeys();
 
-		if (!key) {
+		if (!keys.length) {
 			toasts.show({ title: messages.SYNC_NO_KEY });
 			return;
 		}
@@ -176,7 +195,7 @@ export function SettingsPanel() {
 		if (!pool.length) {
 			setSyncing(true);
 			try {
-				pool = await fetchAndFilterModels(key);
+				pool = await fetchAndFilterModels(keys);
 				setModels(pool);
 			} catch (error) {
 				toasts.show({
@@ -192,13 +211,15 @@ export function SettingsPanel() {
 		if (!pool.length) return;
 
 		const runId = ++scanRunIdRef.current;
+		const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
 
+		scanAbortRef.current = controller;
 		setScanning(true);
 		setScanProgress({ done: 0, total: pool.length, ok: 0 });
 
 		try {
 			const result = await scanWorkingModels(
-				key,
+				keys,
 				pool,
 				(progress) => {
 					if (scanRunIdRef.current === runId) {
@@ -207,6 +228,7 @@ export function SettingsPanel() {
 					}
 				},
 				() => scanRunIdRef.current !== runId,
+				controller?.signal,
 			);
 
 			if (scanRunIdRef.current === runId) {
@@ -218,13 +240,14 @@ export function SettingsPanel() {
 			}
 		} finally {
 			if (scanRunIdRef.current === runId) {
+				scanAbortRef.current = null;
 				setScanning(false);
 			}
 		}
 	}
 
 	function handleResetCooldowns() {
-		resetTemporaryCooldowns(settings.apiKey ?? '');
+		resetTemporaryCooldowns(getConfiguredApiKeys());
 		setQuotaTick((n) => n + 1);
 		toasts.show({ title: messages.RESET_COOLDOWNS_DONE });
 	}
@@ -234,7 +257,7 @@ export function SettingsPanel() {
 	}
 
 	async function handleSpeedTest() {
-		if (!cleanApiKey(settings.apiKey ?? '')) {
+		if (!getConfiguredApiKeys().length) {
 			toasts.show({ title: messages.SYNC_NO_KEY });
 
 			return;
@@ -352,11 +375,28 @@ export function SettingsPanel() {
 		}
 	}
 
+	function handleSelectPreferredModel(shortId: string) {
+		hapticLight();
+		settings.preferredModel = shortId;
+
+		if (shortId && disabledSet.has(shortId)) {
+			const next = new Set(settings.disabledModels ?? []);
+
+			next.delete(shortId);
+			settings.disabledModels = [...next];
+		}
+	}
+
 	function toggleModel(shortId: string, enabled: boolean) {
 		const next = new Set(settings.disabledModels ?? []);
 
 		if (enabled) next.delete(shortId);
-		else next.add(shortId);
+		else {
+			next.add(shortId);
+			if (settings.preferredModel === shortId) {
+				settings.preferredModel = '';
+			}
+		}
 
 		settings.disabledModels = [...next];
 	}
@@ -369,12 +409,17 @@ export function SettingsPanel() {
 		const eligible = models.filter((m) => !noQuotaSet.has(m.shortId));
 		const keep = new Set(eligible.slice(0, 3).map((m) => m.shortId));
 
+		if (pinnedModel && !keep.has(pinnedModel)) {
+			settings.preferredModel = '';
+		}
+
 		settings.disabledModels = models
 			.filter((m) => !keep.has(m.shortId))
 			.map((m) => m.shortId);
 	}
 
 	function disableAllModels() {
+		settings.preferredModel = '';
 		settings.disabledModels = models.map((model) => model.shortId);
 	}
 
@@ -384,6 +429,8 @@ export function SettingsPanel() {
 				tab={tab}
 				currentVersion={currentVersion}
 				hasKey={hasKey}
+				keyCount={apiKeys.length}
+				preferredModel={pinnedModel}
 				models={models}
 				enabledModels={enabledModels}
 				topModel={topModel}
@@ -415,6 +462,8 @@ export function SettingsPanel() {
 				{tab === 'models' ? (
 					<ModelsTab
 						models={models}
+						preferredModel={pinnedModel}
+						keyFingerprints={keyFingerprints}
 						disabledSet={disabledSet}
 						workingSet={workingSet}
 						noQuotaSet={noQuotaSet}
@@ -435,6 +484,7 @@ export function SettingsPanel() {
 						onOpenAiStudio={handleOpenAiStudio}
 						onSpeedTest={() => void handleSpeedTest()}
 						onClearCache={handleClearCache}
+						onSelectPreferredModel={handleSelectPreferredModel}
 						onToggleModel={toggleModel}
 						onEnableAll={enableAllModels}
 						onEnableTopThree={enableTopThreeModels}

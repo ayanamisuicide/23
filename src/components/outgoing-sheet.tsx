@@ -11,11 +11,40 @@ import {
 	SURFACE_BORDER,
 	SURFACE_TINT,
 } from '~/components/motion';
-import { SHEET_LANGUAGES } from '~/components/settings/constants';
+import {
+	PROMPT_PRESETS,
+	promptPresetLabel,
+	SHEET_LANGUAGES,
+} from '~/components/settings/constants';
 import { getLatestDialogueContext, getRecentDialogueContext } from '~/lib/context';
-import type { TranslationResult } from '~/lib/gemini';
+import {
+	isExternalAbortError,
+	translateWithAutoQuota,
+	type TranslationResult,
+} from '~/lib/gemini';
 import { hapticError, hapticLight, hapticSuccess } from '~/lib/haptics';
-import { translateOutgoingText } from '~/lib/outgoing';
+import { getDiscordMaxMessageLength, translateOutgoingText } from '~/lib/outgoing';
+
+type ToneChoice = 'default' | 'casual' | 'formal' | 'concise';
+
+const QUICK_TONES: { key: ToneChoice; prompt?: string }[] = [
+	{ key: 'default' },
+	...PROMPT_PRESETS.filter((preset) => preset.key !== 'standard').map((preset) => ({
+		key: preset.key as Exclude<ToneChoice, 'default'>,
+		prompt: preset.prompt,
+	})),
+];
+
+function resolveBackTranslateLang(outgoingLang: string): string {
+	const primary = (settings.targetLang ?? '').trim() || 'Russian';
+	const secondary = (settings.secondaryLang ?? '').trim() || 'English';
+
+	if (outgoingLang.trim().toLowerCase() === primary.toLowerCase()) {
+		return secondary;
+	}
+
+	return primary;
+}
 
 export type OutgoingSheetProps = {
 	channelId: string;
@@ -24,6 +53,7 @@ export type OutgoingSheetProps = {
 	mode?: 'send' | 'edit';
 	originalText: string;
 	initialTargetLang: string;
+	initialResult?: TranslationResult;
 	onConfirmSend: (translatedText: string) => void;
 	onSendOriginal?: () => void;
 	onClose: () => void;
@@ -36,21 +66,27 @@ function OutgoingPreviewSheet({
 	mode = 'send',
 	originalText,
 	initialTargetLang,
+	initialResult,
 	onConfirmSend,
 	onSendOriginal,
 	onClose,
 }: OutgoingSheetProps) {
-	const [loading, setLoading] = useState(true);
-	const [result, setResult] = useState<TranslationResult | null>(null);
-	const [draft, setDraft] = useState('');
+	const [loading, setLoading] = useState(!initialResult);
+	const [result, setResult] = useState<TranslationResult | null>(initialResult ?? null);
+	const [draft, setDraft] = useState(initialResult?.translated ?? '');
 	const [error, setError] = useState<string | null>(null);
 	const [selectedLang, setSelectedLang] = useState(initialTargetLang);
+	const [selectedTone, setSelectedTone] = useState<ToneChoice>('default');
 	const [retryCount, setRetryCount] = useState(0);
 	const [submitting, setSubmitting] = useState(false);
+	const [backLoading, setBackLoading] = useState(false);
+	const [backResult, setBackResult] = useState<TranslationResult | null>(null);
+	const [backError, setBackError] = useState<string | null>(null);
 	const submittedRef = useRef(false);
+	const backAbortRef = useRef<AbortController | null>(null);
 
-	const opacity = useRef(new Animated.Value(0)).current;
-	const translateY = useRef(new Animated.Value(12)).current;
+	const opacity = useRef(new Animated.Value(initialResult ? 1 : 0)).current;
+	const translateY = useRef(new Animated.Value(initialResult ? 0 : 12)).current;
 
 	const dialogueSnapshot = useMemo(
 		() =>
@@ -60,9 +96,46 @@ function OutgoingPreviewSheet({
 		[channelId, messageId, replyToMessageId],
 	);
 
+	const tonePrompt = useMemo(
+		() => QUICK_TONES.find((item) => item.key === selectedTone)?.prompt,
+		[selectedTone],
+	);
+
+	const maxLen = useMemo(() => getDiscordMaxMessageLength(), []);
+
 	useEffect(() => {
+		return () => {
+			backAbortRef.current?.abort();
+			backAbortRef.current = null;
+		};
+	}, []);
+
+	useEffect(() => {
+		const isInitialOpen =
+			Boolean(initialResult) &&
+			retryCount === 0 &&
+			selectedTone === 'default' &&
+			selectedLang.trim().toLowerCase() === initialTargetLang.trim().toLowerCase();
+
+		if (isInitialOpen && initialResult) {
+			setResult(initialResult);
+			setDraft(initialResult.translated);
+			setError(null);
+			setLoading(false);
+			opacity.setValue(1);
+			translateY.setValue(0);
+			return;
+		}
+
 		let cancelled = false;
+		const controller = typeof AbortController !== 'undefined' ? new AbortController() : undefined;
 		const allowAnim = settings.animationsEnabled !== false;
+
+		backAbortRef.current?.abort();
+		backAbortRef.current = null;
+		setBackLoading(false);
+		setBackResult(null);
+		setBackError(null);
 
 		setLoading(true);
 		setError(null);
@@ -74,6 +147,8 @@ function OutgoingPreviewSheet({
 			replyToMessageId,
 			dialogue: dialogueSnapshot,
 			bypassCache: retryCount > 0,
+			customPromptOverride: tonePrompt,
+			signal: controller?.signal,
 		})
 			.then((res) => {
 				if (cancelled) return;
@@ -105,7 +180,7 @@ function OutgoingPreviewSheet({
 				]).start();
 			})
 			.catch((err: unknown) => {
-				if (cancelled) return;
+				if (cancelled || isExternalAbortError(err, controller?.signal)) return;
 
 				setError(err instanceof Error ? err.message : String(err));
 				setLoading(false);
@@ -114,6 +189,7 @@ function OutgoingPreviewSheet({
 
 		return () => {
 			cancelled = true;
+			controller?.abort();
 		};
 	}, [
 		channelId,
@@ -121,7 +197,11 @@ function OutgoingPreviewSheet({
 		replyToMessageId,
 		dialogueSnapshot,
 		originalText,
+		initialTargetLang,
+		initialResult,
 		selectedLang,
+		selectedTone,
+		tonePrompt,
 		retryCount,
 		opacity,
 		translateY,
@@ -130,9 +210,21 @@ function OutgoingPreviewSheet({
 	const languageIcon = assets.getIdByName('LanguageIcon');
 	const activeResult = !loading && !error ? result : null;
 	const activeLang = selectedLang.trim().toLowerCase();
-	const canSubmit = !loading && !submitting && !error && draft.trim().length > 0;
+	const trimmedDraft = draft.trim();
+	const isOverLimit = trimmedDraft.length > maxLen;
+	const isNearLimit = !isOverLimit && trimmedDraft.length > Math.floor(maxLen * 0.9);
+	const canSubmit = !loading && !submitting && !error && trimmedDraft.length > 0 && !isOverLimit;
 	const isEditMode = mode === 'edit';
 	const contextCount = dialogueSnapshot.lines.length;
+	const backLang = resolveBackTranslateLang(selectedLang);
+
+	function handleDraftChange(next: string) {
+		setDraft(next);
+		if (backResult || backError) {
+			setBackResult(null);
+			setBackError(null);
+		}
+	}
 
 	function handleSelectLang(langValue: string) {
 		if (loading || submitting || activeLang === langValue.toLowerCase()) return;
@@ -142,18 +234,59 @@ function OutgoingPreviewSheet({
 		setSelectedLang(langValue);
 	}
 
+	function handleSelectTone(tone: ToneChoice) {
+		if (loading || submitting || selectedTone === tone) return;
+
+		hapticLight();
+		setRetryCount(0);
+		setSelectedTone(tone);
+	}
+
+	async function handleBackTranslate() {
+		if (loading || submitting || backLoading || !trimmedDraft) return;
+
+		backAbortRef.current?.abort();
+		const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+
+		backAbortRef.current = controller;
+		hapticLight();
+		setBackLoading(true);
+		setBackError(null);
+
+		try {
+			const res = await translateWithAutoQuota(trimmedDraft, {
+				targetLang: backLang,
+				disableTwoWay: true,
+				skipStats: true,
+				signal: controller?.signal,
+			});
+
+			if (backAbortRef.current !== controller) return;
+
+			setBackResult(res);
+			hapticSuccess();
+		} catch (err: unknown) {
+			if (backAbortRef.current !== controller || isExternalAbortError(err, controller?.signal)) {
+				return;
+			}
+
+			setBackError(err instanceof Error ? err.message : String(err));
+			hapticError();
+		} finally {
+			if (backAbortRef.current === controller) {
+				setBackLoading(false);
+			}
+		}
+	}
+
 	function handleConfirm() {
-		if (submittedRef.current) return;
-
-		const finalText = draft.trim();
-
-		if (!finalText) return;
+		if (submittedRef.current || !canSubmit) return;
 
 		submittedRef.current = true;
 		setSubmitting(true);
 		hapticSuccess();
 		onClose();
-		onConfirmSend(finalText);
+		onConfirmSend(trimmedDraft);
 	}
 
 	function handleSendOriginal() {
@@ -175,7 +308,7 @@ function OutgoingPreviewSheet({
 						size={38}
 						iconSize={20}
 						radius={11}
-						active={loading}
+						active={loading || backLoading}
 					/>
 
 					<View style={{ flex: 1 }}>
@@ -269,19 +402,93 @@ function OutgoingPreviewSheet({
 							keyboardShouldPersistTaps='handled'
 						>
 							<Animated.View style={{ opacity, transform: [{ translateY }] }}>
-								<Discord.Text
-									variant='text-xs/semibold'
-									color='text-muted'
+								<Discord.Stack
+									direction='horizontal'
+									align='center'
+									justify='space-between'
+									spacing={8}
 									style={{ marginBottom: 6 }}
 								>
-									{messages.OUTGOING_EDITABLE_HINT}
-								</Discord.Text>
+									<Discord.Text
+										variant='text-xs/semibold'
+										color='text-muted'
+										style={{ flex: 1 }}
+									>
+										{messages.OUTGOING_EDITABLE_HINT}
+									</Discord.Text>
+									<Discord.Text
+										variant='text-xs/bold'
+										color={
+											isOverLimit
+												? 'text-feedback-critical'
+												: isNearLimit
+													? 'text-feedback-warning'
+													: 'text-muted'
+										}
+									>
+										{`${trimmedDraft.length}/${maxLen}`}
+									</Discord.Text>
+								</Discord.Stack>
+
 								<Discord.TextArea
 									value={draft}
-									onChangeText={setDraft}
+									onChangeText={handleDraftChange}
 									editable={!loading && !submitting}
 									placeholder={messages.OUTGOING_PREVIEW_TITLE}
 								/>
+
+								{isOverLimit ? (
+									<Discord.Text
+										variant='text-xs/semibold'
+										color='text-feedback-critical'
+										style={{ marginTop: 6 }}
+									>
+										{format('OUTGOING_OVER_LIMIT_HINT', {
+											count: trimmedDraft.length,
+											max: maxLen,
+										})}
+									</Discord.Text>
+								) : null}
+
+								{backLoading || backResult || backError ? (
+									<View
+										style={{
+											marginTop: 10,
+											padding: 10,
+											borderRadius: 10,
+											backgroundColor: SURFACE_TINT,
+											borderWidth: 1,
+											borderColor: SURFACE_BORDER,
+										}}
+									>
+										<Discord.Text
+											variant='text-xs/semibold'
+											color='text-brand'
+											style={{ marginBottom: 4 }}
+										>
+											{format('OUTGOING_BACK_TRANSLATE_TITLE', {
+												lang: backLang,
+											})}
+										</Discord.Text>
+										{backLoading ? (
+											<ShimmerSkeleton
+												label={messages.OUTGOING_BACK_TRANSLATING}
+												lines={2}
+											/>
+										) : backError ? (
+											<Discord.Text
+												variant='text-xs/normal'
+												color='text-feedback-critical'
+											>
+												{backError}
+											</Discord.Text>
+										) : backResult ? (
+											<Discord.Text variant='text-sm/normal' color='text-default'>
+												{backResult.translated}
+											</Discord.Text>
+										) : null}
+									</View>
+								) : null}
 
 								<View
 									style={{
@@ -307,7 +514,29 @@ function OutgoingPreviewSheet({
 					)}
 				</Discord.Card>
 
-				<View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 12 }}>
+				<View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
+					{QUICK_TONES.map((tone) => {
+						const isCurrent = selectedTone === tone.key;
+						const label =
+							tone.key === 'default'
+								? messages.OUTGOING_TONE_DEFAULT
+								: promptPresetLabel(tone.key);
+
+						return (
+							<Discord.Button
+								key={tone.key}
+								variant={isCurrent ? 'primary' : 'tertiary'}
+								size='sm'
+								text={label}
+								disabled={loading || submitting}
+								onPress={() => handleSelectTone(tone.key)}
+								style={{ flexGrow: 1 }}
+							/>
+						);
+					})}
+				</View>
+
+				<View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
 					{SHEET_LANGUAGES.map((lang) => {
 						const isCurrent = activeLang === lang.value.toLowerCase();
 
@@ -347,16 +576,27 @@ function OutgoingPreviewSheet({
 					/>
 				</Discord.Stack>
 
-				{!isEditMode && onSendOriginal ? (
+				<Discord.Stack direction='horizontal' spacing={8} style={{ marginTop: 8 }}>
 					<Discord.Button
 						variant='tertiary'
 						size='sm'
-						text={messages.OUTGOING_SEND_ORIGINAL}
-						disabled={submitting}
-						onPress={handleSendOriginal}
-						style={{ marginTop: 8 }}
+						text={messages.OUTGOING_BACK_TRANSLATE_BTN}
+						loading={backLoading}
+						disabled={loading || submitting || backLoading || !trimmedDraft}
+						onPress={() => void handleBackTranslate()}
+						style={{ flex: 1 }}
 					/>
-				) : null}
+					{!isEditMode && onSendOriginal ? (
+						<Discord.Button
+							variant='tertiary'
+							size='sm'
+							text={messages.OUTGOING_SEND_ORIGINAL}
+							disabled={submitting}
+							onPress={handleSendOriginal}
+							style={{ flex: 1 }}
+						/>
+					) : null}
+				</Discord.Stack>
 			</View>
 		</Discord.ActionSheet>
 	);
