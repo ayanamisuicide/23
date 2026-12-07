@@ -19,6 +19,7 @@ export type InlineTranslation = {
 	channelId: string;
 	original: string;
 	shown: string;
+	pending?: boolean;
 };
 
 const translations = new Map<string, InlineTranslation>();
@@ -105,6 +106,30 @@ function formatInline(original: string, result: TranslationResult): string {
 	return `${original}\n${lines.join('\n')}`;
 }
 
+export function showInlinePending(
+	channelId: string,
+	messageId: string,
+	original: string,
+	label: string,
+): void {
+	translations.set(messageId, {
+		channelId,
+		original,
+		shown: `${original}\n-# *${label}*`,
+		pending: true,
+	});
+	void redraw(channelId, messageId);
+}
+
+export function clearInlinePending(messageId: string): void {
+	const item = translations.get(messageId);
+
+	if (!item?.pending) return;
+
+	translations.delete(messageId);
+	void redraw(item.channelId, messageId);
+}
+
 export function showInline(
 	channelId: string,
 	messageId: string,
@@ -115,6 +140,7 @@ export function showInline(
 		channelId,
 		original,
 		shown: formatInline(original, result),
+		pending: false,
 	});
 	void redraw(channelId, messageId);
 }

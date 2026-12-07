@@ -4,10 +4,21 @@ import { format, messages } from '@unbound-app/i18n';
 import { settings } from '@unbound-app/settings';
 
 import { openTranslateSheet } from '~/components/translate-sheet';
-import { isChannelAutoTranslated, toggleChannelAutoTranslate } from '~/lib/auto-translate';
+import {
+	isChannelAutoTranslated,
+	toggleChannelAutoTranslate,
+	translateChannelHistory,
+} from '~/lib/auto-translate';
 import { getRecentContext } from '~/lib/context';
 import { translateWithAutoQuota } from '~/lib/gemini';
-import { hideInline, isInlineAvailable, isShownInline, showInline } from '~/lib/inline';
+import {
+	clearInlinePending,
+	hideInline,
+	isInlineAvailable,
+	isShownInline,
+	showInline,
+	showInlinePending,
+} from '~/lib/inline';
 import { extractMessageText, type TranslatableMessage } from '~/lib/message-extract';
 import {
 	findElement,
@@ -46,7 +57,16 @@ async function runTranslation(message: TranslatableMessage) {
 			isInlineAvailable(),
 	);
 
-	toasts.show({ title: messages.TRANSLATING });
+	if (canInline && message.id && message.channel_id) {
+		showInlinePending(
+			message.channel_id,
+			message.id,
+			message.content ?? extracted.text,
+			messages.INLINE_TRANSLATING,
+		);
+	} else {
+		toasts.show({ title: messages.TRANSLATING });
+	}
 
 	try {
 		const result = await translateWithAutoQuota(extracted.text, { contextLines });
@@ -70,6 +90,10 @@ async function runTranslation(message: TranslatableMessage) {
 			content: result.translated,
 		});
 	} catch (error) {
+		if (canInline && message.id) {
+			clearInlinePending(message.id);
+		}
+
 		toasts.show({
 			title: messages.TRANSLATE_ERROR,
 			content: error instanceof Error ? error.message : String(error),
@@ -155,12 +179,18 @@ export function patchActionSheets(): void {
 						if (currentSheetKey) ActionSheets.hideActionSheet(currentSheetKey);
 
 						const nowEnabled = toggleChannelAutoTranslate(channelId);
+						const queuedCount =
+							nowEnabled && settings.autoTranslateHistory
+								? translateChannelHistory(channelId)
+								: 0;
 
-						toasts.show({
-							title: nowEnabled
-								? messages.AUTO_TRANSLATE_ON_TOAST
-								: messages.AUTO_TRANSLATE_OFF_TOAST,
-						});
+						if (!nowEnabled || queuedCount === 0) {
+							toasts.show({
+								title: nowEnabled
+									? messages.AUTO_TRANSLATE_ON_TOAST
+									: messages.AUTO_TRANSLATE_OFF_TOAST,
+							});
+						}
 					}}
 				/>,
 			);

@@ -2,7 +2,7 @@ import { storage } from '@unbound-app/api';
 import { messages } from '@unbound-app/i18n';
 import { settings } from '@unbound-app/settings';
 
-import { recordTranslationStat } from '~/lib/stats';
+import { recordBatchTranslationStat, recordTranslationStat } from '~/lib/stats';
 import {
 	isAlreadyInTargetScript,
 	protectDiscordTokens,
@@ -34,6 +34,22 @@ export type TranslateOptions = {
 	skipStats?: boolean;
 };
 
+export type BatchInputItem = {
+	id: string;
+	text: string;
+};
+
+export type BatchTranslateOptions = {
+	targetLang?: string;
+	onModelAttempt?: (modelShortId: string, attemptIndex: number) => void;
+	onChunkTranslated?: (chunk: Map<string, TranslationResult>) => void;
+};
+
+export type BatchTranslationResult = {
+	translations: Map<string, TranslationResult>;
+	usedModel?: string;
+};
+
 export const DEFAULT_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
@@ -41,6 +57,10 @@ const MODELS_KEY = '_cachedModels';
 const MODELS_UPDATED_KEY = '_cachedModelsAt';
 const MAX_MODEL_PAGES = 5;
 const REQUEST_TIMEOUT_MS = 10_000;
+const BATCH_FAST_TIMEOUT_MS = 18_000;
+const BATCH_NORMAL_TIMEOUT_MS = 35_000;
+const BATCH_MAX_ITEMS = 20;
+const BATCH_MAX_CHARS = 4500;
 const MAX_TRANSLATION_CACHE = 120;
 const SPEED_TEST_SAMPLE = 'Hello! Everything works smoothly and fast.';
 
@@ -447,6 +467,19 @@ function isThinkingConfigError(detail: string): boolean {
 	);
 }
 
+function isGenerationConfigFallbackError(detail: string): boolean {
+	if (isThinkingConfigError(detail)) return true;
+
+	const lowered = detail.toLowerCase();
+
+	return (
+		lowered.includes('responsemimetype') ||
+		lowered.includes('response_mime_type') ||
+		lowered.includes('json mode') ||
+		lowered.includes('mime')
+	);
+}
+
 export async function fetchAndFilterModels(
 	rawApiKey: string,
 	options?: { resetCooldowns?: boolean },
@@ -567,20 +600,30 @@ async function getAvailableModelPool(apiKey: string): Promise<ModelInfo[]> {
 	return ready;
 }
 
+type GenerateContentOptions = {
+	thinkingConfig?: Record<string, unknown>;
+	responseMimeType?: string;
+	timeoutMs?: number;
+};
+
 async function requestGenerateContent(
 	apiBase: string,
 	apiKey: string,
 	shortId: string,
 	prompt: string,
-	thinkingConfig?: Record<string, unknown>,
+	options?: GenerateContentOptions,
 ): Promise<Response> {
 	const generationConfig: Record<string, unknown> = { temperature: 0.15 };
 
-	if (thinkingConfig) {
-		generationConfig.thinkingConfig = thinkingConfig;
+	if (options?.thinkingConfig) {
+		generationConfig.thinkingConfig = options.thinkingConfig;
 	}
 
-	const timeoutMs = settings.fastMode ? REQUEST_TIMEOUT_MS : 30_000;
+	if (options?.responseMimeType) {
+		generationConfig.responseMimeType = options.responseMimeType;
+	}
+
+	const timeoutMs = options?.timeoutMs ?? (settings.fastMode ? REQUEST_TIMEOUT_MS : 30_000);
 
 	return fetchWithTimeout(
 		`${apiBase}/models/${shortId}:generateContent`,
@@ -706,13 +749,9 @@ export async function translateWithAutoQuota(
 	for (const model of pool) {
 		try {
 			const thinkingConfig = buildThinkingConfig(model.shortId);
-			let res = await requestGenerateContent(
-				apiBase,
-				apiKey,
-				model.shortId,
-				prompt,
+			let res = await requestGenerateContent(apiBase, apiKey, model.shortId, prompt, {
 				thinkingConfig,
-			);
+			});
 
 			if (res.status === 429 || res.status === 503) {
 				const errBody = (await res.text()).toLowerCase();
@@ -800,4 +839,306 @@ export async function runSpeedTest(): Promise<TranslationResult> {
 		disableTwoWay: true,
 		skipStats: true,
 	});
+}
+
+function parseBatchJson(raw: string): Record<string, string> | null {
+	let cleaned = raw.trim();
+
+	if (cleaned.startsWith('```')) {
+		cleaned = cleaned
+			.replace(/^```(?:json)?\s*/i, '')
+			.replace(/\s*```$/, '')
+			.trim();
+	}
+
+	const tryParse = (candidate: string): unknown => {
+		try {
+			return JSON.parse(candidate);
+		} catch {
+			return null;
+		}
+	};
+
+	let parsed = tryParse(cleaned);
+
+	if (!parsed) {
+		const firstBrace = cleaned.indexOf('{');
+		const lastBrace = cleaned.lastIndexOf('}');
+
+		if (firstBrace !== -1 && lastBrace > firstBrace) {
+			parsed = tryParse(cleaned.slice(firstBrace, lastBrace + 1));
+		}
+	}
+
+	if (!parsed) {
+		const firstBracket = cleaned.indexOf('[');
+		const lastBracket = cleaned.lastIndexOf(']');
+
+		if (firstBracket !== -1 && lastBracket > firstBracket) {
+			parsed = tryParse(cleaned.slice(firstBracket, lastBracket + 1));
+		}
+	}
+
+	if (!parsed || typeof parsed !== 'object') return null;
+
+	const mapped: Record<string, string> = {};
+
+	if (Array.isArray(parsed)) {
+		for (let i = 0; i < parsed.length; i++) {
+			const val = parsed[i];
+
+			if (typeof val === 'string' && val.trim()) {
+				mapped[String(i)] = val.trim();
+			}
+		}
+	} else {
+		for (const [key, val] of Object.entries(parsed as Record<string, unknown>)) {
+			if (typeof val === 'string' && val.trim()) {
+				mapped[key] = val.trim();
+			}
+		}
+	}
+
+	return Object.keys(mapped).length > 0 ? mapped : null;
+}
+
+type PreparedBatchItem = {
+	id: string;
+	text: string;
+	cacheKey: string;
+	masked: string;
+	tokens: string[];
+};
+
+function chunkBatchItems(items: readonly PreparedBatchItem[]): PreparedBatchItem[][] {
+	const chunks: PreparedBatchItem[][] = [];
+	let current: PreparedBatchItem[] = [];
+	let currentChars = 0;
+
+	for (const item of items) {
+		const itemChars = item.masked.length + 12;
+
+		if (
+			current.length > 0 &&
+			(current.length >= BATCH_MAX_ITEMS || currentChars + itemChars > BATCH_MAX_CHARS)
+		) {
+			chunks.push(current);
+			current = [];
+			currentChars = 0;
+		}
+
+		current.push(item);
+		currentChars += itemChars;
+	}
+
+	if (current.length) chunks.push(current);
+
+	return chunks;
+}
+
+export async function translateBatchWithAutoQuota(
+	items: readonly BatchInputItem[],
+	options?: BatchTranslateOptions,
+): Promise<BatchTranslationResult> {
+	const apiKey = cleanApiKey(settings.apiKey);
+
+	if (!apiKey) {
+		throw new Error('Gemini API Key is not set in plugin settings.');
+	}
+
+	const targetLang = options?.targetLang?.trim() || settings.targetLang.trim() || 'Russian';
+	const translations = new Map<string, TranslationResult>();
+	const cachedChunk = new Map<string, TranslationResult>();
+	const uncached: PreparedBatchItem[] = [];
+	let cachedCount = 0;
+
+	for (const item of items) {
+		const protectedText = protectDiscordTokens(item.text);
+
+		if (!protectedText.hasTranslatable) continue;
+
+		const itemGlossary = buildGlossaryRules(item.text);
+		const cacheKey = `${targetLang}\0${settings.customPrompt}\0${itemGlossary}\0\0${item.text}`;
+		const cached = getCachedTranslation(cacheKey);
+
+		if (cached) {
+			const res: TranslationResult = { ...cached, latencyMs: 0, cached: true };
+
+			translations.set(item.id, res);
+			cachedChunk.set(item.id, res);
+			cachedCount += 1;
+			continue;
+		}
+
+		uncached.push({
+			id: item.id,
+			text: item.text,
+			cacheKey,
+			masked: protectedText.masked,
+			tokens: protectedText.tokens,
+		});
+	}
+
+	if (cachedChunk.size > 0) {
+		options?.onChunkTranslated?.(cachedChunk);
+		recordBatchTranslationStat('', 0, 0, cachedCount);
+	}
+
+	if (!uncached.length) {
+		return { translations };
+	}
+
+	const apiBase = getApiBase();
+	const timeoutMs = settings.fastMode ? BATCH_FAST_TIMEOUT_MS : BATCH_NORMAL_TIMEOUT_MS;
+	const chunks = chunkBatchItems(uncached);
+	let lastUsedModel: string | undefined;
+
+	for (const chunk of chunks) {
+		const payload: Record<string, string> = {};
+		let hasPlaceholders = false;
+
+		for (let i = 0; i < chunk.length; i++) {
+			payload[String(i)] = chunk[i].masked;
+			if (chunk[i].tokens.length) hasPlaceholders = true;
+		}
+
+		const glossaryBlock = buildGlossaryRules(chunk.map((item) => item.text).join('\n'));
+		const placeholderRule = hasPlaceholders
+			? '\nKeep placeholders like [[T0]], [[T1]] strictly unchanged.'
+			: '';
+		const prompt = [
+			settings.customPrompt,
+			`Translate EVERY value in the JSON object below into ${targetLang}.`,
+			'Messages are ordered chronologically; use neighboring messages as context for slang or short replies, but translate each key independently.',
+			'Return ONLY a valid JSON object with the exact same numeric string keys ("0", "1", ...) mapped to the translated strings. No markdown or extra text.',
+			placeholderRule.trim(),
+			glossaryBlock.trim(),
+			'',
+			JSON.stringify(payload),
+		]
+			.filter(Boolean)
+			.join('\n');
+
+		const pool = await getAvailableModelPool(apiKey);
+		const startedAt = Date.now();
+		let lastError = 'Batch translation failed';
+		let networkFailures = 0;
+		let attemptIndex = 0;
+		let chunkDone = false;
+
+		for (const model of pool) {
+			try {
+				options?.onModelAttempt?.(model.shortId, attemptIndex);
+				attemptIndex += 1;
+				const thinkingConfig = buildThinkingConfig(model.shortId);
+				let res = await requestGenerateContent(apiBase, apiKey, model.shortId, prompt, {
+					thinkingConfig,
+					responseMimeType: 'application/json',
+					timeoutMs,
+				});
+
+				if (res.status === 429 || res.status === 503) {
+					const errBody = (await res.text()).toLowerCase();
+					const isDaily = errBody.includes('perday') || errBody.includes('daily');
+
+					cooldownMap[model.shortId] = Date.now() + (isDaily ? 30 * 60 * 1000 : 65 * 1000);
+					lastError = `Quota exceeded for ${model.shortId} (${res.status})`;
+					continue;
+				}
+
+				if (!res.ok) {
+					let { detail, fatal } = await readApiError(res);
+
+					if (res.status === 400 && isGenerationConfigFallbackError(detail)) {
+						res = await requestGenerateContent(apiBase, apiKey, model.shortId, prompt, {
+							timeoutMs,
+						});
+
+						if (!res.ok) {
+							({ detail, fatal } = await readApiError(res));
+						}
+					}
+
+					if (!res.ok) {
+						if (fatal) {
+							throw new Error(detail);
+						}
+
+						cooldownMap[model.shortId] = Date.now() + 10 * 60 * 1000;
+						lastError = `${model.shortId}: ${detail}`;
+						continue;
+					}
+				}
+
+				const data = (await res.json()) as {
+					candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[];
+				};
+				const parts = data.candidates?.[0]?.content?.parts ?? [];
+				const rawText = parts
+					.filter((part) => !part.thought)
+					.map((part) => part.text ?? '')
+					.join('')
+					.trim();
+
+				const parsed = rawText ? parseBatchJson(rawText) : null;
+
+				if (!parsed) {
+					lastError = `${model.shortId}: invalid batch JSON`;
+					continue;
+				}
+
+				const latencyMs = Math.max(1, Date.now() - startedAt);
+				const chunkMap = new Map<string, TranslationResult>();
+
+				for (let i = 0; i < chunk.length; i++) {
+					const rawTranslated = parsed[String(i)];
+
+					if (!rawTranslated) continue;
+
+					const item = chunk[i];
+					const translated = restoreDiscordTokens(rawTranslated, item.tokens);
+					const entry = { translated, usedModel: model.shortId, targetLang };
+
+					setCachedTranslation(item.cacheKey, entry);
+
+					const result: TranslationResult = { ...entry, latencyMs, cached: false };
+
+					translations.set(item.id, result);
+					chunkMap.set(item.id, result);
+				}
+
+				if (chunkMap.size > 0) {
+					lastUsedModel = model.shortId;
+					recordBatchTranslationStat(model.shortId, latencyMs, chunkMap.size, 0);
+					options?.onChunkTranslated?.(chunkMap);
+				}
+
+				chunkDone = true;
+				break;
+			} catch (error) {
+				if (error instanceof Error && error.message.startsWith('HTTP ')) {
+					throw error;
+				}
+
+				if (isAbortError(error)) {
+					cooldownMap[model.shortId] = Date.now() + 60 * 1000;
+					lastError = `${model.shortId}: timeout`;
+					continue;
+				}
+
+				lastError = error instanceof Error ? error.message : String(error);
+				networkFailures += 1;
+
+				if (networkFailures >= 2) {
+					throw new Error(`Network error: ${lastError}`);
+				}
+			}
+		}
+
+		if (!chunkDone) {
+			throw new Error(`Batch translation failed. Last error: ${lastError}`);
+		}
+	}
+
+	return { translations, usedModel: lastUsedModel };
 }

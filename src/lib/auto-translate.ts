@@ -1,24 +1,148 @@
-import { flux } from '@unbound-app/api';
+import { flux, toasts } from '@unbound-app/api';
+import { format, messages } from '@unbound-app/i18n';
 import { settings } from '@unbound-app/settings';
 
 import { getRecentContext } from '~/lib/context';
-import { cleanApiKey, translateWithAutoQuota } from '~/lib/gemini';
-import { isInlineAvailable, isShownInline, showInline } from '~/lib/inline';
+import {
+	cleanApiKey,
+	translateBatchWithAutoQuota,
+	translateWithAutoQuota,
+	type BatchInputItem,
+	type TranslationResult,
+} from '~/lib/gemini';
+import {
+	clearInlinePending,
+	isInlineAvailable,
+	isShownInline,
+	showInline,
+	showInlinePending,
+} from '~/lib/inline';
 import { hasTranslatableText, isAlreadyInTargetScript } from '~/lib/text-guard';
 
 type QueueItem = {
 	channelId: string;
 	messageId: string;
+	rawContent: string;
 	content: string;
 };
 
+type RawChatMessage = {
+	id?: string;
+	content?: string;
+	author?: {
+		id?: string;
+		bot?: boolean;
+	};
+};
+
+type MessageCollection =
+	| RawChatMessage[]
+	| {
+			_array?: RawChatMessage[];
+			toArray?: () => RawChatMessage[];
+	  };
+
+type MessageStoreLike = {
+	getMessages?: (channelId: string) => MessageCollection | undefined;
+};
+
+type LoadMessagesAction = {
+	channelId?: string;
+	messages?: RawChatMessage[];
+	isBefore?: boolean;
+	isAfter?: boolean;
+};
+
+type PreparedHistoryItem = BatchInputItem & {
+	rawContent: string;
+};
+
+type BatchJob = {
+	channelId: string;
+	items: PreparedHistoryItem[];
+};
+
+type ActiveToastHandle = ReturnType<typeof toasts.show>;
+
+const BATCH_TOAST_ID = 'gemini-chat-batch';
 const MAX_CONCURRENT = 2;
 const MAX_QUEUE = 10;
+const MAX_ATTEMPTED_CACHE = 1000;
+const RENDER_WAVE_SIZE = 4;
+const RENDER_WAVE_DELAY_MS = 25;
+const PROGRESS_TICK_MS = 400;
 
-let unsubscribe: (() => void) | undefined;
+let unsubscribes: (() => void)[] = [];
+let channelSelectTimer: ReturnType<typeof setTimeout> | undefined;
+let startupTimer: ReturnType<typeof setTimeout> | undefined;
+let progressTimer: ReturnType<typeof setInterval> | undefined;
+let activeBatchToast: ActiveToastHandle | undefined;
+let activeBatchChannelId: string | undefined;
 let activeCount = 0;
+let batchRunning = false;
 const queue: QueueItem[] = [];
+const batchQueue: BatchJob[] = [];
 const inFlight = new Set<string>();
+const attemptedHistory = new Set<string>();
+
+function getBatchLimit(): number {
+	const parsed = Number.parseInt(settings.autoTranslateBatchSize ?? '20', 10);
+
+	if (!Number.isFinite(parsed)) return 20;
+
+	return Math.min(30, Math.max(10, parsed));
+}
+
+function compareSnowflake(a: string, b: string): number {
+	if (a.length !== b.length) return a.length - b.length;
+	if (a < b) return -1;
+	if (a > b) return 1;
+
+	return 0;
+}
+
+function rememberAttempted(key: string): void {
+	if (attemptedHistory.size >= MAX_ATTEMPTED_CACHE) {
+		const oldest = attemptedHistory.values().next().value;
+
+		if (oldest !== undefined) {
+			attemptedHistory.delete(oldest);
+		}
+	}
+
+	attemptedHistory.add(key);
+}
+
+function toMessageArray(collection: MessageCollection | undefined): RawChatMessage[] {
+	if (!collection) return [];
+	if (Array.isArray(collection)) return collection;
+	if (Array.isArray(collection._array)) return collection._array;
+	if (typeof collection.toArray === 'function') {
+		const arr = collection.toArray();
+
+		return Array.isArray(arr) ? arr : [];
+	}
+
+	return [];
+}
+
+function readChannelMessages(channelId: string): RawChatMessage[] {
+	try {
+		const store = flux.getStore('Message') as unknown as MessageStoreLike | undefined;
+
+		return toMessageArray(store?.getMessages?.(channelId));
+	} catch {
+		return [];
+	}
+}
+
+function getCurrentUserId(): string | undefined {
+	try {
+		return flux.getStore('User').getCurrentUser()?.id;
+	} catch {
+		return undefined;
+	}
+}
 
 export function isChannelAutoTranslated(channelId: string): boolean {
 	return (settings.autoTranslateChannels ?? []).includes(channelId);
@@ -37,6 +161,22 @@ export function toggleChannelAutoTranslate(channelId: string): boolean {
 	}
 
 	settings.autoTranslateChannels = [...next];
+
+	if (!enabled) {
+		if (activeBatchChannelId === channelId) {
+			stopProgressIndicator(true);
+		}
+
+		for (let i = batchQueue.length - 1; i >= 0; i--) {
+			if (batchQueue[i].channelId === channelId) {
+				for (const item of batchQueue[i].items) {
+					inFlight.delete(item.id);
+				}
+
+				batchQueue.splice(i, 1);
+			}
+		}
+	}
 
 	return enabled;
 }
@@ -76,6 +216,280 @@ export function getChannelLabel(channelId: string): { title: string; subtitle: s
 	return { title: `Channel ${channelId}`, subtitle: channelId };
 }
 
+function applyChunkStaggered(
+	channelId: string,
+	originals: ReadonlyMap<string, string>,
+	chunk: Map<string, TranslationResult>,
+): void {
+	const entries = [...chunk.entries()];
+
+	if (!entries.length) return;
+
+	let offset = 0;
+
+	const step = () => {
+		if (!isInlineAvailable() || !isChannelAutoTranslated(channelId)) return;
+
+		const slice = entries.slice(offset, offset + RENDER_WAVE_SIZE);
+
+		for (const [messageId, result] of slice) {
+			const original = originals.get(messageId);
+
+			if (original !== undefined) {
+				showInline(channelId, messageId, original, result);
+			}
+		}
+
+		offset += RENDER_WAVE_SIZE;
+
+		if (offset < entries.length) {
+			setTimeout(step, RENDER_WAVE_DELAY_MS);
+		}
+	};
+
+	step();
+}
+
+function filterEligibleBatchItems(
+	rawMessages: readonly RawChatMessage[],
+	targetLang: string,
+	limit: number,
+): PreparedHistoryItem[] {
+	const currentUserId = getCurrentUserId();
+	const deduped = new Map<string, RawChatMessage>();
+
+	for (const msg of rawMessages) {
+		if (msg?.id && !deduped.has(msg.id)) {
+			deduped.set(msg.id, msg);
+		}
+	}
+
+	const sorted = [...deduped.values()].sort((a, b) =>
+		compareSnowflake(a.id ?? '', b.id ?? ''),
+	);
+
+	const pickedNewestFirst: PreparedHistoryItem[] = [];
+
+	for (let i = sorted.length - 1; i >= 0 && pickedNewestFirst.length < limit; i--) {
+		const msg = sorted[i];
+		const id = msg.id;
+		const rawContent = msg.content ?? '';
+		const content = rawContent.trim();
+
+		if (!id || !content) continue;
+		if (isShownInline(id) || inFlight.has(id)) continue;
+
+		const attemptKey = `${targetLang}:${id}`;
+
+		if (attemptedHistory.has(attemptKey)) continue;
+		if (settings.skipBotMessages && msg.author?.bot) continue;
+		if (currentUserId && msg.author?.id === currentUserId) continue;
+
+		if (!hasTranslatableText(content) || isAlreadyInTargetScript(content, targetLang)) {
+			rememberAttempted(attemptKey);
+			continue;
+		}
+
+		pickedNewestFirst.push({ id, text: content, rawContent });
+	}
+
+	return pickedNewestFirst.reverse();
+}
+
+function stopProgressIndicator(closeToast: boolean): void {
+	if (progressTimer) {
+		clearInterval(progressTimer);
+		progressTimer = undefined;
+	}
+
+	if (closeToast && activeBatchToast) {
+		activeBatchToast.close();
+		activeBatchToast = undefined;
+	}
+}
+
+function drainBatchQueue(): void {
+	if (batchRunning || !batchQueue.length) return;
+
+	const job = batchQueue.shift();
+
+	if (!job) return;
+
+	if (!isInlineAvailable() || !isChannelAutoTranslated(job.channelId)) {
+		for (const item of job.items) {
+			inFlight.delete(item.id);
+		}
+
+		drainBatchQueue();
+
+		return;
+	}
+
+	const targetLang = settings.targetLang.trim() || 'Russian';
+	const totalCount = job.items.length;
+	const originals = new Map<string, string>(
+		job.items.map((item) => [item.id, item.rawContent]),
+	);
+	const startedAt = Date.now();
+	let completedCount = 0;
+	let visualProgress = 0.08;
+
+	batchRunning = true;
+	activeBatchChannelId = job.channelId;
+
+	stopProgressIndicator(false);
+	const toast = toasts.show({
+		id: BATCH_TOAST_ID,
+		icon: 'LanguageIcon',
+		title: format('AUTO_TRANSLATE_PROGRESS_TITLE', { done: 0, total: totalCount }),
+		content: messages.AUTO_TRANSLATE_PICKING_MODEL,
+		progress: visualProgress,
+	});
+
+	activeBatchToast = toast;
+	progressTimer = setInterval(() => {
+		if (!isChannelAutoTranslated(job.channelId)) {
+			stopProgressIndicator(true);
+
+			return;
+		}
+
+		const ceiling = completedCount > 0 ? Math.min(0.95, (completedCount + 0.85) / totalCount) : 0.85;
+
+		if (visualProgress < ceiling) {
+			visualProgress = Math.min(ceiling, visualProgress + 0.045);
+			toast.update({ progress: visualProgress });
+		}
+	}, PROGRESS_TICK_MS);
+
+	void translateBatchWithAutoQuota(job.items, {
+		targetLang,
+		onModelAttempt: (modelShortId, attemptIndex) => {
+			if (!isChannelAutoTranslated(job.channelId)) return;
+
+			toast.update({
+				content:
+					attemptIndex === 0
+						? format('AUTO_TRANSLATE_USING_MODEL', { model: modelShortId })
+						: format('AUTO_TRANSLATE_RETRY_MODEL', { model: modelShortId }),
+			});
+		},
+		onChunkTranslated: (chunk) => {
+			completedCount = Math.min(totalCount, completedCount + chunk.size);
+			visualProgress = Math.max(visualProgress, Math.min(0.95, completedCount / totalCount));
+
+			for (const messageId of chunk.keys()) {
+				rememberAttempted(`${targetLang}:${messageId}`);
+			}
+
+			if (isChannelAutoTranslated(job.channelId)) {
+				toast.update({
+					title: format('AUTO_TRANSLATE_PROGRESS_TITLE', {
+						done: completedCount,
+						total: totalCount,
+					}),
+					progress: visualProgress,
+				});
+			}
+
+			applyChunkStaggered(job.channelId, originals, chunk);
+		},
+	})
+		.then((res) => {
+			stopProgressIndicator(false);
+
+			if (!isChannelAutoTranslated(job.channelId)) {
+				toast.close();
+
+				return;
+			}
+
+			const model = res.usedModel ?? [...res.translations.values()][0]?.usedModel;
+
+			if (res.translations.size > 0 && model) {
+				const sec = ((Date.now() - startedAt) / 1000).toFixed(1);
+
+				toast.update({
+					title: format('AUTO_TRANSLATE_BATCH_DONE', {
+						count: res.translations.size,
+						model,
+					}),
+					content: res.usedModel
+						? format('AUTO_TRANSLATE_BATCH_TIME', { sec })
+						: messages.AUTO_TRANSLATE_FROM_CACHE,
+					progress: undefined,
+					duration: res.usedModel ? 2600 : 2000,
+				});
+			} else {
+				toast.close();
+			}
+		})
+		.catch((error: unknown) => {
+			stopProgressIndicator(false);
+
+			const detail = error instanceof Error ? error.message : String(error);
+
+			logger.warn(`History batch auto-translate failed for ${job.channelId}: ${detail}`);
+
+			if (isChannelAutoTranslated(job.channelId)) {
+				toast.update({
+					title: messages.TRANSLATE_ERROR,
+					content: detail,
+					progress: undefined,
+					duration: 4000,
+				});
+			} else {
+				toast.close();
+			}
+		})
+		.finally(() => {
+			stopProgressIndicator(false);
+			if (activeBatchToast === toast) {
+				activeBatchToast = undefined;
+			}
+
+			activeBatchChannelId = undefined;
+
+			for (const item of job.items) {
+				inFlight.delete(item.id);
+			}
+
+			batchRunning = false;
+			drainBatchQueue();
+		});
+}
+
+export function translateChannelHistory(
+	channelId: string,
+	options?: {
+		rawMessages?: readonly RawChatMessage[];
+	},
+): number {
+	if (!channelId || !isChannelAutoTranslated(channelId)) return 0;
+	if (!isInlineAvailable() || !cleanApiKey(settings.apiKey)) return 0;
+
+	const targetLang = settings.targetLang.trim() || 'Russian';
+	const source = options?.rawMessages ?? readChannelMessages(channelId);
+
+	if (!source.length) return 0;
+
+	const items = filterEligibleBatchItems(source, targetLang, getBatchLimit());
+
+	if (!items.length) return 0;
+
+	for (const item of items) {
+		inFlight.add(item.id);
+	}
+
+	batchQueue.push({
+		channelId,
+		items,
+	});
+	drainBatchQueue();
+
+	return items.length;
+}
+
 function drainQueue(): void {
 	while (activeCount < MAX_CONCURRENT && queue.length > 0) {
 		const item = queue.shift();
@@ -84,15 +498,30 @@ function drainQueue(): void {
 
 		activeCount += 1;
 
+		const targetLang = settings.targetLang.trim() || 'Russian';
 		const contextLines = getRecentContext(item.channelId, item.messageId);
+
+		if (isInlineAvailable() && isChannelAutoTranslated(item.channelId)) {
+			showInlinePending(
+				item.channelId,
+				item.messageId,
+				item.rawContent,
+				messages.INLINE_TRANSLATING,
+			);
+		}
 
 		void translateWithAutoQuota(item.content, { disableTwoWay: true, contextLines })
 			.then((result) => {
+				rememberAttempted(`${targetLang}:${item.messageId}`);
+
 				if (isInlineAvailable() && isChannelAutoTranslated(item.channelId)) {
-					showInline(item.channelId, item.messageId, item.content, result);
+					showInline(item.channelId, item.messageId, item.rawContent, result);
+				} else {
+					clearInlinePending(item.messageId);
 				}
 			})
 			.catch((error: unknown) => {
+				clearInlinePending(item.messageId);
 				logger.warn(
 					`Auto-translate skipped for ${item.messageId}: ${
 						error instanceof Error ? error.message : String(error)
@@ -122,41 +551,105 @@ function enqueue(item: QueueItem): void {
 }
 
 export function startAutoTranslate(): void {
-	if (unsubscribe) return;
+	if (unsubscribes.length) return;
 
-	unsubscribe = flux.onAction('MESSAGE_CREATE', ({ channelId, message, optimistic }) => {
+	const unsubCreate = flux.onAction('MESSAGE_CREATE', ({ channelId, message, optimistic }) => {
 		if (optimistic || !channelId || !isChannelAutoTranslated(channelId)) return;
 		if (!isInlineAvailable() || !cleanApiKey(settings.apiKey)) return;
 
 		const messageId = message?.id;
-		const content = message?.content?.trim();
+		const rawContent = message?.content ?? '';
+		const content = rawContent.trim();
 
 		if (!messageId || !content) return;
 		if (isShownInline(messageId) || inFlight.has(messageId)) return;
 
 		if (settings.skipBotMessages && message.author?.bot) return;
 
-		try {
-			const me = flux.getStore('User').getCurrentUser();
+		const currentUserId = getCurrentUserId();
 
-			if (me?.id && message.author?.id === me.id) return;
-		} catch {
-			// Ignore if UserStore is unavailable.
-		}
-
+		if (currentUserId && message.author?.id === currentUserId) return;
 		if (!hasTranslatableText(content)) return;
 
 		const targetLang = settings.targetLang.trim() || 'Russian';
 
 		if (isAlreadyInTargetScript(content, targetLang)) return;
 
-		enqueue({ channelId, messageId, content });
+		enqueue({ channelId, messageId, rawContent, content });
 	});
+
+	const unsubSelect = flux.onAction('CHANNEL_SELECT', ({ channelId }) => {
+		if (channelSelectTimer) {
+			clearTimeout(channelSelectTimer);
+			channelSelectTimer = undefined;
+		}
+
+		if (!channelId || !settings.autoTranslateHistory || !isChannelAutoTranslated(channelId)) {
+			return;
+		}
+
+		channelSelectTimer = setTimeout(() => {
+			channelSelectTimer = undefined;
+			translateChannelHistory(channelId);
+		}, 180);
+	});
+
+	const unsubLoad = flux.onAction('LOAD_MESSAGES_SUCCESS', (rawAction) => {
+		const action = rawAction as unknown as LoadMessagesAction;
+		const channelId = action.channelId;
+
+		if (!channelId || !isChannelAutoTranslated(channelId)) return;
+
+		const isScrollChunk = Boolean(action.isBefore || action.isAfter);
+
+		if (isScrollChunk) {
+			if (!settings.autoTranslateOnScroll) return;
+		} else if (!settings.autoTranslateHistory) {
+			return;
+		}
+
+		const chunkMessages = Array.isArray(action.messages) ? action.messages : undefined;
+
+		translateChannelHistory(channelId, { rawMessages: chunkMessages });
+	});
+
+	unsubscribes = [unsubCreate, unsubSelect, unsubLoad];
+
+	startupTimer = setTimeout(() => {
+		startupTimer = undefined;
+
+		if (!settings.autoTranslateHistory) return;
+
+		const activeChannel = getCurrentChannelId();
+
+		if (activeChannel && isChannelAutoTranslated(activeChannel)) {
+			translateChannelHistory(activeChannel);
+		}
+	}, 1200);
 }
 
 export function stopAutoTranslate(): void {
-	unsubscribe?.();
-	unsubscribe = undefined;
+	for (const unsub of unsubscribes) {
+		unsub();
+	}
+
+	unsubscribes = [];
+
+	if (channelSelectTimer) {
+		clearTimeout(channelSelectTimer);
+		channelSelectTimer = undefined;
+	}
+
+	if (startupTimer) {
+		clearTimeout(startupTimer);
+		startupTimer = undefined;
+	}
+
+	stopProgressIndicator(true);
+	activeBatchChannelId = undefined;
 	queue.length = 0;
+	batchQueue.length = 0;
 	inFlight.clear();
+	attemptedHistory.clear();
+	batchRunning = false;
 }

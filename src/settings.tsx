@@ -9,6 +9,7 @@ import {
 	getChannelLabel,
 	getCurrentChannelId,
 	toggleChannelAutoTranslate,
+	translateChannelHistory,
 } from '~/lib/auto-translate';
 import {
 	cleanApiKey,
@@ -118,6 +119,9 @@ export function SettingsPanel() {
 	const showModelTag = useSetting('showModelTag');
 	const autoTranslateChannels = useSetting('autoTranslateChannels');
 	const skipBotMessages = useSetting('skipBotMessages');
+	const autoTranslateHistory = useSetting('autoTranslateHistory');
+	const autoTranslateOnScroll = useSetting('autoTranslateOnScroll');
+	const autoTranslateBatchSize = useSetting('autoTranslateBatchSize');
 	const customPrompt = useSetting('customPrompt');
 
 	const [tab, setTab] = useState<SettingsTab>('general');
@@ -245,7 +249,14 @@ export function SettingsPanel() {
 		}
 
 		toggleChannelAutoTranslate(channelId);
-		toasts.show({ title: messages.AUTO_TRANSLATE_ON_TOAST });
+
+		const queuedCount = settings.autoTranslateHistory
+			? translateChannelHistory(channelId)
+			: 0;
+
+		if (queuedCount === 0) {
+			toasts.show({ title: messages.AUTO_TRANSLATE_ON_TOAST });
+		}
 	}
 
 	async function handleUpdatePress() {
@@ -777,6 +788,37 @@ export function SettingsPanel() {
 
 					<ui.Section title={messages.SECTION_AUTO_TRANSLATE}>
 						{[
+							<ui.SwitchRow
+								key='__auto_history'
+								icon={clockIcon}
+								label={messages.AUTO_TRANSLATE_HISTORY}
+								subLabel={messages.AUTO_TRANSLATE_HISTORY_SUB}
+								value={autoTranslateHistory}
+								onValueChange={(value) => (settings.autoTranslateHistory = value)}
+							/>,
+							<ui.SwitchRow
+								key='__auto_scroll'
+								icon={refreshIcon}
+								label={messages.AUTO_TRANSLATE_ON_SCROLL}
+								subLabel={messages.AUTO_TRANSLATE_ON_SCROLL_SUB}
+								value={autoTranslateOnScroll}
+								onValueChange={(value) => (settings.autoTranslateOnScroll = value)}
+							/>,
+							<ui.SegmentedRow
+								key='__batch_size'
+								label={messages.AUTO_TRANSLATE_BATCH_SIZE}
+								subLabel={messages.AUTO_TRANSLATE_BATCH_SIZE_SUB}
+								value={autoTranslateBatchSize}
+								options={[
+									{ value: '10', label: messages.BATCH_10 },
+									{ value: '20', label: messages.BATCH_20 },
+									{ value: '30', label: messages.BATCH_30 },
+								]}
+								onChange={(value) =>
+									(settings.autoTranslateBatchSize =
+										value as typeof autoTranslateBatchSize)
+								}
+							/>,
 							<ui.SwitchRow
 								key='__skip_bots'
 								icon={robotIcon}

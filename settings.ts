@@ -79,6 +79,23 @@ export default defineSettings({
 		default: true,
 		hidden: true,
 	}),
+	autoTranslateHistory: setting.boolean({
+		default: true,
+		hidden: true,
+	}),
+	autoTranslateOnScroll: setting.boolean({
+		default: true,
+		hidden: true,
+	}),
+	autoTranslateBatchSize: setting.choice({
+		default: '20',
+		hidden: true,
+		options: {
+			'10': 'BATCH_10',
+			'20': 'BATCH_20',
+			'30': 'BATCH_30',
+		},
+	}),
 	customPrompt: setting.string({
 		displayAs: 'multiline',
 		default:

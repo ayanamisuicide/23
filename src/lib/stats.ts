@@ -91,6 +91,32 @@ export function recordTranslationStat(
 	}
 }
 
+export function recordBatchTranslationStat(
+	usedModel: string,
+	latencyMs: number,
+	translatedCount: number,
+	cachedCount: number,
+): void {
+	if (translatedCount <= 0 && cachedCount <= 0) return;
+
+	try {
+		const stats = readRawStats();
+
+		stats.total += Math.max(0, translatedCount) + Math.max(0, cachedCount);
+		stats.cacheHits += Math.max(0, cachedCount);
+
+		if (translatedCount > 0 && usedModel) {
+			stats.apiCount += 1;
+			stats.totalLatencyMs += Math.max(0, latencyMs);
+			stats.models[usedModel] = (stats.models[usedModel] ?? 0) + 1;
+		}
+
+		saveRawStats(stats);
+	} catch {
+		// Never fail translation if stats persistence errors.
+	}
+}
+
 export function resetTranslationStats(): void {
 	saveRawStats({ ...EMPTY_STATS, models: {} });
 }
