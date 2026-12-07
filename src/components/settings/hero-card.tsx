@@ -12,6 +12,8 @@ type SettingsHeroProps = {
 	hasKey: boolean;
 	models: readonly ModelInfo[];
 	enabledModels: readonly ModelInfo[];
+	dailyUsageToday: number;
+	resetInLabel: string;
 	updateInfo: UpdateInfo | null;
 	syncing: boolean;
 	updating: boolean;
@@ -27,6 +29,8 @@ export function SettingsHero({
 	hasKey,
 	models,
 	enabledModels,
+	dailyUsageToday,
+	resetInLabel,
 	updateInfo,
 	syncing,
 	updating,
@@ -106,6 +110,19 @@ export function SettingsHero({
 							>
 								{statusText}
 							</Discord.Text>
+
+							{hasKey ? (
+								<Discord.Text
+									variant='text-xs/normal'
+									color='text-muted'
+									style={{ marginTop: 2 }}
+								>
+									{format('HERO_QUOTA_TODAY', {
+										used: dailyUsageToday,
+										reset: resetInLabel,
+									})}
+								</Discord.Text>
+							) : null}
 						</View>
 					</Discord.Stack>
 
@@ -138,12 +155,19 @@ export function SettingsHero({
 				</Discord.Stack>
 			</Discord.Card>
 
-			<Discord.Stack direction='horizontal' spacing={8}>
+			<Discord.Stack direction='horizontal' spacing={6}>
 				<Discord.Button
 					variant={tab === 'general' ? 'primary' : 'secondary'}
 					size='sm'
 					text={messages.TAB_GENERAL}
 					onPress={() => onSelectTab('general')}
+					style={{ flex: 1 }}
+				/>
+				<Discord.Button
+					variant={tab === 'chats' ? 'primary' : 'secondary'}
+					size='sm'
+					text={messages.TAB_CHATS}
+					onPress={() => onSelectTab('chats')}
 					style={{ flex: 1 }}
 				/>
 				<Discord.Button

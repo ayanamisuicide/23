@@ -1,4 +1,12 @@
-export type ModelTier = 'ultra' | 'pro' | 'thinking' | 'flash' | 'lite' | 'nano' | 'other';
+export type ModelTier =
+	| 'ultra'
+	| 'pro'
+	| 'thinking'
+	| 'flash'
+	| 'lite'
+	| 'gemma'
+	| 'nano'
+	| 'other';
 
 export type ModelInfo = {
 	name: string;
@@ -13,95 +21,25 @@ export type RawModel = {
 	supportedGenerationMethods?: string[];
 };
 
-const BLOCKED_VARIANT_TOKENS = [
-	'image',
-	'imagen',
-	'tts',
-	'audio',
-	'live',
-	'veo',
-	'embedding',
-	'robotics',
-	'computer-use',
-	'aqa',
-	'hydrogen',
-] as const;
-
-type AllowedSlot = {
-	key: string;
-	preferLatest?: boolean;
-	match: (id: string) => boolean;
-};
-
-// Ordered strictly from strongest to weakest as requested.
-const ALLOWED_MODEL_SLOTS: readonly AllowedSlot[] = [
-	{
-		key: '3.8-flash',
-		match: (id) =>
-			!id.includes('lite') &&
-			/^gemini-3\.8-flash(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id),
-	},
-	{
-		key: 'flash-latest',
-		preferLatest: true,
-		match: (id) => id === 'gemini-flash-latest',
-	},
-	{
-		key: '3.7-latest',
-		preferLatest: true,
-		match: (id) =>
-			!id.includes('lite') &&
-			!id.includes('pro') &&
-			(/^gemini-3\.7-(?:flash-)?(?:latest|preview|exp)(?:-[\w-]+)?$/.test(id) ||
-				id === 'gemini-3.7-flash'),
-	},
-	{
-		key: 'flash-lite-latest',
-		preferLatest: true,
-		match: (id) => id === 'gemini-flash-lite-latest',
-	},
-	{
-		key: '3.6-flash',
-		match: (id) =>
-			!id.includes('lite') &&
-			/^gemini-3\.6-flash(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id),
-	},
-	{
-		key: '3.5-flash',
-		match: (id) =>
-			!id.includes('lite') &&
-			/^gemini-3\.5-flash(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id),
-	},
-	{
-		key: '3.5-flash-lite',
-		match: (id) =>
-			/^gemini-3\.5-flash-lite(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id),
-	},
-	{
-		key: '3.1-flash-lite',
-		match: (id) =>
-			/^gemini-3\.1-flash-lite(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id),
-	},
-	{
-		key: '2.5-flash',
-		match: (id) =>
-			!id.includes('lite') &&
-			/^gemini-2\.5-flash(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id),
-	},
-	{
-		key: '2.5-flash-lite',
-		match: (id) =>
-			/^gemini-2\.5-flash-lite(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id),
-	},
-];
+const EXCLUDED_MODEL_RE =
+	/(?:^|-)(?:tts|image|imagen|veo|lyria|embedding|aqa|robotics|transcribe|audio|live|computer-use|deep-research|hydrogen)(?:-|$)/i;
 
 export function cleanApiKey(raw: string): string {
 	return raw.trim().replace(/^["']+|["']+$/g, '');
 }
 
+export function isTextChatModel(shortId: string): boolean {
+	const id = shortId.toLowerCase();
+
+	if (!id.startsWith('gemini-') && !id.startsWith('gemma-')) return false;
+
+	return !EXCLUDED_MODEL_RE.test(id);
+}
+
 export function getModelTier(shortId: string): ModelTier {
 	const id = shortId.toLowerCase();
 
+	if (id.startsWith('gemma-')) return 'gemma';
 	if (id.includes('ultra')) return 'ultra';
 	if (id.includes('pro')) return 'pro';
 	if (id.includes('thinking')) return 'thinking';
@@ -112,106 +50,84 @@ export function getModelTier(shortId: string): ModelTier {
 	return 'other';
 }
 
-function isCleanTextModel(shortId: string): boolean {
-	const id = shortId.toLowerCase();
-
-	return !BLOCKED_VARIANT_TOKENS.some((token) => id.includes(token));
-}
-
 export function extractVersion(shortId: string): number | null {
-	const match = shortId.toLowerCase().match(/gemini-(\d+)(?:\.(\d+))?/);
+	const match = shortId.toLowerCase().match(/(?:gemini|gemma)-(\d+)(?:\.(\d+))?/);
 
 	if (!match) return null;
 
 	return Number.parseFloat(`${match[1]}.${match[2] ?? '0'}`);
 }
 
-function extractSnapshotBonus(shortId: string): number {
-	const id = shortId.toLowerCase();
-	const monthYear = id.match(/-(\d{2})-(\d{4})$/);
+export function getModelRank(shortId: string): number {
+	const lower = shortId.toLowerCase();
+	const isPreview = /(?:^|-)(?:preview|exp|experimental)(?:-|$)/.test(lower);
+	const isLatestAlias = /-latest$/.test(lower);
+	const stabilityBonus = (isPreview ? -2 : 0) + (isLatestAlias ? -3 : 0);
 
-	if (monthYear) {
-		return (Number(monthYear[2]) * 100 + Number(monthYear[1])) / 1_000_000;
+	if (lower.startsWith('gemini-')) {
+		const verMatch = /^gemini-(\d+(?:\.\d+)?)/.exec(lower);
+		const version = verMatch ? Number.parseFloat(verMatch[1]) : 0;
+		const isLite = /(?:^|-)lite(?:-|$)/.test(lower);
+		const isFlash = /(?:^|-)flash(?:-|$)/.test(lower);
+		const isPro = /(?:^|-)(?:pro|ultra)(?:-|$)/.test(lower);
+		const isGen4Top = version >= 4 && !isFlash && !isLite;
+
+		if (isGen4Top || isPro) {
+			const tierBonus = /(?:ultra|argon|carbon|neon)/.test(lower) ? 30 : isPro ? 25 : 20;
+
+			return 50_000 + Math.round(version * 100) + tierBonus + stabilityBonus;
+		}
+
+		if (isFlash && !isLite) {
+			return 40_000 + Math.round(version * 100) + stabilityBonus;
+		}
+
+		if (isLite) {
+			return 30_000 + Math.round(version * 100) + stabilityBonus;
+		}
+
+		return 25_000 + Math.round(version * 100) + stabilityBonus;
 	}
 
-	const monthDay = id.match(/-(\d{2})-(\d{2})$/);
+	if (lower.startsWith('gemma-')) {
+		const verMatch = /^gemma-(\d+(?:\.\d+)?)/.exec(lower);
+		const version = verMatch ? Number.parseFloat(verMatch[1]) : 0;
+		const paramMatch = /-(\d+)b(?:-|$)/.exec(lower);
+		const params = paramMatch ? Number.parseInt(paramMatch[1], 10) : 0;
 
-	if (monthDay) {
-		return (Number(monthDay[1]) * 100 + Number(monthDay[2])) / 100_000;
+		return 10_000 + Math.round(version * 1000) + params + stabilityBonus;
 	}
 
-	const rev = id.match(/-(\d{3})$/);
-
-	if (rev) {
-		return Number(rev[1]) / 10_000;
-	}
-
-	return 0;
-}
-
-function scoreCandidateInSlot(shortId: string, preferLatest = false): number {
-	const id = shortId.toLowerCase();
-	const isPreview = id.includes('preview');
-	const isExp = id.includes('exp');
-	const isLatest = id.includes('latest');
-	const hasDateOrRev = /-(?:\d{2}-\d{2}|\d{2}-\d{4}|\d{4}|\d{3})$/.test(id);
-
-	let score = 0;
-
-	if (preferLatest && isLatest) score = 20;
-	else if (!isPreview && !isExp && !hasDateOrRev && !isLatest) score = 15;
-	else if (isLatest) score = 12;
-	else if (!isPreview && !isExp) score = 10;
-	else if (isPreview) score = 5;
-	else score = 1;
-
-	return score + extractSnapshotBonus(id);
+	return 1_000 + stabilityBonus;
 }
 
 export function rankModels(models: readonly Omit<ModelInfo, 'tier'>[]): ModelInfo[] {
-	const clean = models.filter((model) => isCleanTextModel(model.shortId));
-	const picked: ModelInfo[] = [];
-	const usedIds = new Set<string>();
+	const seen = new Set<string>();
+	const unique: ModelInfo[] = [];
 
-	for (const slot of ALLOWED_MODEL_SLOTS) {
-		const candidates = clean.filter((model) => {
-			const id = model.shortId.toLowerCase();
+	for (const model of models) {
+		const shortId = model.shortId.trim().replace(/^models\//, '');
 
-			return !usedIds.has(id) && slot.match(id);
-		});
+		if (!shortId || seen.has(shortId) || !isTextChatModel(shortId)) continue;
 
-		if (!candidates.length) continue;
-
-		candidates.sort((a, b) => {
-			const diff =
-				scoreCandidateInSlot(b.shortId, slot.preferLatest) -
-				scoreCandidateInSlot(a.shortId, slot.preferLatest);
-
-			if (Math.abs(diff) > 1e-9) return diff;
-
-			return a.shortId.localeCompare(b.shortId);
-		});
-
-		const best = candidates[0];
-
-		usedIds.add(best.shortId.toLowerCase());
-		picked.push({
-			...best,
-			tier: getModelTier(best.shortId),
+		seen.add(shortId);
+		unique.push({
+			...model,
+			shortId,
+			tier: getModelTier(shortId),
 		});
 	}
 
-	return picked;
+	return unique.sort(
+		(a, b) =>
+			getModelRank(b.shortId) - getModelRank(a.shortId) ||
+			b.shortId.localeCompare(a.shortId, undefined, { numeric: true }),
+	);
 }
 
 export function filterRawGeminiModels(rawModels: readonly RawModel[]): ModelInfo[] {
-	const seen = new Set<string>();
-	const filtered = rawModels
-		.filter((m) => {
-			if (!m.supportedGenerationMethods?.includes('generateContent')) return false;
-
-			return (m.name ?? '').toLowerCase().includes('gemini');
-		})
+	const mapped = rawModels
+		.filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
 		.map((m) => {
 			const name = m.name ?? '';
 			const shortId = name.replace(/^models\//, '');
@@ -221,16 +137,9 @@ export function filterRawGeminiModels(rawModels: readonly RawModel[]): ModelInfo
 				shortId,
 				displayName: m.displayName || shortId,
 			};
-		})
-		.filter((m) => {
-			if (!m.shortId || seen.has(m.shortId)) return false;
-
-			seen.add(m.shortId);
-
-			return true;
 		});
 
-	return rankModels(filtered);
+	return rankModels(mapped);
 }
 
 export function buildThinkingConfig(
@@ -240,10 +149,13 @@ export function buildThinkingConfig(
 	if (!fastMode) return undefined;
 
 	const id = shortId.toLowerCase();
-	const version = extractVersion(id);
 
+	if (id.startsWith('gemma-')) return undefined;
 	if (id === 'gemini-flash-latest') return { thinkingLevel: 'LOW' };
 	if (id === 'gemini-flash-lite-latest') return { thinkingLevel: 'MINIMAL' };
+
+	const version = extractVersion(id);
+
 	if (version === null) return undefined;
 
 	if (version >= 3) {

@@ -6,7 +6,9 @@ import { openOutgoingSheet } from '~/components/outgoing-sheet';
 import { cleanApiKey } from '~/lib/gemini';
 import {
 	getMessageActions,
+	isBypassingOutgoingSend,
 	isChannelOutgoingTranslated,
+	runWithOutgoingSendBypass,
 	translateOutgoingText,
 } from '~/lib/outgoing';
 import { parseOutgoingMessage } from '~/lib/outgoing-parser';
@@ -20,7 +22,6 @@ type SendActionsHost = {
 };
 
 let cleanupOutgoingPatch: (() => void) | undefined;
-let bypassingSend = 0;
 
 export function unpatchOutgoingMessages(): void {
 	cleanupOutgoingPatch?.();
@@ -41,19 +42,12 @@ export function patchOutgoingMessages(): void {
 		actions as SendActionsHost,
 		'sendMessage',
 		({ args, this: self, original }) => {
-			const callOriginal = (nextArgs: Parameters<SendActionsHost['sendMessage']>) => {
-				bypassingSend += 1;
+			const callOriginal = (nextArgs: Parameters<SendActionsHost['sendMessage']>) =>
+				runWithOutgoingSendBypass(() => original.apply(self, nextArgs));
 
-				try {
-					return original.apply(self, nextArgs);
-				} finally {
-					bypassingSend -= 1;
-				}
-			};
-
-		if (bypassingSend > 0) {
-			return callOriginal(args);
-		}
+			if (isBypassingOutgoingSend()) {
+				return callOriginal(args);
+			}
 
 		const [channelId, message, ...rest] = args as [
 			string | undefined,

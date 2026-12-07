@@ -10,7 +10,7 @@ export const DIST_BASE_URL = 'https://raw.githubusercontent.com/ayanamisuicide/2
 export const MANIFEST_URL = `${DIST_BASE_URL}/manifest.json`;
 
 const FALLBACK_ID = 'ayanami.gemini-translate';
-const FALLBACK_VERSION = '1.8.0';
+const FALLBACK_VERSION = '1.9.0';
 const LAST_CHECK_KEY = '_lastUpdateCheckAt';
 const REMOTE_VERSION_KEY = '_remoteVersion';
 const AUTO_CHECK_INTERVAL_MS = 30 * 60 * 1000;

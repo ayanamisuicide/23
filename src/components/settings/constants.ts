@@ -3,7 +3,7 @@ import { messages } from '@unbound-app/i18n';
 
 import type { ModelTier } from '~/lib/gemini';
 
-export type SettingsTab = 'general' | 'models' | 'more';
+export type SettingsTab = 'general' | 'chats' | 'models' | 'more';
 
 export type IconAsset = ReturnType<typeof assets.getIdByName>;
 
@@ -73,6 +73,8 @@ export function tierLabel(tier: ModelTier): string {
 			return messages.TIER_FLASH;
 		case 'lite':
 			return messages.TIER_LITE;
+		case 'gemma':
+			return messages.TIER_GEMMA;
 		case 'nano':
 			return messages.TIER_NANO;
 		default:

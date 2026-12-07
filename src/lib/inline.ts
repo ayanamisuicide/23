@@ -111,13 +111,21 @@ export function isShownInline(messageId: string): boolean {
 }
 
 function formatInline(original: string, result: TranslationResult): string {
+	const tag = settings.showModelTag ? `(${result.usedModel} -> ${result.targetLang})` : '';
+
+	if (settings.inlineStyle === 'replace') {
+		const translated = result.translated.trim();
+
+		if (!translated) return original;
+
+		return tag ? `${translated}\n-# ${tag}` : translated;
+	}
+
 	const lines = result.translated
 		.split('\n')
 		.map((line) => line.trim())
 		.filter(Boolean)
 		.map((line) => `-# *${line}*`);
-
-	const tag = settings.showModelTag ? `(${result.usedModel} -> ${result.targetLang})` : '';
 
 	if (!lines.length) return tag ? `${original}\n-# ${tag}` : original;
 

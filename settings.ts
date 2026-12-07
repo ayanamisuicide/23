@@ -41,6 +41,14 @@ export default defineSettings({
 			toast: 'DISPLAY_TOAST',
 		},
 	}),
+	inlineStyle: setting.choice({
+		default: 'below',
+		hidden: true,
+		options: {
+			below: 'INLINE_STYLE_BELOW',
+			replace: 'INLINE_STYLE_REPLACE',
+		},
+	}),
 	disabledModels: setting.array({
 		of: setting.string(),
 		default: [],

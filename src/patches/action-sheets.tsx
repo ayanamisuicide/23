@@ -3,6 +3,7 @@ import { BottomSheets } from '@unbound-app/api/metro/components';
 import { format, messages } from '@unbound-app/i18n';
 import { settings } from '@unbound-app/settings';
 
+import { openOutgoingSheet } from '~/components/outgoing-sheet';
 import { openTranslateSheet } from '~/components/translate-sheet';
 import {
 	isChannelAutoTranslated,
@@ -10,7 +11,7 @@ import {
 	translateChannelHistory,
 } from '~/lib/auto-translate';
 import { getRecentContext } from '~/lib/context';
-import { translateWithAutoQuota } from '~/lib/gemini';
+import { cleanApiKey, translateWithAutoQuota } from '~/lib/gemini';
 import {
 	clearInlinePending,
 	hideInline,
@@ -21,6 +22,7 @@ import {
 } from '~/lib/inline';
 import { extractMessageText, type TranslatableMessage } from '~/lib/message-extract';
 import {
+	applyMessageEdit,
 	isChannelOutgoingTranslated,
 	toggleChannelOutgoingTranslate,
 	translateAndEditMessage,
@@ -136,6 +138,7 @@ export function patchActionSheets(): void {
 			rows.some(
 				(row) =>
 					row?.key === 'gemini-translate-row' ||
+					row?.key === 'gemini-open-sheet-row' ||
 					row?.key === 'gemini-translate-edit-row' ||
 					row?.key === 'gemini-auto-translate-row' ||
 					row?.key === 'gemini-outgoing-chat-row',
@@ -192,6 +195,23 @@ export function patchActionSheets(): void {
 					}}
 				/>,
 			);
+
+			if (translated) {
+				inserted.push(
+					<ActionSheetRow
+						key='gemini-open-sheet-row'
+						label={messages.OPEN_IN_SHEET}
+						icon={sparklesIcon ? <ActionSheetRow.Icon source={sparklesIcon} /> : undefined}
+						onPress={() => {
+							if (sheetKey) ActionSheets.hideActionSheet(sheetKey);
+
+							const contextLines = getRecentContext(target.channel_id, target.id);
+
+							openTranslateSheet(extracted.text, contextLines);
+						}}
+					/>,
+				);
+			}
 		}
 
 		if (
@@ -213,7 +233,28 @@ export function patchActionSheets(): void {
 					onPress={() => {
 						if (sheetKey) ActionSheets.hideActionSheet(sheetKey);
 
-						void translateAndEditMessage(channelId, messageId, originalText);
+						if (settings.outgoingConfirm) {
+							if (!cleanApiKey(settings.apiKey ?? '')) {
+								toasts.show({ title: messages.SYNC_NO_KEY });
+								return;
+							}
+
+							const targetLang =
+								(settings.outgoingLang ?? '').trim() || 'English';
+
+							openOutgoingSheet({
+								channelId,
+								messageId,
+								mode: 'edit',
+								originalText,
+								initialTargetLang: targetLang,
+								onConfirmSend: (finalText) => {
+									void applyMessageEdit(channelId, messageId, finalText);
+								},
+							});
+						} else {
+							void translateAndEditMessage(channelId, messageId, originalText);
+						}
 					}}
 				/>,
 			);

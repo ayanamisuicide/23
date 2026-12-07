@@ -33,6 +33,18 @@ import {
 	parseBatchJson,
 	type PreparedBatchItem,
 } from '~/lib/gemini-prompt';
+import {
+	clearDailyExhausted,
+	clearNoQuotaModels,
+	extractRetryAfterMs,
+	getDailyUsageSnapshot,
+	getMsUntilPacificMidnight,
+	getPersistedNoQuotaModels,
+	getPersistedWorkingModels,
+	incrementDailyUsage,
+	markModelDailyExhausted,
+	persistModelOutcome,
+} from '~/lib/quota';
 import { recordBatchTranslationStat, recordTranslationStat } from '~/lib/stats';
 import {
 	isAlreadyInTargetScript,
@@ -83,22 +95,36 @@ export type BatchTranslationResult = {
 	usedModel?: string;
 };
 
+export type ModelProbeStatus = 'ok' | 'no_quota' | 'rate_limited' | 'error';
+
+export type ModelProbeResult = {
+	status: ModelProbeStatus;
+	message: string;
+};
+
+export type ScanProgress = {
+	done: number;
+	total: number;
+	ok: number;
+};
+
 export const DEFAULT_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const MODELS_KEY = '_cachedModels';
 const MODELS_UPDATED_KEY = '_cachedModelsAt';
-const MAX_MODEL_PAGES = 5;
+const MAX_MODEL_PAGES = 10;
 const REQUEST_TIMEOUT_MS = 10_000;
 const NORMAL_TIMEOUT_MS = 30_000;
 const BATCH_FAST_TIMEOUT_MS = 18_000;
 const BATCH_NORMAL_TIMEOUT_MS = 35_000;
 const SPEED_TEST_SAMPLE = 'Hello! Everything works smoothly and fast.';
 
-const DAILY_COOLDOWN_MS = 30 * 60 * 1000;
 const RATE_LIMIT_COOLDOWN_MS = 65 * 1000;
+const OVERLOADED_COOLDOWN_MS = 60 * 1000;
 const ERROR_COOLDOWN_MS = 10 * 60 * 1000;
 const TIMEOUT_COOLDOWN_MS = 60 * 1000;
+const SCAN_CONCURRENCY = 2;
 
 class FatalApiError extends Error {
 	constructor(message: string) {
@@ -112,7 +138,7 @@ type GoogleErrorBody = {
 		code?: number;
 		message?: string;
 		status?: string;
-		details?: { reason?: string }[];
+		details?: { reason?: string; retryDelay?: string }[];
 	};
 };
 
@@ -126,9 +152,7 @@ type GenerateContentOptions = {
 	timeoutMs?: number;
 };
 
-type ModelCallResult =
-	| { ok: true; text: string }
-	| { ok: false; error: string };
+type ModelCallResult = { ok: true; text: string } | { ok: false; error: string };
 
 function getBucket() {
 	return storage.getBucket();
@@ -175,11 +199,31 @@ function saveCachedModels(models: ModelInfo[]): void {
 	bucket.set(MODELS_UPDATED_KEY, Date.now());
 }
 
-async function readApiError(res: Response): Promise<{ detail: string; fatal: boolean }> {
+export function resetTemporaryCooldowns(rawApiKey: string): void {
+	const apiKey = cleanApiKey(rawApiKey);
+
+	resetAllCooldowns();
+	if (apiKey) {
+		clearDailyExhausted(apiKey);
+	}
+}
+
+type ParsedApiError = {
+	detail: string;
+	rawMessage: string;
+	fatal: boolean;
+	isNoQuota: boolean;
+	isDailyLimit: boolean;
+	isOverloaded: boolean;
+	retryAfterMs?: number;
+};
+
+async function readApiError(res: Response): Promise<ParsedApiError> {
 	const raw = (await res.text()).trim();
 	let message = '';
 	let status = '';
 	let reason = '';
+	let details: { reason?: string; retryDelay?: string }[] | undefined;
 
 	if (raw) {
 		try {
@@ -187,7 +231,8 @@ async function readApiError(res: Response): Promise<{ detail: string; fatal: boo
 
 			message = parsed.error?.message?.trim() ?? '';
 			status = parsed.error?.status?.trim() ?? '';
-			reason = parsed.error?.details?.find((d) => typeof d.reason === 'string')?.reason ?? '';
+			details = parsed.error?.details;
+			reason = details?.find((d) => typeof d.reason === 'string')?.reason ?? '';
 		} catch {
 			message = raw.slice(0, 140);
 		}
@@ -197,6 +242,24 @@ async function readApiError(res: Response): Promise<{ detail: string; fatal: boo
 	const prefix = tag ? `HTTP ${res.status} ${tag}` : `HTTP ${res.status}`;
 	const detail = message ? `${prefix}: ${message}` : prefix;
 	const lowered = detail.toLowerCase();
+	const retryAfterMs = extractRetryAfterMs(details, message);
+
+	const isNoQuota =
+		(res.status === 429 || status === 'RESOURCE_EXHAUSTED') && /\blimit:\s*0\b/i.test(message);
+
+	const isDailyLimit =
+		!isNoQuota &&
+		(res.status === 429 || status === 'RESOURCE_EXHAUSTED') &&
+		(/per\s*day|requests_per_day|perday|daily/i.test(message) ||
+			(retryAfterMs !== undefined && retryAfterMs >= 30 * 60 * 1000));
+
+	const isOverloaded =
+		res.status === 502 ||
+		res.status === 503 ||
+		res.status === 504 ||
+		status === 'UNAVAILABLE' ||
+		/high demand|overloaded|temporarily unavailable/i.test(message);
+
 	const fatal =
 		res.status === 401 ||
 		res.status === 403 ||
@@ -205,7 +268,15 @@ async function readApiError(res: Response): Promise<{ detail: string; fatal: boo
 		lowered.includes('user location is not supported') ||
 		lowered.includes('permission_denied');
 
-	return { detail, fatal };
+	return {
+		detail,
+		rawMessage: message,
+		fatal,
+		isNoQuota,
+		isDailyLimit,
+		isOverloaded,
+		retryAfterMs,
+	};
 }
 
 async function fetchWithTimeout(
@@ -271,8 +342,8 @@ export async function fetchAndFilterModels(
 
 	for (let page = 0; page < MAX_MODEL_PAGES; page++) {
 		const query = pageToken
-			? `pageSize=100&pageToken=${encodeURIComponent(pageToken)}`
-			: 'pageSize=100';
+			? `pageSize=200&pageToken=${encodeURIComponent(pageToken)}`
+			: 'pageSize=200';
 
 		const res = await fetchWithTimeout(
 			`${apiBase}/models?${query}`,
@@ -306,6 +377,7 @@ export async function fetchAndFilterModels(
 
 	if (options?.resetCooldowns) {
 		resetAllCooldowns();
+		clearDailyExhausted(apiKey);
 	}
 
 	saveCachedModels(ranked);
@@ -329,17 +401,49 @@ async function getAvailableModelPool(apiKey: string): Promise<ModelInfo[]> {
 	}
 
 	const disabledSet = new Set(settings.disabledModels ?? []);
-	const enabled = pool.filter((model) => !disabledSet.has(model.shortId));
+	const noQuotaSet = new Set(getPersistedNoQuotaModels(apiKey));
+	const workingSet = new Set(getPersistedWorkingModels(apiKey));
+	const dailyExhausted = getDailyUsageSnapshot(apiKey).exhausted;
 
-	if (!enabled.length) {
-		throw new Error(messages.ALL_MODELS_DISABLED);
+	// Hydrate daily exhausted cooldowns until Pacific midnight if not already set.
+	if (dailyExhausted.size > 0) {
+		const untilMidnightMs = getMsUntilPacificMidnight();
+
+		for (const id of dailyExhausted) {
+			if (!isModelOnCooldown(id)) {
+				setModelCooldown(id, untilMidnightMs);
+			}
+		}
 	}
 
+	const enabled = pool.filter(
+		(model) => !disabledSet.has(model.shortId) && !noQuotaSet.has(model.shortId),
+	);
+
+	if (!enabled.length) {
+		const anyNotDisabled = pool.some((model) => !disabledSet.has(model.shortId));
+
+		if (!anyNotDisabled) {
+			throw new Error(messages.ALL_MODELS_DISABLED);
+		}
+
+		throw new Error(messages.ALL_MODELS_NO_QUOTA);
+	}
+
+	// Put verified working models first (in rank order), then unchecked models as backup.
+	const ordered =
+		workingSet.size > 0
+			? [
+					...enabled.filter((m) => workingSet.has(m.shortId)),
+					...enabled.filter((m) => !workingSet.has(m.shortId)),
+				]
+			: enabled;
+
 	const now = Date.now();
-	const ready = enabled.filter((model) => !isModelOnCooldown(model.shortId, now));
+	const ready = ordered.filter((model) => !isModelOnCooldown(model.shortId, now));
 
 	if (!ready.length) {
-		const earliest = [...enabled].sort(
+		const earliest = [...ordered].sort(
 			(a, b) => getModelCooldownUntil(a.shortId) - getModelCooldownUntil(b.shortId),
 		)[0];
 
@@ -358,7 +462,7 @@ async function requestGenerateContent(
 	prompt: string,
 	options?: GenerateContentOptions,
 ): Promise<Response> {
-	const generationConfig: Record<string, unknown> = { temperature: 0.15 };
+	const generationConfig: Record<string, unknown> = { temperature: 0.2 };
 
 	if (options?.thinkingConfig) {
 		generationConfig.thinkingConfig = options.thinkingConfig;
@@ -371,7 +475,7 @@ async function requestGenerateContent(
 	const timeoutMs = options?.timeoutMs ?? (settings.fastMode ? REQUEST_TIMEOUT_MS : NORMAL_TIMEOUT_MS);
 
 	return fetchWithTimeout(
-		`${apiBase}/models/${shortId}:generateContent`,
+		`${apiBase}/models/${encodeURIComponent(shortId)}:generateContent`,
 		{
 			method: 'POST',
 			headers: {
@@ -397,13 +501,24 @@ function extractResponseText(data: GenerateContentResponse): string {
 		.trim();
 }
 
-async function handleQuotaCooldown(res: Response, shortId: string): Promise<string> {
-	const errBody = (await res.text()).toLowerCase();
-	const isDaily = errBody.includes('perday') || errBody.includes('daily');
+function applyQuotaErrorState(apiKey: string, shortId: string, err: ParsedApiError): void {
+	if (err.isNoQuota) {
+		persistModelOutcome(apiKey, shortId, 'no_quota');
+		return;
+	}
 
-	setModelCooldown(shortId, isDaily ? DAILY_COOLDOWN_MS : RATE_LIMIT_COOLDOWN_MS);
+	if (err.isDailyLimit) {
+		markModelDailyExhausted(apiKey, shortId);
+		setModelCooldown(shortId, err.retryAfterMs ?? getMsUntilPacificMidnight());
+		return;
+	}
 
-	return `Quota exceeded for ${shortId} (${res.status})`;
+	if (err.isOverloaded) {
+		setModelCooldown(shortId, Math.max(45_000, err.retryAfterMs ?? OVERLOADED_COOLDOWN_MS));
+		return;
+	}
+
+	setModelCooldown(shortId, Math.max(15_000, err.retryAfterMs ?? RATE_LIMIT_COOLDOWN_MS));
 }
 
 async function callModelForText(params: {
@@ -423,38 +538,51 @@ async function callModelForText(params: {
 		timeoutMs,
 	});
 
-	if (res.status === 429 || res.status === 503) {
-		return { ok: false, error: await handleQuotaCooldown(res, shortId) };
+	if (res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504) {
+		const err = await readApiError(res);
+
+		applyQuotaErrorState(apiKey, shortId, err);
+
+		return { ok: false, error: `${shortId}: ${err.detail}` };
 	}
 
 	if (!res.ok) {
-		let { detail, fatal } = await readApiError(res);
+		let err = await readApiError(res);
 		const shouldRetryPlain =
 			res.status === 400 &&
 			(responseMimeType
-				? isGenerationConfigFallbackError(detail)
-				: Boolean(thinkingConfig) && isThinkingConfigError(detail));
+				? isGenerationConfigFallbackError(err.detail)
+				: Boolean(thinkingConfig) && isThinkingConfigError(err.detail));
 
 		if (shouldRetryPlain) {
 			res = await requestGenerateContent(apiBase, apiKey, shortId, prompt, { timeoutMs });
 
-			if (res.status === 429 || res.status === 503) {
-				return { ok: false, error: await handleQuotaCooldown(res, shortId) };
+			if (
+				res.status === 429 ||
+				res.status === 502 ||
+				res.status === 503 ||
+				res.status === 504
+			) {
+				const retryErr = await readApiError(res);
+
+				applyQuotaErrorState(apiKey, shortId, retryErr);
+
+				return { ok: false, error: `${shortId}: ${retryErr.detail}` };
 			}
 
 			if (!res.ok) {
-				({ detail, fatal } = await readApiError(res));
+				err = await readApiError(res);
 			}
 		}
 
 		if (!res.ok) {
-			if (fatal) {
-				throw new FatalApiError(detail);
+			if (err.fatal) {
+				throw new FatalApiError(err.detail);
 			}
 
 			setModelCooldown(shortId, ERROR_COOLDOWN_MS);
 
-			return { ok: false, error: `${shortId}: ${detail}` };
+			return { ok: false, error: `${shortId}: ${err.detail}` };
 		}
 	}
 
@@ -465,7 +593,107 @@ async function callModelForText(params: {
 		return { ok: false, error: `${shortId}: empty response` };
 	}
 
+	persistModelOutcome(apiKey, shortId, 'ok');
+	incrementDailyUsage(apiKey, shortId);
+
 	return { ok: true, text };
+}
+
+export async function testModel(rawApiKey: string, shortId: string): Promise<ModelProbeResult> {
+	const apiKey = cleanApiKey(rawApiKey);
+	const apiBase = getApiBase();
+
+	try {
+		const res = await fetchWithTimeout(
+			`${apiBase}/models/${encodeURIComponent(shortId)}:generateContent`,
+			{
+				method: 'POST',
+				headers: {
+					'Content-Type': 'application/json',
+					'x-goog-api-key': apiKey,
+				},
+				body: JSON.stringify({
+					contents: [{ parts: [{ text: 'OK' }] }],
+					generationConfig: { maxOutputTokens: 4, temperature: 0 },
+				}),
+			},
+			12_000,
+		);
+
+		if (res.ok) {
+			clearModelCooldown(shortId);
+			persistModelOutcome(apiKey, shortId, 'ok');
+			incrementDailyUsage(apiKey, shortId);
+
+			return { status: 'ok', message: 'OK' };
+		}
+
+		const err = await readApiError(res);
+
+		if (err.isNoQuota) {
+			persistModelOutcome(apiKey, shortId, 'no_quota');
+
+			return { status: 'no_quota', message: err.detail };
+		}
+
+		if (res.status === 429 || err.isOverloaded) {
+			applyQuotaErrorState(apiKey, shortId, err);
+
+			return { status: 'rate_limited', message: err.detail };
+		}
+
+		setModelCooldown(shortId, ERROR_COOLDOWN_MS);
+
+		return { status: 'error', message: err.detail };
+	} catch (error) {
+		return {
+			status: 'error',
+			message: error instanceof Error ? error.message : String(error),
+		};
+	}
+}
+
+export async function scanWorkingModels(
+	rawApiKey: string,
+	models: readonly ModelInfo[],
+	onProgress?: (progress: ScanProgress) => void,
+	isCancelled?: () => boolean,
+): Promise<ScanProgress> {
+	const apiKey = cleanApiKey(rawApiKey);
+
+	if (!apiKey || !models.length) {
+		return { done: 0, total: 0, ok: 0 };
+	}
+
+	clearNoQuotaModels(apiKey);
+	resetAllCooldowns();
+	clearDailyExhausted(apiKey);
+
+	let nextIndex = 0;
+	let done = 0;
+	let ok = 0;
+	const total = models.length;
+
+	onProgress?.({ done: 0, total, ok: 0 });
+
+	const worker = async () => {
+		while (nextIndex < total && !isCancelled?.()) {
+			const target = models[nextIndex++];
+			const res = await testModel(apiKey, target.shortId);
+
+			if (isCancelled?.()) return;
+
+			if (res.status === 'ok') ok += 1;
+			done += 1;
+			onProgress?.({ done, total, ok });
+		}
+	};
+
+	const workers = Math.min(SCAN_CONCURRENCY, total);
+
+	await Promise.all(Array.from({ length: workers }, () => worker()));
+
+	return { done, total, ok };
 }
 
 function resolveTargetLang(text: string, options?: TranslateOptions): string {

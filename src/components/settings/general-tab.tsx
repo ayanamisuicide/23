@@ -18,6 +18,7 @@ export function GeneralTab({ icons }: GeneralTabProps) {
 	const secondaryLang = useSetting('secondaryLang');
 	const contextEnabled = useSetting('contextEnabled');
 	const display = useSetting('display');
+	const inlineStyle = useSetting('inlineStyle');
 	const autoCopy = useSetting('autoCopy');
 	const showModelTag = useSetting('showModelTag');
 
@@ -27,6 +28,11 @@ export function GeneralTab({ icons }: GeneralTabProps) {
 			: display === 'toast'
 				? messages.DISPLAY_TOAST_SUB
 				: messages.DISPLAY_INLINE_SUB;
+
+	const inlineStyleDescription =
+		inlineStyle === 'replace'
+			? messages.INLINE_STYLE_REPLACE_SUB
+			: messages.INLINE_STYLE_BELOW_SUB;
 
 	return (
 		<Discord.Stack spacing={20}>
@@ -110,31 +116,53 @@ export function GeneralTab({ icons }: GeneralTabProps) {
 			</Discord.Stack>
 
 			<ui.Section title={messages.SECTION_APPEARANCE}>
-				<ui.SegmentedRow
-					label={messages.SECTION_DISPLAY}
-					subLabel={displayDescription}
-					value={display}
-					options={[
-						{ value: 'inline', label: messages.DISPLAY_INLINE_SHORT },
-						{ value: 'sheet', label: messages.DISPLAY_SHEET_SHORT },
-						{ value: 'toast', label: messages.DISPLAY_TOAST_SHORT },
-					]}
-					onChange={(value) => (settings.display = value as typeof display)}
-				/>
-				<ui.SwitchRow
-					icon={icons.copy}
-					label={messages.AUTO_COPY}
-					subLabel={messages.AUTO_COPY_SUB}
-					value={autoCopy}
-					onValueChange={(value) => (settings.autoCopy = value)}
-				/>
-				<ui.SwitchRow
-					icon={icons.pencil}
-					label={messages.SHOW_MODEL_TAG}
-					subLabel={messages.SHOW_MODEL_TAG_SUB}
-					value={showModelTag}
-					onValueChange={(value) => (settings.showModelTag = value)}
-				/>
+				{[
+					<ui.SegmentedRow
+						key='__display_mode'
+						label={messages.SECTION_DISPLAY}
+						subLabel={displayDescription}
+						value={display}
+						options={[
+							{ value: 'inline', label: messages.DISPLAY_INLINE_SHORT },
+							{ value: 'sheet', label: messages.DISPLAY_SHEET_SHORT },
+							{ value: 'toast', label: messages.DISPLAY_TOAST_SHORT },
+						]}
+						onChange={(value) => (settings.display = value as typeof display)}
+					/>,
+					...(display === 'inline'
+						? [
+								<ui.SegmentedRow
+									key='__inline_style'
+									label={messages.INLINE_STYLE_TITLE}
+									subLabel={inlineStyleDescription}
+									value={inlineStyle}
+									options={[
+										{ value: 'below', label: messages.INLINE_STYLE_BELOW },
+										{ value: 'replace', label: messages.INLINE_STYLE_REPLACE },
+									]}
+									onChange={(value) =>
+										(settings.inlineStyle = value as typeof inlineStyle)
+									}
+								/>,
+							]
+						: []),
+					<ui.SwitchRow
+						key='__auto_copy'
+						icon={icons.copy}
+						label={messages.AUTO_COPY}
+						subLabel={messages.AUTO_COPY_SUB}
+						value={autoCopy}
+						onValueChange={(value) => (settings.autoCopy = value)}
+					/>,
+					<ui.SwitchRow
+						key='__show_tag'
+						icon={icons.pencil}
+						label={messages.SHOW_MODEL_TAG}
+						subLabel={messages.SHOW_MODEL_TAG_SUB}
+						value={showModelTag}
+						onValueChange={(value) => (settings.showModelTag = value)}
+					/>,
+				]}
 			</ui.Section>
 		</Discord.Stack>
 	);

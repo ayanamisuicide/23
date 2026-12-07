@@ -8,17 +8,21 @@ import { SHEET_LANGUAGES } from '~/components/settings/constants';
 import type { TranslationResult } from '~/lib/gemini';
 import { translateOutgoingText } from '~/lib/outgoing';
 
-type OutgoingSheetProps = {
+export type OutgoingSheetProps = {
 	channelId: string;
+	messageId?: string;
+	mode?: 'send' | 'edit';
 	originalText: string;
 	initialTargetLang: string;
 	onConfirmSend: (translatedText: string) => void;
-	onSendOriginal: () => void;
+	onSendOriginal?: () => void;
 	onClose: () => void;
 };
 
 function OutgoingPreviewSheet({
 	channelId,
+	messageId,
+	mode = 'send',
 	originalText,
 	initialTargetLang,
 	onConfirmSend,
@@ -27,6 +31,7 @@ function OutgoingPreviewSheet({
 }: OutgoingSheetProps) {
 	const [loading, setLoading] = useState(true);
 	const [result, setResult] = useState<TranslationResult | null>(null);
+	const [draft, setDraft] = useState('');
 	const [error, setError] = useState<string | null>(null);
 	const [selectedLang, setSelectedLang] = useState(initialTargetLang);
 	const [retryCount, setRetryCount] = useState(0);
@@ -38,12 +43,14 @@ function OutgoingPreviewSheet({
 		setError(null);
 
 		void translateOutgoingText(channelId, originalText, selectedLang, {
+			messageId,
 			bypassCache: retryCount > 0,
 		})
 			.then((res) => {
 				if (cancelled) return;
 
 				setResult(res);
+				setDraft(res.translated);
 				setLoading(false);
 			})
 			.catch((err: unknown) => {
@@ -56,11 +63,13 @@ function OutgoingPreviewSheet({
 		return () => {
 			cancelled = true;
 		};
-	}, [channelId, originalText, selectedLang, retryCount]);
+	}, [channelId, messageId, originalText, selectedLang, retryCount]);
 
 	const languageIcon = assets.getIdByName('LanguageIcon');
 	const activeResult = !loading && !error ? result : null;
 	const activeLang = selectedLang.trim().toLowerCase();
+	const canSubmit = !loading && !error && draft.trim().length > 0;
+	const isEditMode = mode === 'edit';
 
 	function handleSelectLang(langValue: string) {
 		if (loading || activeLang === langValue.toLowerCase()) return;
@@ -69,16 +78,18 @@ function OutgoingPreviewSheet({
 		setSelectedLang(langValue);
 	}
 
-	function handleSendTranslation() {
-		if (!activeResult) return;
+	function handleConfirm() {
+		const finalText = draft.trim();
+
+		if (!finalText) return;
 
 		onClose();
-		onConfirmSend(activeResult.translated);
+		onConfirmSend(finalText);
 	}
 
 	function handleSendOriginal() {
 		onClose();
-		onSendOriginal();
+		onSendOriginal?.();
 	}
 
 	return (
@@ -108,7 +119,9 @@ function OutgoingPreviewSheet({
 							variant='heading-md/bold'
 							color='mobile-text-heading-primary'
 						>
-							{messages.OUTGOING_PREVIEW_TITLE}
+							{isEditMode
+								? messages.OUTGOING_TRANSLATE_EDIT
+								: messages.OUTGOING_PREVIEW_TITLE}
 						</Discord.Text>
 						<Discord.Text variant='text-xs/normal' color='text-muted'>
 							{activeResult
@@ -166,11 +179,24 @@ function OutgoingPreviewSheet({
 								{error}
 							</Discord.Text>
 						</Discord.Stack>
-					) : activeResult ? (
-						<ScrollView style={{ maxHeight: 260 }}>
-							<Discord.Text variant='text-md/normal' color='text-default'>
-								{activeResult.translated}
+					) : (
+						<ScrollView
+							style={{ maxHeight: 280 }}
+							keyboardShouldPersistTaps='handled'
+						>
+							<Discord.Text
+								variant='text-xs/semibold'
+								color='text-muted'
+								style={{ marginBottom: 6 }}
+							>
+								{messages.OUTGOING_EDITABLE_HINT}
 							</Discord.Text>
+							<Discord.TextArea
+								value={draft}
+								onChangeText={setDraft}
+								editable={!loading}
+								placeholder={messages.OUTGOING_PREVIEW_TITLE}
+							/>
 
 							<View
 								style={{
@@ -192,7 +218,7 @@ function OutgoingPreviewSheet({
 								</Discord.Text>
 							</View>
 						</ScrollView>
-					) : null}
+					)}
 				</Discord.Card>
 
 				<View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 12 }}>
@@ -217,9 +243,9 @@ function OutgoingPreviewSheet({
 					<Discord.Button
 						variant='primary'
 						size='md'
-						text={messages.OUTGOING_SEND}
-						disabled={!activeResult}
-						onPress={handleSendTranslation}
+						text={isEditMode ? messages.OUTGOING_SAVE_EDIT : messages.OUTGOING_SEND}
+						disabled={!canSubmit}
+						onPress={handleConfirm}
 						style={{ flex: 1 }}
 					/>
 					<Discord.Button
@@ -232,13 +258,15 @@ function OutgoingPreviewSheet({
 					/>
 				</Discord.Stack>
 
-				<Discord.Button
-					variant='tertiary'
-					size='sm'
-					text={messages.OUTGOING_SEND_ORIGINAL}
-					onPress={handleSendOriginal}
-					style={{ marginTop: 8 }}
-				/>
+				{!isEditMode && onSendOriginal ? (
+					<Discord.Button
+						variant='tertiary'
+						size='sm'
+						text={messages.OUTGOING_SEND_ORIGINAL}
+						onPress={handleSendOriginal}
+						style={{ marginTop: 8 }}
+					/>
+				) : null}
 			</View>
 		</Discord.ActionSheet>
 	);

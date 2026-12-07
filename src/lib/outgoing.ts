@@ -7,10 +7,29 @@ import { cleanApiKey, translateWithAutoQuota, type TranslationResult } from '~/l
 
 export type MessageActionsModule = {
 	sendMessage?: (channelId: string, message: Record<string, unknown>, ...rest: unknown[]) => unknown;
-	editMessage?: (channelId: string, messageId: string, message: { content: string }) => Promise<unknown> | unknown;
+	editMessage?: (
+		channelId: string,
+		messageId: string,
+		message: { content: string },
+	) => Promise<unknown> | unknown;
 };
 
 let cachedMessageActions: MessageActionsModule | undefined;
+let bypassSendDepth = 0;
+
+export function isBypassingOutgoingSend(): boolean {
+	return bypassSendDepth > 0;
+}
+
+export function runWithOutgoingSendBypass<T>(fn: () => T): T {
+	bypassSendDepth += 1;
+
+	try {
+		return fn();
+	} finally {
+		bypassSendDepth -= 1;
+	}
+}
 
 export function getMessageActions(): MessageActionsModule | undefined {
 	if (cachedMessageActions?.sendMessage) return cachedMessageActions;
@@ -32,6 +51,23 @@ export function getMessageActions(): MessageActionsModule | undefined {
 	}
 
 	return undefined;
+}
+
+export function sendRawChannelMessage(channelId: string, content: string): boolean {
+	const actions = getMessageActions();
+
+	if (!actions?.sendMessage) return false;
+
+	runWithOutgoingSendBypass(() => {
+		void actions.sendMessage?.(channelId, {
+			content,
+			tts: false,
+			invalidEmojis: [],
+			validNonShortcutEmojis: [],
+		});
+	});
+
+	return true;
 }
 
 export function isChannelOutgoingTranslated(channelId: string): boolean {
@@ -79,6 +115,37 @@ export async function translateOutgoingText(
 	});
 }
 
+export async function applyMessageEdit(
+	channelId: string,
+	messageId: string,
+	nextContent: string,
+	usedModel?: string,
+): Promise<void> {
+	const actions = getMessageActions();
+
+	if (!actions?.editMessage) {
+		toasts.show({
+			title: messages.TRANSLATE_ERROR,
+			content: messages.OUTGOING_EDIT_UNAVAILABLE,
+		});
+		return;
+	}
+
+	try {
+		await actions.editMessage(channelId, messageId, { content: nextContent });
+		toasts.show({
+			title: usedModel
+				? format('OUTGOING_EDITED', { model: usedModel })
+				: messages.OUTGOING_EDITED_SIMPLE,
+		});
+	} catch (error) {
+		toasts.show({
+			title: messages.TRANSLATE_ERROR,
+			content: error instanceof Error ? error.message : String(error),
+		});
+	}
+}
+
 export async function translateAndEditMessage(
 	channelId: string,
 	messageId: string,
@@ -109,8 +176,7 @@ export async function translateAndEditMessage(
 			messageId,
 		});
 
-		await actions.editMessage(channelId, messageId, { content: result.translated });
-		toasts.show({ title: format('OUTGOING_EDITED', { model: result.usedModel }) });
+		await applyMessageEdit(channelId, messageId, result.translated, result.usedModel);
 	} catch (error) {
 		toasts.show({
 			title: messages.TRANSLATE_ERROR,

@@ -1,8 +1,9 @@
-import { assets, toasts, ui } from '@unbound-app/api';
+import { assets, metro, toasts, ui } from '@unbound-app/api';
 import { format, messages } from '@unbound-app/i18n';
 import { settings, useSetting } from '@unbound-app/settings';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
+import { ChatsTab } from '~/components/settings/chats-tab';
 import type { SettingsIcons, SettingsTab } from '~/components/settings/constants';
 import { GeneralTab } from '~/components/settings/general-tab';
 import { SettingsHero } from '~/components/settings/hero-card';
@@ -13,17 +14,27 @@ import {
 	toggleChannelAutoTranslate,
 	translateChannelHistory,
 } from '~/lib/auto-translate';
-import { toggleChannelOutgoingTranslate } from '~/lib/outgoing';
 import {
 	cleanApiKey,
 	clearTranslationCache,
 	fetchAndFilterModels,
 	getCachedModels,
 	getCacheSize,
+	resetTemporaryCooldowns,
 	runSpeedTest,
+	scanWorkingModels,
 	type ModelInfo,
+	type ScanProgress,
 	type TranslationResult,
 } from '~/lib/gemini';
+import { toggleChannelOutgoingTranslate } from '~/lib/outgoing';
+import {
+	formatDurationMs,
+	getDailyUsageSnapshot,
+	getMsUntilPacificMidnight,
+	getPersistedNoQuotaModels,
+	getPersistedWorkingModels,
+} from '~/lib/quota';
 import {
 	getTranslationStats,
 	resetTranslationStats,
@@ -37,6 +48,8 @@ import {
 	type UpdateInfo,
 } from '~/lib/updater';
 
+const AI_STUDIO_RATE_LIMIT_URL = 'https://aistudio.google.com/rate-limit';
+
 export function SettingsPanel() {
 	const apiKey = useSetting('apiKey');
 	const disabledModels = useSetting('disabledModels');
@@ -44,17 +57,30 @@ export function SettingsPanel() {
 	const [tab, setTab] = useState<SettingsTab>('general');
 	const [models, setModels] = useState<ModelInfo[]>(() => getCachedModels());
 	const [syncing, setSyncing] = useState(false);
+	const [scanning, setScanning] = useState(false);
+	const [scanProgress, setScanProgress] = useState<ScanProgress | null>(null);
 	const [updating, setUpdating] = useState(false);
 	const [testing, setTesting] = useState(false);
 	const [speedResult, setSpeedResult] = useState<TranslationResult | null>(null);
 	const [cacheCount, setCacheCount] = useState(() => getCacheSize());
 	const [stats, setStats] = useState<TranslationStats>(() => getTranslationStats());
 	const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(() => getCachedUpdateInfo());
+	const [, setQuotaTick] = useState(0);
 
+	const scanRunIdRef = useRef(0);
+
+	const cleanedKey = cleanApiKey(apiKey ?? '');
 	const currentVersion = getCurrentVersion();
 	const disabledSet = new Set(disabledModels ?? []);
-	const enabledModels = models.filter((model) => !disabledSet.has(model.shortId));
-	const hasKey = Boolean(cleanApiKey(apiKey ?? ''));
+	const workingSet = new Set(getPersistedWorkingModels(cleanedKey));
+	const noQuotaSet = new Set(getPersistedNoQuotaModels(cleanedKey));
+	const dailyUsage = getDailyUsageSnapshot(cleanedKey);
+	const resetInLabel = formatDurationMs(getMsUntilPacificMidnight());
+
+	const enabledModels = models.filter(
+		(model) => !disabledSet.has(model.shortId) && !noQuotaSet.has(model.shortId),
+	);
+	const hasKey = Boolean(cleanedKey);
 
 	const icons: SettingsIcons = {
 		language: assets.getIdByName('LanguageIcon'),
@@ -80,6 +106,7 @@ export function SettingsPanel() {
 
 		return () => {
 			cancelled = true;
+			scanRunIdRef.current += 1;
 		};
 	}, []);
 
@@ -87,6 +114,7 @@ export function SettingsPanel() {
 		if (nextTab === 'models') {
 			setModels(getCachedModels());
 			setCacheCount(getCacheSize());
+			setQuotaTick((n) => n + 1);
 		} else if (nextTab === 'more') {
 			setStats(getTranslationStats());
 		}
@@ -110,6 +138,7 @@ export function SettingsPanel() {
 			const fresh = await fetchAndFilterModels(key, { resetCooldowns: true });
 
 			setModels(fresh);
+			setQuotaTick((n) => n + 1);
 			toasts.show({ title: format('SYNC_MODELS_DONE', { count: fresh.length }) });
 		} catch (error) {
 			toasts.show({
@@ -119,6 +148,81 @@ export function SettingsPanel() {
 		} finally {
 			setSyncing(false);
 		}
+	}
+
+	async function handleScanModels() {
+		if (scanning) {
+			scanRunIdRef.current += 1;
+			setScanning(false);
+			return;
+		}
+
+		const key = cleanApiKey(settings.apiKey ?? '');
+
+		if (!key) {
+			toasts.show({ title: messages.SYNC_NO_KEY });
+			return;
+		}
+
+		let pool = models;
+
+		if (!pool.length) {
+			setSyncing(true);
+			try {
+				pool = await fetchAndFilterModels(key);
+				setModels(pool);
+			} catch (error) {
+				toasts.show({
+					title: messages.TRANSLATE_ERROR,
+					content: error instanceof Error ? error.message : String(error),
+				});
+				return;
+			} finally {
+				setSyncing(false);
+			}
+		}
+
+		if (!pool.length) return;
+
+		const runId = ++scanRunIdRef.current;
+
+		setScanning(true);
+		setScanProgress({ done: 0, total: pool.length, ok: 0 });
+
+		try {
+			const result = await scanWorkingModels(
+				key,
+				pool,
+				(progress) => {
+					if (scanRunIdRef.current === runId) {
+						setScanProgress(progress);
+						setQuotaTick((n) => n + 1);
+					}
+				},
+				() => scanRunIdRef.current !== runId,
+			);
+
+			if (scanRunIdRef.current === runId) {
+				setQuotaTick((n) => n + 1);
+				toasts.show({
+					title: format('SCAN_DONE_TOAST', { ok: result.ok, total: result.total }),
+				});
+			}
+		} finally {
+			if (scanRunIdRef.current === runId) {
+				setScanning(false);
+			}
+		}
+	}
+
+	function handleResetCooldowns() {
+		resetTemporaryCooldowns(settings.apiKey ?? '');
+		setQuotaTick((n) => n + 1);
+		toasts.show({ title: messages.RESET_COOLDOWNS_DONE });
+	}
+
+	function handleOpenAiStudio() {
+		void metro.api.Linking?.openURL?.(AI_STUDIO_RATE_LIMIT_URL);
 	}
 
 	async function handleSpeedTest() {
@@ -136,6 +240,7 @@ export function SettingsPanel() {
 
 			setSpeedResult(res);
 			setCacheCount(getCacheSize());
+			setQuotaTick((n) => n + 1);
 			toasts.show({
 				title: format('SPEED_TEST_RESULT', { model: res.usedModel, ms: res.latencyMs }),
 				content: res.translated,
@@ -251,7 +356,12 @@ export function SettingsPanel() {
 	}
 
 	function enableTopThreeModels() {
-		settings.disabledModels = models.slice(3).map((model) => model.shortId);
+		const eligible = models.filter((m) => !noQuotaSet.has(m.shortId));
+		const keep = new Set(eligible.slice(0, 3).map((m) => m.shortId));
+
+		settings.disabledModels = models
+			.filter((m) => !keep.has(m.shortId))
+			.map((m) => m.shortId);
 	}
 
 	function disableAllModels() {
@@ -266,6 +376,8 @@ export function SettingsPanel() {
 				hasKey={hasKey}
 				models={models}
 				enabledModels={enabledModels}
+				dailyUsageToday={dailyUsage.totalToday}
+				resetInLabel={resetInLabel}
 				updateInfo={updateInfo}
 				syncing={syncing}
 				updating={updating}
@@ -277,17 +389,34 @@ export function SettingsPanel() {
 
 			{tab === 'general' ? <GeneralTab icons={icons} /> : null}
 
+			{tab === 'chats' ? (
+				<ChatsTab
+					icons={icons}
+					onAddCurrentChannel={handleAddCurrentChannel}
+					onAddCurrentOutgoingChannel={handleAddCurrentOutgoingChannel}
+				/>
+			) : null}
+
 			{tab === 'models' ? (
 				<ModelsTab
 					models={models}
 					disabledSet={disabledSet}
+					workingSet={workingSet}
+					noQuotaSet={noQuotaSet}
+					dailyUsage={dailyUsage}
+					resetInLabel={resetInLabel}
 					enabledCount={enabledModels.length}
 					syncing={syncing}
+					scanning={scanning}
+					scanProgress={scanProgress}
 					testing={testing}
 					speedResult={speedResult}
 					cacheCount={cacheCount}
 					icons={icons}
 					onManualSync={() => void handleManualSync()}
+					onScanModels={() => void handleScanModels()}
+					onResetCooldowns={handleResetCooldowns}
+					onOpenAiStudio={handleOpenAiStudio}
 					onSpeedTest={() => void handleSpeedTest()}
 					onClearCache={handleClearCache}
 					onToggleModel={toggleModel}
@@ -305,8 +434,6 @@ export function SettingsPanel() {
 					updating={updating}
 					icons={icons}
 					onResetStats={handleResetStats}
-					onAddCurrentChannel={handleAddCurrentChannel}
-					onAddCurrentOutgoingChannel={handleAddCurrentOutgoingChannel}
 					onUpdatePress={() => void handleUpdatePress()}
 				/>
 			) : null}
