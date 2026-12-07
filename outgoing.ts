@@ -13,12 +13,38 @@ const LETTER_RE =
     /[A-Za-z\u00c0-\u024f\u0370-\u03ff\u0400-\u04ff\u0590-\u05ff\u0600-\u06ff\u0e00-\u0e7f\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g;
 
 const CYRILLIC_RE = /[\u0400-\u04ff]/g;
+const CYRILLIC_WORD_RE = /[\u0400-\u04ff]+/g;
+const NON_RUSSIAN_CYRILLIC_RE = /[єіїґўђјљњћџѓќѕЄІЇҐЎЂЈЉЊЋЏЃЌЅ]/;
+const NON_UKRAINIAN_CYRILLIC_RE = /[ёъыэўђјљњћџѓќѕЁЪЫЭЎЂЈЉЊЋЏЃЌЅ]/;
+const UKRAINIAN_SPECIFIC_RE = /[єіїґЄІЇҐ]/;
 const JAPANESE_KANA_RE = /[\u3040-\u30ff]/g;
 const CJK_RE = /[\u3040-\u30ff\u3400-\u9fff]/g;
 const HANGUL_RE = /[\uac00-\ud7af]/g;
 const ASCII_LATIN_RE = /[A-Za-z]/g;
 const ENGLISH_WORD_RE =
     /\b(?:the|and|that|have|for|not|with|you|this|but|his|from|they|are|was|were|will|what|when|your|just|like|know|about|would|there|their|can|don't|it's|i'm|you're)\b/gi;
+
+const NON_RUSSIAN_CYRILLIC_WORDS = new Set([
+    "що", "щось", "дуже", "його", "вона", "вони", "треба", "зараз", "дякую",
+    "який", "яка", "був", "була", "було", "також", "трохи", "мабуть", "звичайно",
+    "чому", "куди", "можна", "як", "справи", "робиш", "робити", "бачу",
+    "съм", "ще", "това", "какво", "защото", "няма", "къде", "всичко", "моля",
+    "искам", "мога", "трябва", "вече", "когато",
+    "шта", "нисам", "ово", "зашто", "хтео", "молим", "немам", "овде"
+]);
+
+const UKRAINIAN_MARKER_WORDS = new Set([
+    "що", "щось", "дуже", "його", "вона", "вони", "треба", "зараз", "дякую",
+    "який", "яка", "був", "була", "було", "також", "трохи", "мабуть", "звичайно",
+    "чому", "куди", "можна", "як", "справи", "робиш", "робити", "бачу"
+]);
+
+const RUSSIAN_ONLY_WORDS = new Set([
+    "привет", "как", "дела", "сегодня", "спасибо", "пожалуйста", "что", "очень",
+    "сейчас", "хорошо", "нужно", "нет", "здесь", "почему", "когда", "чтобы",
+    "который", "которая", "которые", "его", "она", "они", "тебя", "меня",
+    "можно", "если", "тоже", "только", "ничего", "всегда", "потому"
+]);
 
 const PREFIX_LANG_MAP: Readonly<Record<string, string>> = {
     en: "English",
@@ -110,14 +136,24 @@ export function isAlreadyInTargetScript(text: string, targetLang: string): boole
 
     const lang = targetLang.trim().toLowerCase();
 
-    if (
-        lang.includes("russian")
-        || lang.includes("рус")
-        || lang.includes("ukrainian")
-        || lang.includes("укр")
-    ) {
+    if (lang.includes("russian") || lang.includes("рус")) {
         const cyrillic = plain.match(CYRILLIC_RE)?.length ?? 0;
-        return cyrillic / letters.length >= 0.8;
+        if (cyrillic / letters.length < 0.8) return false;
+        if (NON_RUSSIAN_CYRILLIC_RE.test(plain)) return false;
+
+        const words = plain.toLowerCase().match(CYRILLIC_WORD_RE) ?? [];
+        return !words.some(word => NON_RUSSIAN_CYRILLIC_WORDS.has(word));
+    }
+
+    if (lang.includes("ukrainian") || lang.includes("укр")) {
+        const cyrillic = plain.match(CYRILLIC_RE)?.length ?? 0;
+        if (cyrillic / letters.length < 0.8) return false;
+        if (NON_UKRAINIAN_CYRILLIC_RE.test(plain)) return false;
+
+        const words = plain.toLowerCase().match(CYRILLIC_WORD_RE) ?? [];
+        if (words.some(word => RUSSIAN_ONLY_WORDS.has(word))) return false;
+
+        return UKRAINIAN_SPECIFIC_RE.test(plain) || words.some(word => UKRAINIAN_MARKER_WORDS.has(word));
     }
 
     if (lang.includes("japanese") || lang.includes("япон")) {

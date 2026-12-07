@@ -23,7 +23,15 @@ export interface GeminiModel {
     displayName: string;
 }
 
-export type GeminiErrorKind = "no_quota" | "rate_limited" | "overloaded" | "auth" | "not_found" | "network" | "api";
+export type GeminiErrorKind = "no_quota" | "rate_limited" | "overloaded" | "auth" | "safety" | "not_found" | "network" | "api";
+
+const SAFETY_BLOCK_REASONS = new Set([
+    "SAFETY",
+    "PROHIBITED_CONTENT",
+    "BLOCKLIST",
+    "SPII",
+    "RECITATION"
+]);
 
 export interface GeminiApiError {
     kind: GeminiErrorKind;
@@ -49,6 +57,7 @@ export interface ModelCheckResult {
 }
 
 const modelsCache = new Map<string, GeminiModel[]>();
+const inFlightModelFetches = new Map<string, Promise<GeminiModel[]>>();
 const modelChecksCache = new Map<string, Map<string, ModelCheckResult>>();
 const modelCooldowns = new Map<string, Map<string, number>>();
 const stateListeners = new Set<() => void>();
@@ -670,71 +679,138 @@ export async function fetchAvailableModels(
         return modelsCache.get(scopeKey)!;
     }
 
-    const collected = new Map<string, GeminiModel>();
-    let pageToken: string | undefined;
-
-    for (let page = 0; page < MAX_MODEL_PAGES; page++) {
-        const { status, body } = await requestModelsPage(trimmedKey, pageToken, apiBaseUrl);
-        if (status < 200 || status >= 300) {
-            throw new Error(parseApiError(status, body).message);
-        }
-
-        const data = parseJsonSafe(body);
-        if (!data || typeof data !== "object") {
-            throw new Error("Некорректный ответ API (не JSON)");
-        }
-
-        const rawModels = Array.isArray(data.models) ? data.models : [];
-        for (const item of rawModels) {
-            if (typeof item?.name !== "string") continue;
-            if (!Array.isArray(item.supportedGenerationMethods) || !item.supportedGenerationMethods.includes("generateContent")) {
-                continue;
-            }
-
-            const id = item.name.replace(/^models\//, "");
-            if (!isTextChatModel(id)) continue;
-
-            if (!collected.has(id)) {
-                collected.set(id, {
-                    id,
-                    displayName: typeof item.displayName === "string" && item.displayName ? item.displayName : id
-                });
-            }
-        }
-
-        if (typeof data.nextPageToken === "string" && data.nextPageToken) {
-            pageToken = data.nextPageToken;
-        } else {
-            break;
-        }
+    const existing = inFlightModelFetches.get(scopeKey);
+    if (existing) {
+        return existing;
     }
 
-    const sorted = sortModelIdsByPower(Array.from(collected.keys())).map(
-        id => collected.get(id) ?? { id, displayName: id }
-    );
+    const fetchPromise = (async () => {
+        const collected = new Map<string, GeminiModel>();
+        let pageToken: string | undefined;
 
-    modelsCache.set(scopeKey, sorted);
-    notifyModelState();
-    return sorted;
+        for (let page = 0; page < MAX_MODEL_PAGES; page++) {
+            const { status, body } = await requestModelsPage(trimmedKey, pageToken, apiBaseUrl);
+            if (status < 200 || status >= 300) {
+                throw new Error(parseApiError(status, body).message);
+            }
+
+            const data = parseJsonSafe(body);
+            if (!data || typeof data !== "object") {
+                throw new Error("Некорректный ответ API (не JSON)");
+            }
+
+            const rawModels = Array.isArray(data.models) ? data.models : [];
+            for (const item of rawModels) {
+                if (typeof item?.name !== "string") continue;
+                if (!Array.isArray(item.supportedGenerationMethods) || !item.supportedGenerationMethods.includes("generateContent")) {
+                    continue;
+                }
+
+                const id = item.name.replace(/^models\//, "");
+                if (!isTextChatModel(id)) continue;
+
+                if (!collected.has(id)) {
+                    collected.set(id, {
+                        id,
+                        displayName: typeof item.displayName === "string" && item.displayName ? item.displayName : id
+                    });
+                }
+            }
+
+            if (typeof data.nextPageToken === "string" && data.nextPageToken) {
+                pageToken = data.nextPageToken;
+            } else {
+                break;
+            }
+        }
+
+        const sorted = sortModelIdsByPower(Array.from(collected.keys())).map(
+            id => collected.get(id) ?? { id, displayName: id }
+        );
+
+        modelsCache.set(scopeKey, sorted);
+        notifyModelState();
+        return sorted;
+    })();
+
+    inFlightModelFetches.set(scopeKey, fetchPromise);
+
+    try {
+        return await fetchPromise;
+    } finally {
+        if (inFlightModelFetches.get(scopeKey) === fetchPromise) {
+            inFlightModelFetches.delete(scopeKey);
+        }
+    }
+}
+
+function buildProbePayload(thinkingConfig?: Record<string, unknown>): string {
+    const generationConfig: Record<string, unknown> = { temperature: 0 };
+
+    if (!thinkingConfig) {
+        generationConfig.maxOutputTokens = 16;
+    } else {
+        const budget = typeof thinkingConfig.thinkingBudget === "number" ? thinkingConfig.thinkingBudget : 0;
+        generationConfig.maxOutputTokens = budget > 0
+            ? budget + 16
+            : "thinkingLevel" in thinkingConfig
+                ? 64
+                : 16;
+        generationConfig.thinkingConfig = thinkingConfig;
+    }
+
+    return JSON.stringify({
+        contents: [{ parts: [{ text: "OK" }] }],
+        generationConfig
+    });
 }
 
 export async function testModel(
     apiKey: string,
     model: string,
-    apiBaseUrl?: string
+    apiBaseUrl?: string,
+    fastMode = true
 ): Promise<ModelCheckResult> {
     const trimmedKey = cleanApiKey(apiKey);
     const normalizedModel = model.trim().replace(/^models\//, "");
 
-    const payload = JSON.stringify({
-        contents: [{ parts: [{ text: "OK" }] }],
-        generationConfig: {
-            maxOutputTokens: 4,
-            temperature: 0
-        }
-    });
+    const initialThinking = resolveThinkingConfig(normalizedModel, fastMode);
+    let response = await requestGenerateContent(
+        trimmedKey,
+        normalizedModel,
+        buildProbePayload(initialThinking),
+        apiBaseUrl,
+        12_000
+    );
 
-    const { status, body } = await requestGenerateContent(trimmedKey, normalizedModel, payload, apiBaseUrl, 12_000);
+    if (response.status === 400 && initialThinking && isThinkingConfigError(response.body)) {
+        const alt = getAlternativeThinkingConfig(initialThinking);
+        if (alt?.config) {
+            response = await requestGenerateContent(
+                trimmedKey,
+                normalizedModel,
+                buildProbePayload(alt.config),
+                apiBaseUrl,
+                12_000
+            );
+            if (response.status >= 200 && response.status < 300) {
+                thinkingPrefCache.set(normalizedModel, alt.pref);
+            }
+        }
+
+        if (response.status === 400 && isThinkingConfigError(response.body)) {
+            thinkingPrefCache.set(normalizedModel, "none");
+            response = await requestGenerateContent(
+                trimmedKey,
+                normalizedModel,
+                buildProbePayload(undefined),
+                apiBaseUrl,
+                12_000
+            );
+        }
+    }
+
+    const { status, body } = response;
     let result: ModelCheckResult;
 
     if (status >= 200 && status < 300) {
@@ -888,13 +964,29 @@ export async function generateGeminiText(params: {
         : "";
 
     if (!text) {
-        const reason = data.promptFeedback?.blockReason || data.candidates?.[0]?.finishReason;
+        const promptBlock = data.promptFeedback?.blockReason;
+        const finishReason = data.candidates?.[0]?.finishReason;
+        const safetyReason = (promptBlock && promptBlock !== "BLOCK_REASON_UNSPECIFIED")
+            ? promptBlock
+            : (finishReason && SAFETY_BLOCK_REASONS.has(finishReason) ? finishReason : null);
+
+        if (safetyReason) {
+            return {
+                ok: false,
+                error: {
+                    kind: "safety",
+                    status,
+                    message: `Заблокировано фильтром безопасности Gemini (${safetyReason})`
+                }
+            };
+        }
+
         return {
             ok: false,
             error: {
                 kind: "api",
                 status,
-                message: reason ? `Пустой ответ от модели (${reason})` : "Пустой ответ от модели"
+                message: finishReason ? `Пустой ответ от модели (${finishReason})` : "Пустой ответ от модели"
             }
         };
     }

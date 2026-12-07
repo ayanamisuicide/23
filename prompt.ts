@@ -7,6 +7,9 @@
 export const MAX_TRANSLATION_CACHE = 150;
 export const BATCH_MAX_ITEMS = 15;
 export const BATCH_MAX_CHARS = 4200;
+export const MAX_PROMPT_CONTEXT_LINES = 7;
+
+export type TranslationDirection = "incoming" | "outgoing";
 
 export const QUICK_LANGUAGES = [
     { value: "Русский", label: "Русский" },
@@ -166,21 +169,46 @@ export function buildSingleTranslationPrompt(params: {
     hasPlaceholders: boolean;
     glossaryBlock: string;
     contextLines?: readonly string[];
+    replyContext?: string;
+    mode?: TranslationDirection;
 }): { prompt: string; contextBlock: string; } {
-    const contextLines = params.contextLines?.length ? params.contextLines.slice(-3) : [];
-    const contextBlock = contextLines.length > 0
-        ? `\nPrevious chat messages (CONTEXT ONLY — DO NOT translate them, use only to understand slang/references):\n${contextLines.join("\n")}`
-        : "";
+    const mode: TranslationDirection = params.mode ?? "incoming";
+    const contextLines = params.contextLines?.length
+        ? params.contextLines.slice(-MAX_PROMPT_CONTEXT_LINES)
+        : [];
+    const replyContext = params.replyContext?.trim() || "";
+    const hasDialogueContext = contextLines.length > 0 || Boolean(replyContext);
+
+    const contextParts: string[] = [];
+
+    if (contextLines.length > 0) {
+        const header = mode === "outgoing"
+            ? "Recent dialogue messages in chronological order (CONTEXT ONLY — DO NOT translate, summarize, or repeat them):"
+            : "Previous chat messages (CONTEXT ONLY — DO NOT translate or repeat them; use them to understand references, pronouns, tone, and slang):";
+        contextParts.push(`\n${header}\n${contextLines.join("\n")}`);
+    }
+
+    if (replyContext) {
+        const replyHeader = mode === "outgoing"
+            ? "Direct message being replied to (CONTEXT ONLY — make sure the translation directly answers or references it):"
+            : "Message being replied to (CONTEXT ONLY):";
+        contextParts.push(`\n${replyHeader}\n${replyContext}`);
+    }
+
+    const rawContextBlock = contextParts.join("");
     const placeholderRule = params.hasPlaceholders
         ? "\nKeep placeholders like [[T0]], [[T1]] strictly unchanged."
         : "";
-    const contextRule = contextBlock
-        ? "\nReturn ONLY the translation of the Target Text below."
-        : "";
+    const directionRule = mode === "outgoing" && hasDialogueContext
+        ? '\nYou are translating the user\'s ("You") NEXT outgoing reply so it fits naturally and accurately into the dialogue above. Match the conversation\'s tone, slang/formality, pronouns, names, and references to what was just said. Return ONLY the translated reply for Target Text below, with no speaker label, quotes, or explanations.'
+        : hasDialogueContext
+            ? "\nReturn ONLY the translation of the Target Text below, with no speaker label or explanations."
+            : "";
     const basePrompt = params.customPrompt.trim() || DEFAULT_CUSTOM_PROMPT;
-    const prompt = `${basePrompt}${placeholderRule}${params.glossaryBlock}${contextBlock}${contextRule}\nTarget language: ${params.targetLang}\n\nTarget Text:\n${params.masked}`;
+    const prompt = `${basePrompt}${placeholderRule}${params.glossaryBlock}${rawContextBlock}${directionRule}\nTarget language: ${params.targetLang}\n\nTarget Text:\n${params.masked}`;
+    const cacheContextBlock = mode === "outgoing" ? `[outgoing]${rawContextBlock}` : rawContextBlock;
 
-    return { prompt, contextBlock };
+    return { prompt, contextBlock: cacheContextBlock };
 }
 
 export function buildBatchTranslationPrompt(params: {
@@ -276,6 +304,29 @@ export function parseBatchJson(raw: string): Record<string, string> | null {
     }
 
     return Object.keys(mapped).length > 0 ? mapped : null;
+}
+
+export function collectBatchMatches(
+    chunk: readonly PreparedBatchItem[],
+    parsed: Readonly<Record<string, string>>
+): {
+    matched: Array<{ item: PreparedBatchItem; rawTranslated: string; }>;
+    missing: PreparedBatchItem[];
+} {
+    const matched: Array<{ item: PreparedBatchItem; rawTranslated: string; }> = [];
+    const missing: PreparedBatchItem[] = [];
+
+    for (let i = 0; i < chunk.length; i++) {
+        const item = chunk[i];
+        const rawTranslated = parsed[String(i)];
+        if (rawTranslated) {
+            matched.push({ item, rawTranslated });
+        } else {
+            missing.push(item);
+        }
+    }
+
+    return { matched, missing };
 }
 
 export function chunkBatchItems(

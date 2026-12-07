@@ -17,7 +17,11 @@ import {
     getModelCooldownRemainingMs,
     sortModelIdsByPower
 } from "./api";
-import { getLatestChannelContext, getRecentContext } from "./context";
+import {
+    DialogueContext,
+    getLatestDialogueContext,
+    getRecentDialogueContext
+} from "./context";
 import {
     extractMessageText,
     protectDiscordTokens,
@@ -30,6 +34,7 @@ import {
     buildSingleTranslationPrompt,
     buildTranslationCacheKey,
     chunkBatchItems,
+    collectBatchMatches,
     getCachedTranslation,
     parseBatchJson,
     PreparedBatchItem,
@@ -318,7 +323,7 @@ async function runPromptThroughChain(params: {
             lastError = res.error;
             recordErrorOutcome(apiKey, candidate, res.error);
 
-            if (res.error.kind === "auth") {
+            if (res.error.kind === "auth" || res.error.kind === "safety") {
                 return { done: { ok: false as const, error: res.error.message, model: candidate }, lastError };
             }
 
@@ -448,6 +453,8 @@ export async function translateTextWithChain(
     opts?: {
         channelId?: string;
         messageId?: string;
+        replyToMessageId?: string;
+        dialogue?: DialogueContext;
         explicitTargetLang?: string;
         disableTwoWay?: boolean;
         bypassCache?: boolean;
@@ -478,11 +485,15 @@ export async function translateTextWithChain(
         disableTwoWay: opts?.disableTwoWay
     });
 
-    const contextLines = settings.store.contextEnabled && opts?.channelId
-        ? opts.isOutgoing
-            ? getLatestChannelContext(opts.channelId)
-            : getRecentContext(opts.channelId, opts.messageId)
-        : [];
+    const dialogue: DialogueContext = opts?.dialogue ?? (
+        settings.store.contextEnabled && opts?.channelId
+            ? opts.isOutgoing
+                ? opts.messageId
+                    ? getRecentDialogueContext(opts.channelId, opts.messageId, { replyToMessageId: opts.replyToMessageId })
+                    : getLatestDialogueContext(opts.channelId, { replyToMessageId: opts.replyToMessageId })
+                : getRecentDialogueContext(opts.channelId, opts.messageId, { replyToMessageId: opts.replyToMessageId })
+            : { lines: [] }
+    );
 
     const customPrompt = settings.store.customPrompt ?? "";
     const glossaryBlock = buildGlossaryRules(settings.store.glossary ?? "", trimmed);
@@ -492,7 +503,9 @@ export async function translateTextWithChain(
         masked: protectedText.masked,
         hasPlaceholders: protectedText.tokens.length > 0,
         glossaryBlock,
-        contextLines
+        contextLines: dialogue.lines,
+        replyContext: dialogue.replyLine,
+        mode: opts?.isOutgoing ? "outgoing" : "incoming"
     });
 
     const cacheKey = buildTranslationCacheKey(targetLang, customPrompt, glossaryBlock, contextBlock, trimmed);
@@ -616,10 +629,15 @@ export async function translateBatchWithChain(
 
     const fastMode = Boolean(settings.store.fastMode);
     const timeoutMs = fastMode ? 20_000 : 35_000;
-    const chunks = chunkBatchItems(uncached);
+    const pendingChunks: Array<{ items: PreparedBatchItem[]; isRetry: boolean; }> = chunkBatchItems(uncached)
+        .map(items => ({ items, isRetry: false }));
     let lastUsedModel: string | undefined;
 
-    for (const chunk of chunks) {
+    while (pendingChunks.length > 0) {
+        const current = pendingChunks.shift();
+        if (!current) break;
+
+        const { items: chunk, isRetry } = current;
         const prompt = buildBatchTranslationPrompt({
             customPrompt,
             targetLang: resolvedLang,
@@ -637,20 +655,24 @@ export async function translateBatchWithChain(
         });
 
         if (!res.ok) {
+            if (isRetry && resultMap.size > 0) {
+                continue;
+            }
             throw new Error(res.error);
         }
 
         const parsed = parseBatchJson(res.text);
         if (!parsed) {
+            if (isRetry && resultMap.size > 0) {
+                continue;
+            }
             throw new Error(`${res.model}: некорректный JSON ответа пачки`);
         }
 
+        const { matched, missing } = collectBatchMatches(chunk, parsed);
         const chunkMap = new Map<string, BatchItemResult>();
-        for (let i = 0; i < chunk.length; i++) {
-            const rawTranslated = parsed[String(i)];
-            if (!rawTranslated) continue;
 
-            const item = chunk[i];
+        for (const { item, rawTranslated } of matched) {
             const translated = restoreDiscordTokens(rawTranslated, item.tokens);
             setCachedTranslation(item.cacheKey, {
                 translated,
@@ -674,6 +696,12 @@ export async function translateBatchWithChain(
             lastUsedModel = res.model;
             recordBatchTranslationStat(res.model, res.latencyMs, chunkMap.size, 0);
             opts?.onChunkTranslated?.(chunkMap);
+
+            if (!isRetry && missing.length > 0) {
+                pendingChunks.unshift({ items: missing, isRetry: true });
+            }
+        } else if (!isRetry) {
+            throw new Error(`${res.model}: JSON ответа пачки не содержит ожидаемых ключей`);
         }
     }
 

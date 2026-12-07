@@ -1156,3 +1156,27 @@
     font-size: 0.72rem;
     color: var(--text-muted, #949ba4);
 }
+
+.vc-gt-preview-ctx {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: var(--background-mod-subtle, rgba(255, 255, 255, 0.05));
+    border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+}
+
+.vc-gt-preview-ctx-main {
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--text-muted, #949ba4);
+}
+
+.vc-gt-preview-ctx-reply {
+    font-size: 0.74rem;
+    color: var(--text-muted, #949ba4);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}

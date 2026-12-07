@@ -5,13 +5,22 @@
  */
 
 import type { Message } from "@vencord/discord-types";
+import { findStoreLazy } from "@webpack";
 import { ChannelStore, GuildStore, MessageStore, UserStore } from "@webpack/common";
 
 import { extractMessageText } from "./outgoing";
 
-const MAX_CONTEXT_LOOKBACK = 6;
-const MAX_LINE_CHARS = 180;
-const MAX_AGE_MS = 15 * 60 * 1000;
+export interface DialogueContext {
+    lines: string[];
+    replyLine?: string;
+}
+
+const DEFAULT_CONTEXT_MESSAGES = 7;
+const MAX_CONTEXT_LOOKBACK = 16;
+const MAX_LINE_CHARS = 240;
+const MAX_AGE_MS = 60 * 60 * 1000;
+
+const PendingReplyStore = findStoreLazy("PendingReplyStore");
 
 function parseTimestampMs(raw: unknown): number | null {
     if (typeof raw === "number" && Number.isFinite(raw)) return raw;
@@ -26,11 +35,38 @@ function parseTimestampMs(raw: unknown): number | null {
     return null;
 }
 
+function getCurrentUserId(): string | undefined {
+    try {
+        return UserStore.getCurrentUser()?.id;
+    } catch {
+        return undefined;
+    }
+}
+
+function formatContextLine(item: Partial<Message> | null | undefined, currentUserId?: string): string | null {
+    if (!item) return null;
+
+    const { text } = extractMessageText(item);
+    if (!text) return null;
+
+    const compact = text.replace(/\s+/g, " ").trim();
+    if (!compact) return null;
+
+    const clipped = compact.length > MAX_LINE_CHARS
+        ? `${compact.slice(0, MAX_LINE_CHARS)}…`
+        : compact;
+    const isSelf = Boolean(currentUserId && item.author?.id && item.author.id === currentUserId);
+    const speaker = isSelf ? "You" : (item.author?.globalName || item.author?.username || "User");
+
+    return `${speaker}: ${clipped}`;
+}
+
 function collectContextLines(
     list: readonly Message[],
     startIndex: number,
     targetTs: number | null,
-    maxMessages: number
+    maxMessages: number,
+    currentUserId?: string
 ): string[] {
     const lines: string[] = [];
 
@@ -43,50 +79,140 @@ function collectContextLines(
             if (itemTs !== null && targetTs - itemTs > MAX_AGE_MS) break;
         }
 
-        const { text } = extractMessageText(item);
-        if (!text) continue;
+        const line = formatContextLine(item, currentUserId);
+        if (!line) continue;
 
-        const compact = text.replace(/\s+/g, " ").trim();
-        const clipped = compact.length > MAX_LINE_CHARS
-            ? `${compact.slice(0, MAX_LINE_CHARS)}…`
-            : compact;
-        const author = item.author?.globalName || item.author?.username || "User";
-
-        lines.unshift(`${author}: ${clipped}`);
+        lines.unshift(line);
         if (lines.length >= maxMessages) break;
     }
 
     return lines;
 }
 
-export function getRecentContext(channelId?: string, messageId?: string, maxMessages = 3): string[] {
-    if (!channelId || !messageId) return [];
-
+function getPendingReplyMessage(channelId: string): Partial<Message> | undefined {
     try {
-        const list = MessageStore.getMessages(channelId)?._array ?? [];
-        if (list.length === 0) return [];
-
-        const index = list.findIndex(item => item?.id === messageId);
-        if (index <= 0) return [];
-
-        const targetTs = parseTimestampMs(list[index]?.timestamp);
-        return collectContextLines(list, index - 1, targetTs, maxMessages);
+        return PendingReplyStore?.getPendingReply?.(channelId)?.message;
     } catch {
-        return [];
+        return undefined;
     }
 }
 
-export function getLatestChannelContext(channelId?: string, maxMessages = 3): string[] {
-    if (!channelId) return [];
+function resolveReplyMessage(
+    list: readonly Message[],
+    channelId: string,
+    target?: Message,
+    explicitReplyId?: string
+): Partial<Message> | undefined {
+    const targetAny = target as (Message & {
+        referenced_message?: Partial<Message> | null;
+        messageReference?: { message_id?: string; } | null;
+    }) | undefined;
+
+    if (targetAny?.referenced_message) {
+        return targetAny.referenced_message;
+    }
+
+    const replyId = explicitReplyId || targetAny?.messageReference?.message_id;
+    if (replyId) {
+        for (let i = list.length - 1; i >= 0; i--) {
+            if (list[i]?.id === replyId) return list[i];
+        }
+
+        try {
+            const stored = MessageStore.getMessage(channelId, replyId);
+            if (stored) return stored;
+        } catch {
+            // Ignore missing store lookup.
+        }
+    }
+
+    if (!target) {
+        return getPendingReplyMessage(channelId);
+    }
+
+    return undefined;
+}
+
+export function getRecentDialogueContext(
+    channelId?: string,
+    messageId?: string,
+    opts?: { maxMessages?: number; replyToMessageId?: string; }
+): DialogueContext {
+    if (!channelId || !messageId) return { lines: [] };
 
     try {
         const list = MessageStore.getMessages(channelId)?._array ?? [];
-        if (list.length === 0) return [];
+        if (list.length === 0) return { lines: [] };
 
-        return collectContextLines(list, list.length - 1, Date.now(), maxMessages);
+        let index = -1;
+        for (let i = list.length - 1; i >= 0; i--) {
+            if (list[i]?.id === messageId) {
+                index = i;
+                break;
+            }
+        }
+        if (index < 0) return { lines: [] };
+
+        const target = list[index];
+        const targetTs = parseTimestampMs(target?.timestamp);
+        const currentUserId = getCurrentUserId();
+        const lines = collectContextLines(
+            list,
+            index - 1,
+            targetTs,
+            opts?.maxMessages ?? DEFAULT_CONTEXT_MESSAGES,
+            currentUserId
+        );
+        const replyMsg = resolveReplyMessage(list, channelId, target, opts?.replyToMessageId);
+        const replyLine = formatContextLine(replyMsg, currentUserId) ?? undefined;
+
+        return { lines, replyLine };
     } catch {
-        return [];
+        return { lines: [] };
     }
+}
+
+export function getLatestDialogueContext(
+    channelId?: string,
+    opts?: { maxMessages?: number; replyToMessageId?: string; }
+): DialogueContext {
+    if (!channelId) return { lines: [] };
+
+    try {
+        const list = MessageStore.getMessages(channelId)?._array ?? [];
+        const currentUserId = getCurrentUserId();
+        const replyMsg = resolveReplyMessage(list, channelId, undefined, opts?.replyToMessageId);
+        const replyLine = formatContextLine(replyMsg, currentUserId) ?? undefined;
+
+        if (list.length === 0) return { lines: [], replyLine };
+
+        const lines = collectContextLines(
+            list,
+            list.length - 1,
+            Date.now(),
+            opts?.maxMessages ?? DEFAULT_CONTEXT_MESSAGES,
+            currentUserId
+        );
+
+        return { lines, replyLine };
+    } catch {
+        return { lines: [] };
+    }
+}
+
+export function getRecentContext(
+    channelId?: string,
+    messageId?: string,
+    maxMessages = DEFAULT_CONTEXT_MESSAGES
+): string[] {
+    return getRecentDialogueContext(channelId, messageId, { maxMessages }).lines;
+}
+
+export function getLatestChannelContext(
+    channelId?: string,
+    maxMessages = DEFAULT_CONTEXT_MESSAGES
+): string[] {
+    return getLatestDialogueContext(channelId, { maxMessages }).lines;
 }
 
 export function getChannelDisplayInfo(channelId: string): { title: string; subtitle: string; } {

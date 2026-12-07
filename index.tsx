@@ -7,6 +7,7 @@
 import "./styles.css";
 
 import { findGroupChildrenByChildId, NavContextMenuPatchCallback } from "@api/ContextMenu";
+import { copyToClipboard } from "@utils/clipboard";
 import definePlugin from "@utils/types";
 import type { Message } from "@vencord/discord-types";
 import { Menu, React, showToast, UserStore } from "@webpack/common";
@@ -163,7 +164,7 @@ export default definePlugin({
         LOAD_MESSAGES_SUCCESS: handleLoadMessagesSuccess
     },
 
-    async onBeforeMessageSend(channelId, messageObj) {
+    async onBeforeMessageSend(channelId, messageObj, extra) {
         if (!messageObj.content) return;
 
         const parsed = parseOutgoingMessage(messageObj.content, {
@@ -179,16 +180,26 @@ export default definePlugin({
             return;
         }
 
+        const replyToMessageId = (extra as {
+            replyOptions?: { messageReference?: { message_id?: string; }; };
+        } | undefined)?.replyOptions?.messageReference?.message_id;
+
         if (!cleanApiKey(settings.store.apiKey ?? "")) {
+            void copyToClipboard(parsed.text);
             showToast({
-                text: "Укажите Gemini API Key в настройках плагина.",
+                text: "Укажите Gemini API Key в настройках плагина (оригинал скопирован в буфер).",
                 variant: "critical"
             });
             return { cancel: true };
         }
 
         if (settings.store.outgoingConfirm) {
-            const preview = await openOutgoingPreviewModal(channelId, parsed.text, parsed.targetLang);
+            const preview = await openOutgoingPreviewModal(
+                channelId,
+                parsed.text,
+                parsed.targetLang,
+                replyToMessageId
+            );
             if (preview.action === "send") {
                 messageObj.content = preview.text;
                 return;
@@ -196,16 +207,21 @@ export default definePlugin({
             return { cancel: true };
         }
 
-        showToast({ text: "Перевожу сообщение...", variant: "default" });
+        showToast({ text: `Перевожу → ${parsed.targetLang}...`, variant: "default" });
         const res = await translateTextWithChain(parsed.text, {
             channelId,
+            replyToMessageId,
             explicitTargetLang: parsed.targetLang,
             disableTwoWay: true,
             isOutgoing: true
         });
 
         if (!res.ok) {
-            showToast({ text: res.error, variant: "critical" });
+            void copyToClipboard(parsed.text);
+            showToast({
+                text: `${res.error} (оригинал скопирован в буфер)`,
+                variant: "critical"
+            });
             return { cancel: true };
         }
 

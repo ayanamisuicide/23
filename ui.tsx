@@ -17,12 +17,13 @@ import {
     React,
     showToast,
     useEffect,
+    useMemo,
     useRef,
     useState
 } from "@webpack/common";
 
 import { purgeChannelAutoTranslate, translateChannelHistory } from "./autoTranslate";
-import { getChannelDisplayInfo } from "./context";
+import { getChannelDisplayInfo, getLatestDialogueContext } from "./context";
 import {
     dismissTranslation,
     getTranslation,
@@ -213,23 +214,34 @@ function OutgoingPreviewModal({
     channelId,
     originalText,
     initialTargetLang,
+    replyToMessageId,
     onDone
 }: {
     rootProps: RenderModalProps;
     channelId: string;
     originalText: string;
     initialTargetLang: string;
+    replyToMessageId?: string;
     onDone: (result: PreviewModalResult) => void;
 }) {
     const [targetLang, setTargetLang] = useState(initialTargetLang);
     const [retryTick, setRetryTick] = useState(0);
     const [loading, setLoading] = useState(true);
+    const [submitting, setSubmitting] = useState(false);
     const [statusText, setStatusText] = useState("Перевожу сообщение...");
     const [draft, setDraft] = useState("");
     const [usedModel, setUsedModel] = useState("");
     const [latencyMs, setLatencyMs] = useState<number | null>(null);
     const [wasCached, setWasCached] = useState(false);
     const [error, setError] = useState("");
+    const submittedRef = useRef(false);
+
+    const dialogueSnapshot = useMemo(
+        () => settings.store.contextEnabled
+            ? getLatestDialogueContext(channelId, { replyToMessageId })
+            : { lines: [] },
+        [channelId, replyToMessageId]
+    );
 
     useEffect(() => {
         let cancelled = false;
@@ -239,6 +251,8 @@ function OutgoingPreviewModal({
 
         void translateTextWithChain(originalText, {
             channelId,
+            replyToMessageId,
+            dialogue: dialogueSnapshot,
             explicitTargetLang: targetLang,
             disableTwoWay: true,
             bypassCache: retryTick > 0,
@@ -264,9 +278,12 @@ function OutgoingPreviewModal({
         return () => {
             cancelled = true;
         };
-    }, [channelId, originalText, targetLang, retryTick]);
+    }, [channelId, replyToMessageId, dialogueSnapshot, originalText, targetLang, retryTick]);
 
     const finish = (result: PreviewModalResult) => {
+        if (submittedRef.current) return;
+        submittedRef.current = true;
+        setSubmitting(true);
         onDone(result);
         rootProps.onClose();
     };
@@ -279,7 +296,8 @@ function OutgoingPreviewModal({
                 ? `${usedModel} · ${wasCached ? "из кеша" : `${((latencyMs ?? 0) / 1000).toFixed(1)}с`}`
                 : targetLang;
 
-    const canSend = !loading && !error && draft.trim().length > 0;
+    const canSend = !loading && !submitting && !error && draft.trim().length > 0;
+    const contextCount = dialogueSnapshot.lines.length;
 
     return (
         <Modal {...rootProps} title="Исходящий перевод">
@@ -293,6 +311,21 @@ function OutgoingPreviewModal({
                     </div>
                     <span className="vc-gt-msg-badge vc-gt-msg-badge-lang">{targetLang}</span>
                 </div>
+
+                {(contextCount > 0 || dialogueSnapshot.replyLine) && (
+                    <div className="vc-gt-preview-ctx">
+                        {contextCount > 0 && (
+                            <div className="vc-gt-preview-ctx-main">
+                                💬 Контекст диалога: {contextCount} сообщ.
+                            </div>
+                        )}
+                        {dialogueSnapshot.replyLine && (
+                            <div className="vc-gt-preview-ctx-reply">
+                                ↩ Ответ: {dialogueSnapshot.replyLine}
+                            </div>
+                        )}
+                    </div>
+                )}
 
                 <div className="vc-gt-preview-box">
                     {loading ? (
@@ -334,7 +367,7 @@ function OutgoingPreviewModal({
                             <button
                                 key={lang.value}
                                 type="button"
-                                disabled={loading}
+                                disabled={loading || submitting}
                                 className={`vc-gt-pill${active ? " vc-gt-pill-active" : ""}`}
                                 onClick={() => {
                                     setRetryTick(0);
@@ -352,7 +385,7 @@ function OutgoingPreviewModal({
                         <Button
                             size="small"
                             variant="secondary"
-                            disabled={loading}
+                            disabled={loading || submitting}
                             onClick={() => setRetryTick(n => n + 1)}
                         >
                             Перегенерировать
@@ -360,6 +393,7 @@ function OutgoingPreviewModal({
                         <Button
                             size="small"
                             variant="secondary"
+                            disabled={submitting}
                             onClick={() => finish({ action: "send", text: originalText })}
                         >
                             Оригинал
@@ -369,6 +403,7 @@ function OutgoingPreviewModal({
                         <Button
                             size="small"
                             variant="dangerSecondary"
+                            disabled={submitting}
                             onClick={() => finish({ action: "cancel" })}
                         >
                             Отмена
@@ -393,7 +428,8 @@ function OutgoingPreviewModal({
 export function openOutgoingPreviewModal(
     channelId: string,
     originalText: string,
-    initialTargetLang: string
+    initialTargetLang: string,
+    replyToMessageId?: string
 ): Promise<PreviewModalResult> {
     return new Promise(resolve => {
         let settled = false;
@@ -415,6 +451,7 @@ export function openOutgoingPreviewModal(
                 channelId={channelId}
                 originalText={originalText}
                 initialTargetLang={initialTargetLang}
+                replyToMessageId={replyToMessageId}
                 onDone={resolveOnce}
             />
         ));

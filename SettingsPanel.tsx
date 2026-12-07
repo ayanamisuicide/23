@@ -301,7 +301,9 @@ export function SettingsPanel(): ReactNode {
 
     const enabledChainIds = chainIds.filter(id => !disabledSet.has(id));
     const activeTopModel = store.autoChain
-        ? enabledChainIds[0]
+        ? (enabledChainIds.find(
+            id => !usage.exhausted.has(id) && getModelCooldownRemainingMs(trimmedKey, id) === 0
+        ) ?? enabledChainIds[0])
         : (store.model || "").trim();
 
     const stats = getTranslationStats();
@@ -340,7 +342,7 @@ export function SettingsPanel(): ReactNode {
         const worker = async () => {
             while (nextIndex < targets.length && scanRunIdRef.current === runId) {
                 const target = targets[nextIndex++];
-                const result = await testModel(trimmedKey, target.id, apiBaseUrl);
+                const result = await testModel(trimmedKey, target.id, apiBaseUrl, Boolean(store.fastMode));
                 if (scanRunIdRef.current !== runId) return;
 
                 if (result.status === "ok") {
@@ -373,7 +375,7 @@ export function SettingsPanel(): ReactNode {
 
         setTestingSingle(true);
         try {
-            const result = await testModel(trimmedKey, currentModel, apiBaseUrl);
+            const result = await testModel(trimmedKey, currentModel, apiBaseUrl, Boolean(store.fastMode));
             if (result.status === "ok") {
                 persistModelOutcome(trimmedKey, currentModel, "ok");
                 incrementDailyUsage(trimmedKey, currentModel);
@@ -516,7 +518,7 @@ export function SettingsPanel(): ReactNode {
                     <button
                         type="button"
                         className="vc-gt-chip-btn"
-                        disabled={!trimmedKey || loadingCatalog}
+                        disabled={!trimmedKey || loadingCatalog || scanning}
                         onClick={() => void loadModels(trimmedKey, apiBaseUrl, true)}
                     >
                         <RefreshIcon width={14} height={14} className={loadingCatalog ? "vc-gt-spin" : undefined} />
@@ -653,7 +655,7 @@ export function SettingsPanel(): ReactNode {
                         />
                         <SettingSwitchRow
                             title="Контекстный перевод"
-                            description="Учитывать 2–3 предыдущих сообщения в чате для точного сленга и коротких ответов"
+                            description="Учитывать последние 5–7 сообщений и ответы (Reply) в диалоге для точного тона, сленга и контекста"
                             checked={Boolean(store.contextEnabled)}
                             onChange={v => { settings.store.contextEnabled = v; }}
                         />
@@ -890,7 +892,7 @@ export function SettingsPanel(): ReactNode {
                             <Button
                                 size="small"
                                 variant={scanning ? "dangerSecondary" : "primary"}
-                                disabled={!trimmedKey || loadingCatalog}
+                                disabled={!trimmedKey || loadingCatalog || scanning}
                                 onClick={() => void handleScanModels()}
                             >
                                 {scanning ? "Стоп" : "Найти рабочие"}
