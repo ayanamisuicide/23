@@ -5,6 +5,7 @@
 	"scripts": {
 		"build": "rollup -c",
 		"typecheck": "tsc --noEmit",
+		"sync:version": "node scripts/sync-version.mjs",
 		"test": "node --experimental-strip-types --import=./tests/register-loader.mjs --test \"tests/*.test.mjs\""
 	},
 	"devDependencies": {

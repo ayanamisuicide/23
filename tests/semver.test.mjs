@@ -35,4 +35,31 @@ describe('semver', () => {
 		assert.match(updaterSource, /const FALLBACK_ID\s*=\s*manifest\.id;/);
 		assert.match(updaterSource, /const FALLBACK_VERSION\s*=\s*manifest\.version;/);
 	});
+
+	it('keeps README and SVG version badges synced with manifest.json', () => {
+		const manifest = JSON.parse(
+			fs.readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'),
+		);
+		const expectedTag = `v${manifest.version}`;
+
+		const heroSvg = fs.readFileSync(new URL('../assets/hero.svg', import.meta.url), 'utf8');
+		const versionBadgeSvg = fs.readFileSync(
+			new URL('../assets/badges/version.svg', import.meta.url),
+			'utf8',
+		);
+		const readme = fs.readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+
+		assert.ok(
+			heroSvg.includes(`>${expectedTag}  ·  Discord iOS`),
+			`assets/hero.svg is out of sync with ${expectedTag}; run "npm run sync:version"`,
+		);
+		assert.ok(
+			versionBadgeSvg.includes(`>${expectedTag}</text>`),
+			`assets/badges/version.svg is out of sync with ${expectedTag}; run "npm run sync:version"`,
+		);
+		assert.ok(
+			readme.includes(`alt="${expectedTag}"`),
+			`README.md badge alt is out of sync with ${expectedTag}; run "npm run sync:version"`,
+		);
+	});
 });
