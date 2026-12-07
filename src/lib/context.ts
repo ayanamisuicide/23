@@ -2,6 +2,7 @@ import { flux } from '@unbound-app/api';
 import { settings } from '@unbound-app/settings';
 
 import { extractMessageText, type MessageEmbed } from '~/lib/message-extract';
+import { toMessageArray, type MessageCollection } from '~/lib/message-store';
 
 type RawStoredMessage = {
 	id?: string;
@@ -14,33 +15,13 @@ type RawStoredMessage = {
 	};
 };
 
-type MessageCollection =
-	| RawStoredMessage[]
-	| {
-			_array?: RawStoredMessage[];
-			toArray?: () => RawStoredMessage[];
-	  };
-
 type MessageStoreLike = {
-	getMessages?: (channelId: string) => MessageCollection | undefined;
+	getMessages?: (channelId: string) => MessageCollection<RawStoredMessage> | undefined;
 };
 
 const MAX_CONTEXT_LOOKBACK = 6;
 const MAX_LINE_CHARS = 180;
 const MAX_AGE_MS = 15 * 60 * 1000;
-
-function toMessageArray(collection: MessageCollection | undefined): RawStoredMessage[] {
-	if (!collection) return [];
-	if (Array.isArray(collection)) return collection;
-	if (Array.isArray(collection._array)) return collection._array;
-	if (typeof collection.toArray === 'function') {
-		const arr = collection.toArray();
-
-		return Array.isArray(arr) ? arr : [];
-	}
-
-	return [];
-}
 
 function parseTimestampMs(raw: unknown): number | null {
 	if (typeof raw === 'number' && Number.isFinite(raw)) return raw;

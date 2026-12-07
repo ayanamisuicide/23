@@ -75,7 +75,7 @@ async function runTranslation(message: TranslatableMessage) {
 			await metro.common.Clipboard.setString(result.translated);
 		}
 
-		if (canInline && message.id && message.channel_id) {
+		if (canInline && message.id && message.channel_id && isInlineAvailable()) {
 			showInline(message.channel_id, message.id, message.content ?? extracted.text, result);
 
 			if (settings.autoCopy) {
@@ -101,7 +101,16 @@ async function runTranslation(message: TranslatableMessage) {
 	}
 }
 
+let cleanupActionSheets: (() => void) | undefined;
+
+export function unpatchActionSheets(): void {
+	cleanupActionSheets?.();
+	cleanupActionSheets = undefined;
+}
+
 export function patchActionSheets(): void {
+	unpatchActionSheets();
+
 	const { ActionSheets } = metro.api;
 
 	if (!ActionSheets) {
@@ -130,6 +139,7 @@ export function patchActionSheets(): void {
 
 		const ActionSheetRow = BottomSheets.ActionSheetRow;
 		const target = currentMessage;
+		const sheetKey = currentSheetKey;
 		const extracted = extractMessageText(target);
 		const translated = Boolean(target.id && isShownInline(target.id));
 		const autoEnabled = Boolean(target.channel_id && isChannelAutoTranslated(target.channel_id));
@@ -151,7 +161,7 @@ export function patchActionSheets(): void {
 					label={label}
 					icon={languageIcon ? <ActionSheetRow.Icon source={languageIcon} /> : undefined}
 					onPress={() => {
-						if (currentSheetKey) ActionSheets.hideActionSheet(currentSheetKey);
+						if (sheetKey) ActionSheets.hideActionSheet(sheetKey);
 
 						if (translated && target.id) {
 							hideInline(target.id);
@@ -176,7 +186,7 @@ export function patchActionSheets(): void {
 					}
 					icon={sparklesIcon ? <ActionSheetRow.Icon source={sparklesIcon} /> : undefined}
 					onPress={() => {
-						if (currentSheetKey) ActionSheets.hideActionSheet(currentSheetKey);
+						if (sheetKey) ActionSheets.hideActionSheet(sheetKey);
 
 						const nowEnabled = toggleChannelAutoTranslate(channelId);
 						const queuedCount =
@@ -203,7 +213,7 @@ export function patchActionSheets(): void {
 		return result;
 	}
 
-	patchLazySheets<SheetProps>(
+	cleanupActionSheets = patchLazySheets<SheetProps>(
 		patcher,
 		ActionSheets as unknown as ActionSheetHost<SheetProps>,
 		(key, props) => {

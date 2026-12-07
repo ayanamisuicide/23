@@ -105,12 +105,13 @@ function TranslateSheet({ text, contextLines, onClose }: TranslateSheetProps) {
 	}, [text, contextLines, selectedLang, retryCount, opacity, translateY]);
 
 	const languageIcon = assets.getIdByName('LanguageIcon');
-	const activeLang = (selectedLang ?? result?.targetLang ?? '').trim().toLowerCase();
+	const activeResult = !loading && !error ? result : null;
+	const activeLang = (selectedLang ?? activeResult?.targetLang ?? '').trim().toLowerCase();
 
 	async function handleCopy() {
-		if (!result) return;
+		if (!activeResult) return;
 
-		await metro.common.Clipboard.setString(result.translated);
+		await metro.common.Clipboard.setString(activeResult.translated);
 		toasts.show({ title: messages.COPIED });
 		onClose();
 	}
@@ -152,23 +153,25 @@ function TranslateSheet({ text, contextLines, onClose }: TranslateSheetProps) {
 							Gemini Translate
 						</Discord.Text>
 						<Discord.Text variant='text-xs/normal' color='text-muted'>
-							{result
-								? result.cached
+							{activeResult
+								? activeResult.cached
 									? format('MODEL_BADGE_CACHED', {
-											model: result.usedModel,
-											lang: result.targetLang,
+											model: activeResult.usedModel,
+											lang: activeResult.targetLang,
 										})
 									: format('MODEL_BADGE_TIMED', {
-											model: result.usedModel,
-											lang: result.targetLang,
-											sec: (result.latencyMs / 1000).toFixed(1),
+											model: activeResult.usedModel,
+											lang: activeResult.targetLang,
+											sec: (activeResult.latencyMs / 1000).toFixed(1),
 										})
-								: messages.TRANSLATING}
+								: error && !loading
+									? messages.TRANSLATE_ERROR
+									: messages.TRANSLATING}
 						</Discord.Text>
 					</View>
 
-					{result ? (
-						<Discord.Badge type={{ text: result.targetLang }} variant='primary' />
+					{activeResult ? (
+						<Discord.Badge type={{ text: activeResult.targetLang }} variant='primary' />
 					) : null}
 				</Discord.Stack>
 
@@ -205,11 +208,11 @@ function TranslateSheet({ text, contextLines, onClose }: TranslateSheetProps) {
 								{error}
 							</Discord.Text>
 						</Discord.Stack>
-					) : result ? (
+					) : activeResult ? (
 						<ScrollView style={{ maxHeight: 280 }}>
 							<Animated.View style={{ opacity, transform: [{ translateY }] }}>
 								<Discord.Text variant='text-md/normal' color='text-default'>
-									{result.translated}
+									{activeResult.translated}
 								</Discord.Text>
 
 								{showOriginal ? (
@@ -257,7 +260,7 @@ function TranslateSheet({ text, contextLines, onClose }: TranslateSheetProps) {
 				</View>
 
 				<Discord.Stack direction='horizontal' spacing={8} style={{ marginTop: 12 }}>
-					{result ? (
+					{activeResult ? (
 						<Discord.Button
 							variant='primary'
 							size='md'
@@ -276,7 +279,7 @@ function TranslateSheet({ text, contextLines, onClose }: TranslateSheetProps) {
 					/>
 				</Discord.Stack>
 
-				{result ? (
+				{activeResult ? (
 					<Discord.Button
 						variant='tertiary'
 						size='sm'
@@ -292,6 +295,9 @@ function TranslateSheet({ text, contextLines, onClose }: TranslateSheetProps) {
 
 export function openTranslateSheet(text: string, contextLines?: string[]): void {
 	const { ActionSheets } = metro.api;
+
+	if (!ActionSheets) return;
+
 	const key = `gemini-translate-sheet-${Date.now()}`;
 
 	ActionSheets.openLazy(Promise.resolve({ default: TranslateSheet }), key, {

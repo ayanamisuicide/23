@@ -4,7 +4,7 @@ import { settings } from '@unbound-app/settings';
 import type { TranslationResult } from '~/lib/gemini';
 
 const REDRAW_TIMEOUT_MS = 1000;
-const MessageStore = flux.getStore('Message');
+const MAX_INLINE_TRANSLATIONS = 400;
 
 type StoredMessage = {
 	content?: string;
@@ -12,8 +12,16 @@ type StoredMessage = {
 };
 
 type MessageLookup = {
-	getMessage(channelId: string, messageId: string): StoredMessage | undefined;
+	getMessage?: (channelId: string, messageId: string) => StoredMessage | undefined;
 };
+
+function getMessageStore(): MessageLookup | undefined {
+	try {
+		return flux.getStore('Message') as unknown as MessageLookup | undefined;
+	} catch {
+		return undefined;
+	}
+}
 
 export type InlineTranslation = {
 	channelId: string;
@@ -51,7 +59,7 @@ export function handleRender(messageId: string): boolean {
 }
 
 function redraw(channelId: string, messageId: string): Promise<void> {
-	const message = (MessageStore as unknown as MessageLookup).getMessage(channelId, messageId);
+	const message = getMessageStore()?.getMessage?.(channelId, messageId);
 
 	if (!message) return Promise.resolve();
 
@@ -66,6 +74,20 @@ function redraw(channelId: string, messageId: string): Promise<void> {
 			author: message.author,
 		},
 	} as Parameters<typeof flux.dispatch>[0]);
+}
+
+function setTranslation(messageId: string, entry: InlineTranslation): void {
+	if (translations.has(messageId)) {
+		translations.delete(messageId);
+	} else if (translations.size >= MAX_INLINE_TRANSLATIONS) {
+		const oldestId = translations.keys().next().value;
+
+		if (oldestId !== undefined) {
+			translations.delete(oldestId);
+		}
+	}
+
+	translations.set(messageId, entry);
 }
 
 export function isInlineAvailable(): boolean {
@@ -112,7 +134,7 @@ export function showInlinePending(
 	original: string,
 	label: string,
 ): void {
-	translations.set(messageId, {
+	setTranslation(messageId, {
 		channelId,
 		original,
 		shown: `${original}\n-# *${label}*`,
@@ -136,7 +158,7 @@ export function showInline(
 	original: string,
 	result: TranslationResult,
 ): void {
-	translations.set(messageId, {
+	setTranslation(messageId, {
 		channelId,
 		original,
 		shown: formatInline(original, result),

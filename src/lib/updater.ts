@@ -2,16 +2,23 @@ import { plugins, storage, toasts } from '@unbound-app/api';
 import { format } from '@unbound-app/i18n';
 import { settings } from '@unbound-app/settings';
 
+import { compareSemver } from '~/lib/semver';
+
+export { compareSemver };
+
 export const DIST_BASE_URL = 'https://raw.githubusercontent.com/ayanamisuicide/23/dist';
 export const MANIFEST_URL = `${DIST_BASE_URL}/manifest.json`;
 
 const FALLBACK_ID = 'ayanami.gemini-translate';
-const FALLBACK_VERSION = '1.4.0';
+const FALLBACK_VERSION = '1.7.1';
 const LAST_CHECK_KEY = '_lastUpdateCheckAt';
 const REMOTE_VERSION_KEY = '_remoteVersion';
 const AUTO_CHECK_INTERVAL_MS = 30 * 60 * 1000;
 const START_DELAY_MS = 6_000;
 const FETCH_TIMEOUT_MS = 10_000;
+
+let autoUpdateTimer: ReturnType<typeof setTimeout> | undefined;
+let updateGeneration = 0;
 
 type RemoteManifest = {
 	id?: string;
@@ -39,27 +46,6 @@ export function getAddonId(): string {
 
 export function getCurrentVersion(): string {
 	return typeof addon !== 'undefined' && addon?.version ? addon.version : FALLBACK_VERSION;
-}
-
-export function compareSemver(a: string, b: string): number {
-	const parse = (version: string) =>
-		version
-			.replace(/^v/i, '')
-			.split('-')[0]
-			.split('.')
-			.map((part) => Number.parseInt(part, 10) || 0);
-
-	const left = parse(a);
-	const right = parse(b);
-	const length = Math.max(left.length, right.length, 3);
-
-	for (let i = 0; i < length; i++) {
-		const diff = (left[i] ?? 0) - (right[i] ?? 0);
-
-		if (diff !== 0) return diff;
-	}
-
-	return 0;
 }
 
 async function fetchNoCache(url: string): Promise<Response> {
@@ -175,13 +161,15 @@ async function applyRemoteUpdate(remoteManifest: RemoteManifest): Promise<boolea
 	return true;
 }
 
-export async function checkAndApplyUpdate(): Promise<{
+export async function checkAndApplyUpdate(options?: {
+	shouldApply?: () => boolean;
+}): Promise<{
 	updated: boolean;
 	info: UpdateInfo;
 }> {
 	const checked = await checkForUpdate();
 
-	if (!checked.hasUpdate) {
+	if (!checked.hasUpdate || (options?.shouldApply && !options.shouldApply())) {
 		return { updated: false, info: checked };
 	}
 
@@ -190,11 +178,26 @@ export async function checkAndApplyUpdate(): Promise<{
 	return { updated: true, info: checked };
 }
 
+export function cancelAutoUpdate(): void {
+	updateGeneration += 1;
+
+	if (autoUpdateTimer !== undefined) {
+		clearTimeout(autoUpdateTimer);
+		autoUpdateTimer = undefined;
+	}
+}
+
 export function scheduleAutoUpdate(): void {
+	cancelAutoUpdate();
+
 	if (!settings.autoUpdate) return;
 
-	setTimeout(() => {
-		if (!settings.autoUpdate) return;
+	const generation = updateGeneration;
+
+	autoUpdateTimer = setTimeout(() => {
+		autoUpdateTimer = undefined;
+
+		if (generation !== updateGeneration || !settings.autoUpdate) return;
 
 		const bucket = getBucket();
 		const lastCheck = bucket.get<number>(LAST_CHECK_KEY, 0);
@@ -204,9 +207,11 @@ export function scheduleAutoUpdate(): void {
 			return;
 		}
 
-		void checkAndApplyUpdate()
+		void checkAndApplyUpdate({
+			shouldApply: () => generation === updateGeneration && Boolean(settings.autoUpdate),
+		})
 			.then(({ updated, info }) => {
-				if (updated) {
+				if (updated && generation === updateGeneration) {
 					toasts.show({ title: format('UPDATE_DONE', { version: info.remoteVersion }) });
 				}
 			})

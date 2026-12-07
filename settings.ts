@@ -41,10 +41,6 @@ export default defineSettings({
 			toast: 'DISPLAY_TOAST',
 		},
 	}),
-	excludedKeywords: setting.string({
-		default: 'hydrogen, embedding, imagen, image, veo, tts, audio, robotics, computer-use, aqa',
-		hidden: true,
-	}),
 	disabledModels: setting.array({
 		of: setting.string(),
 		default: [],

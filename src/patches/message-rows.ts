@@ -64,7 +64,7 @@ export function patchMessageRows(): void {
 
 		if (generatingTranslation || !row?.message || !messageId || !translation) return;
 
-		if ((input as RowInput).message?.content !== translation.original) {
+		if ((input as RowInput | undefined)?.message?.content !== translation.original) {
 			forgetTranslation(messageId);
 
 			return;

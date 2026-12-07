@@ -17,6 +17,7 @@ import {
 	showInline,
 	showInlinePending,
 } from '~/lib/inline';
+import { toMessageArray, type MessageCollection } from '~/lib/message-store';
 import { hasTranslatableText, isAlreadyInTargetScript } from '~/lib/text-guard';
 
 type QueueItem = {
@@ -35,15 +36,8 @@ type RawChatMessage = {
 	};
 };
 
-type MessageCollection =
-	| RawChatMessage[]
-	| {
-			_array?: RawChatMessage[];
-			toArray?: () => RawChatMessage[];
-	  };
-
 type MessageStoreLike = {
-	getMessages?: (channelId: string) => MessageCollection | undefined;
+	getMessages?: (channelId: string) => MessageCollection<RawChatMessage> | undefined;
 };
 
 type LoadMessagesAction = {
@@ -80,10 +74,12 @@ let activeBatchToast: ActiveToastHandle | undefined;
 let activeBatchChannelId: string | undefined;
 let activeCount = 0;
 let batchRunning = false;
+let runGeneration = 0;
 const queue: QueueItem[] = [];
 const batchQueue: BatchJob[] = [];
 const inFlight = new Set<string>();
 const attemptedHistory = new Set<string>();
+const waveTimers = new Set<ReturnType<typeof setTimeout>>();
 
 function getBatchLimit(): number {
 	const parsed = Number.parseInt(settings.autoTranslateBatchSize ?? '20', 10);
@@ -113,19 +109,6 @@ function rememberAttempted(key: string): void {
 	attemptedHistory.add(key);
 }
 
-function toMessageArray(collection: MessageCollection | undefined): RawChatMessage[] {
-	if (!collection) return [];
-	if (Array.isArray(collection)) return collection;
-	if (Array.isArray(collection._array)) return collection._array;
-	if (typeof collection.toArray === 'function') {
-		const arr = collection.toArray();
-
-		return Array.isArray(arr) ? arr : [];
-	}
-
-	return [];
-}
-
 function readChannelMessages(channelId: string): RawChatMessage[] {
 	try {
 		const store = flux.getStore('Message') as unknown as MessageStoreLike | undefined;
@@ -148,6 +131,25 @@ export function isChannelAutoTranslated(channelId: string): boolean {
 	return (settings.autoTranslateChannels ?? []).includes(channelId);
 }
 
+function purgeChannelQueues(channelId?: string): void {
+	for (let i = queue.length - 1; i >= 0; i--) {
+		if (!channelId || queue[i].channelId === channelId) {
+			inFlight.delete(queue[i].messageId);
+			queue.splice(i, 1);
+		}
+	}
+
+	for (let i = batchQueue.length - 1; i >= 0; i--) {
+		if (!channelId || batchQueue[i].channelId === channelId) {
+			for (const item of batchQueue[i].items) {
+				inFlight.delete(item.id);
+			}
+
+			batchQueue.splice(i, 1);
+		}
+	}
+}
+
 export function toggleChannelAutoTranslate(channelId: string): boolean {
 	const next = new Set(settings.autoTranslateChannels ?? []);
 	let enabled: boolean;
@@ -167,18 +169,16 @@ export function toggleChannelAutoTranslate(channelId: string): boolean {
 			stopProgressIndicator(true);
 		}
 
-		for (let i = batchQueue.length - 1; i >= 0; i--) {
-			if (batchQueue[i].channelId === channelId) {
-				for (const item of batchQueue[i].items) {
-					inFlight.delete(item.id);
-				}
-
-				batchQueue.splice(i, 1);
-			}
-		}
+		purgeChannelQueues(channelId);
 	}
 
 	return enabled;
+}
+
+export function disableAllAutoTranslateChannels(): void {
+	settings.autoTranslateChannels = [];
+	stopProgressIndicator(true);
+	purgeChannelQueues();
 }
 
 export function getCurrentChannelId(): string | undefined {
@@ -220,6 +220,7 @@ function applyChunkStaggered(
 	channelId: string,
 	originals: ReadonlyMap<string, string>,
 	chunk: Map<string, TranslationResult>,
+	generation: number,
 ): void {
 	const entries = [...chunk.entries()];
 
@@ -228,7 +229,13 @@ function applyChunkStaggered(
 	let offset = 0;
 
 	const step = () => {
-		if (!isInlineAvailable() || !isChannelAutoTranslated(channelId)) return;
+		if (
+			generation !== runGeneration ||
+			!isInlineAvailable() ||
+			!isChannelAutoTranslated(channelId)
+		) {
+			return;
+		}
 
 		const slice = entries.slice(offset, offset + RENDER_WAVE_SIZE);
 
@@ -243,7 +250,12 @@ function applyChunkStaggered(
 		offset += RENDER_WAVE_SIZE;
 
 		if (offset < entries.length) {
-			setTimeout(step, RENDER_WAVE_DELAY_MS);
+			const timer = setTimeout(() => {
+				waveTimers.delete(timer);
+				step();
+			}, RENDER_WAVE_DELAY_MS);
+
+			waveTimers.add(timer);
 		}
 	};
 
@@ -325,7 +337,8 @@ function drainBatchQueue(): void {
 		return;
 	}
 
-	const targetLang = settings.targetLang.trim() || 'Russian';
+	const generation = runGeneration;
+	const targetLang = (settings.targetLang ?? '').trim() || 'Russian';
 	const totalCount = job.items.length;
 	const originals = new Map<string, string>(
 		job.items.map((item) => [item.id, item.rawContent]),
@@ -348,7 +361,7 @@ function drainBatchQueue(): void {
 
 	activeBatchToast = toast;
 	progressTimer = setInterval(() => {
-		if (!isChannelAutoTranslated(job.channelId)) {
+		if (generation !== runGeneration || !isChannelAutoTranslated(job.channelId)) {
 			stopProgressIndicator(true);
 
 			return;
@@ -365,7 +378,13 @@ function drainBatchQueue(): void {
 	void translateBatchWithAutoQuota(job.items, {
 		targetLang,
 		onModelAttempt: (modelShortId, attemptIndex) => {
-			if (!isChannelAutoTranslated(job.channelId)) return;
+			if (
+				generation !== runGeneration ||
+				activeBatchToast !== toast ||
+				!isChannelAutoTranslated(job.channelId)
+			) {
+				return;
+			}
 
 			toast.update({
 				content:
@@ -375,6 +394,8 @@ function drainBatchQueue(): void {
 			});
 		},
 		onChunkTranslated: (chunk) => {
+			if (generation !== runGeneration) return;
+
 			completedCount = Math.min(totalCount, completedCount + chunk.size);
 			visualProgress = Math.max(visualProgress, Math.min(0.95, completedCount / totalCount));
 
@@ -382,7 +403,7 @@ function drainBatchQueue(): void {
 				rememberAttempted(`${targetLang}:${messageId}`);
 			}
 
-			if (isChannelAutoTranslated(job.channelId)) {
+			if (activeBatchToast === toast && isChannelAutoTranslated(job.channelId)) {
 				toast.update({
 					title: format('AUTO_TRANSLATE_PROGRESS_TITLE', {
 						done: completedCount,
@@ -392,11 +413,15 @@ function drainBatchQueue(): void {
 				});
 			}
 
-			applyChunkStaggered(job.channelId, originals, chunk);
+			applyChunkStaggered(job.channelId, originals, chunk, generation);
 		},
 	})
 		.then((res) => {
+			if (generation !== runGeneration) return;
+
 			stopProgressIndicator(false);
+
+			if (activeBatchToast !== toast) return;
 
 			if (!isChannelAutoTranslated(job.channelId)) {
 				toast.close();
@@ -425,11 +450,15 @@ function drainBatchQueue(): void {
 			}
 		})
 		.catch((error: unknown) => {
+			if (generation !== runGeneration) return;
+
 			stopProgressIndicator(false);
 
 			const detail = error instanceof Error ? error.message : String(error);
 
 			logger.warn(`History batch auto-translate failed for ${job.channelId}: ${detail}`);
+
+			if (activeBatchToast !== toast) return;
 
 			if (isChannelAutoTranslated(job.channelId)) {
 				toast.update({
@@ -443,6 +472,8 @@ function drainBatchQueue(): void {
 			}
 		})
 		.finally(() => {
+			if (generation !== runGeneration) return;
+
 			stopProgressIndicator(false);
 			if (activeBatchToast === toast) {
 				activeBatchToast = undefined;
@@ -466,9 +497,9 @@ export function translateChannelHistory(
 	},
 ): number {
 	if (!channelId || !isChannelAutoTranslated(channelId)) return 0;
-	if (!isInlineAvailable() || !cleanApiKey(settings.apiKey)) return 0;
+	if (!isInlineAvailable() || !cleanApiKey(settings.apiKey ?? '')) return 0;
 
-	const targetLang = settings.targetLang.trim() || 'Russian';
+	const targetLang = (settings.targetLang ?? '').trim() || 'Russian';
 	const source = options?.rawMessages ?? readChannelMessages(channelId);
 
 	if (!source.length) return 0;
@@ -491,27 +522,34 @@ export function translateChannelHistory(
 }
 
 function drainQueue(): void {
+	const generation = runGeneration;
+
 	while (activeCount < MAX_CONCURRENT && queue.length > 0) {
 		const item = queue.shift();
 
 		if (!item) break;
 
-		activeCount += 1;
-
-		const targetLang = settings.targetLang.trim() || 'Russian';
-		const contextLines = getRecentContext(item.channelId, item.messageId);
-
-		if (isInlineAvailable() && isChannelAutoTranslated(item.channelId)) {
-			showInlinePending(
-				item.channelId,
-				item.messageId,
-				item.rawContent,
-				messages.INLINE_TRANSLATING,
-			);
+		if (!isInlineAvailable() || !isChannelAutoTranslated(item.channelId)) {
+			inFlight.delete(item.messageId);
+			continue;
 		}
 
-		void translateWithAutoQuota(item.content, { disableTwoWay: true, contextLines })
+		activeCount += 1;
+
+		const targetLang = (settings.targetLang ?? '').trim() || 'Russian';
+		const contextLines = getRecentContext(item.channelId, item.messageId);
+
+		showInlinePending(
+			item.channelId,
+			item.messageId,
+			item.rawContent,
+			messages.INLINE_TRANSLATING,
+		);
+
+		void translateWithAutoQuota(item.content, { targetLang, disableTwoWay: true, contextLines })
 			.then((result) => {
+				if (generation !== runGeneration) return;
+
 				rememberAttempted(`${targetLang}:${item.messageId}`);
 
 				if (isInlineAvailable() && isChannelAutoTranslated(item.channelId)) {
@@ -521,6 +559,8 @@ function drainQueue(): void {
 				}
 			})
 			.catch((error: unknown) => {
+				if (generation !== runGeneration) return;
+
 				clearInlinePending(item.messageId);
 				logger.warn(
 					`Auto-translate skipped for ${item.messageId}: ${
@@ -529,7 +569,9 @@ function drainQueue(): void {
 				);
 			})
 			.finally(() => {
-				activeCount -= 1;
+				if (generation !== runGeneration) return;
+
+				activeCount = Math.max(0, activeCount - 1);
 				inFlight.delete(item.messageId);
 				drainQueue();
 			});
@@ -555,7 +597,7 @@ export function startAutoTranslate(): void {
 
 	const unsubCreate = flux.onAction('MESSAGE_CREATE', ({ channelId, message, optimistic }) => {
 		if (optimistic || !channelId || !isChannelAutoTranslated(channelId)) return;
-		if (!isInlineAvailable() || !cleanApiKey(settings.apiKey)) return;
+		if (!isInlineAvailable() || !cleanApiKey(settings.apiKey ?? '')) return;
 
 		const messageId = message?.id;
 		const rawContent = message?.content ?? '';
@@ -571,7 +613,7 @@ export function startAutoTranslate(): void {
 		if (currentUserId && message.author?.id === currentUserId) return;
 		if (!hasTranslatableText(content)) return;
 
-		const targetLang = settings.targetLang.trim() || 'Russian';
+		const targetLang = (settings.targetLang ?? '').trim() || 'Russian';
 
 		if (isAlreadyInTargetScript(content, targetLang)) return;
 
@@ -629,6 +671,8 @@ export function startAutoTranslate(): void {
 }
 
 export function stopAutoTranslate(): void {
+	runGeneration += 1;
+
 	for (const unsub of unsubscribes) {
 		unsub();
 	}
@@ -645,8 +689,14 @@ export function stopAutoTranslate(): void {
 		startupTimer = undefined;
 	}
 
+	for (const timer of waveTimers) {
+		clearTimeout(timer);
+	}
+
+	waveTimers.clear();
 	stopProgressIndicator(true);
 	activeBatchChannelId = undefined;
+	activeCount = 0;
 	queue.length = 0;
 	batchQueue.length = 0;
 	inFlight.clear();

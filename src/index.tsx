@@ -2,8 +2,8 @@ import { patcher } from '@unbound-app/api';
 
 import { startAutoTranslate, stopAutoTranslate } from '~/lib/auto-translate';
 import { redrawOriginalText } from '~/lib/inline';
-import { scheduleAutoUpdate } from '~/lib/updater';
-import { patchActionSheets } from '~/patches/action-sheets';
+import { cancelAutoUpdate, scheduleAutoUpdate } from '~/lib/updater';
+import { patchActionSheets, unpatchActionSheets } from '~/patches/action-sheets';
 import { patchMessageRows } from '~/patches/message-rows';
 
 export { SettingsPanel } from '~/settings';
@@ -16,7 +16,9 @@ export function start() {
 }
 
 export async function stop() {
+	cancelAutoUpdate();
 	stopAutoTranslate();
+	unpatchActionSheets();
 	await redrawOriginalText();
 	patcher.unpatchAll();
 }
