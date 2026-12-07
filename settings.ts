@@ -41,6 +41,10 @@ export default defineSettings({
 		default: true,
 		hidden: true,
 	}),
+	autoUpdate: setting.boolean({
+		default: true,
+		hidden: true,
+	}),
 	customPrompt: setting.string({
 		displayAs: 'multiline',
 		default:

@@ -38,8 +38,10 @@ jobs:
               metro: { api: {}, common: {}, components: {}, filters: {} },
               assets: {},
               patcher: {},
+              plugins: {},
               toasts: {},
               ui: {},
+              updates: {},
             };
             const mod = new Function("unbound", "React", "ReactNative", "addon", "patcher", "logger", "commands", "return " + code)(
               unboundMock,

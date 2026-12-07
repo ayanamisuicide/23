@@ -1,8 +1,8 @@
 import { assets, metro, toasts } from '@unbound-app/api';
-import { BottomSheets, Discord } from '@unbound-app/api/metro/components';
+import { Discord } from '@unbound-app/api/metro/components';
 import { format, messages } from '@unbound-app/i18n';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Easing, View } from 'react-native';
+import { ActivityIndicator, Animated, Easing, Image, View } from 'react-native';
 
 import { translateWithAutoQuota, type TranslationResult } from '~/lib/gemini';
 
@@ -16,9 +16,10 @@ function TranslateSheet({ text, onClose }: TranslateSheetProps) {
 	const [result, setResult] = useState<TranslationResult | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [attempt, setAttempt] = useState(0);
+	const [showOriginal, setShowOriginal] = useState(false);
 
 	const opacity = useRef(new Animated.Value(0)).current;
-	const translateY = useRef(new Animated.Value(14)).current;
+	const translateY = useRef(new Animated.Value(12)).current;
 	const pulse = useRef(new Animated.Value(0.45)).current;
 
 	useEffect(() => {
@@ -28,13 +29,13 @@ function TranslateSheet({ text, onClose }: TranslateSheetProps) {
 			Animated.sequence([
 				Animated.timing(pulse, {
 					toValue: 1,
-					duration: 650,
+					duration: 600,
 					easing: Easing.inOut(Easing.ease),
 					useNativeDriver: true,
 				}),
 				Animated.timing(pulse, {
 					toValue: 0.45,
-					duration: 650,
+					duration: 600,
 					easing: Easing.inOut(Easing.ease),
 					useNativeDriver: true,
 				}),
@@ -52,7 +53,7 @@ function TranslateSheet({ text, onClose }: TranslateSheetProps) {
 		setLoading(true);
 		setError(null);
 		opacity.setValue(0);
-		translateY.setValue(14);
+		translateY.setValue(12);
 
 		void translateWithAutoQuota(text)
 			.then((res) => {
@@ -64,13 +65,13 @@ function TranslateSheet({ text, onClose }: TranslateSheetProps) {
 				Animated.parallel([
 					Animated.timing(opacity, {
 						toValue: 1,
-						duration: 240,
+						duration: 220,
 						easing: Easing.out(Easing.cubic),
 						useNativeDriver: true,
 					}),
 					Animated.spring(translateY, {
 						toValue: 0,
-						tension: 90,
+						tension: 95,
 						friction: 11,
 						useNativeDriver: true,
 					}),
@@ -88,9 +89,7 @@ function TranslateSheet({ text, onClose }: TranslateSheetProps) {
 		};
 	}, [text, attempt, opacity, translateY]);
 
-	const ActionSheetRow = BottomSheets.ActionSheetRow;
-	const copyIcon = assets.getIdByName('CopyIcon');
-	const retryIcon = assets.getIdByName('RetryIcon');
+	const languageIcon = assets.getIdByName('LanguageIcon');
 
 	async function handleCopy() {
 		if (!result) return;
@@ -102,67 +101,142 @@ function TranslateSheet({ text, onClose }: TranslateSheetProps) {
 
 	return (
 		<Discord.ActionSheet>
-			<View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: 16 }}>
-				<Discord.Text variant='heading-lg/semibold'>{messages.TRANSLATE}</Discord.Text>
-
-				{loading ? (
-					<Animated.View
+			<View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 20 }}>
+				<Discord.Stack direction='horizontal' align='center' spacing={12}>
+					<View
 						style={{
-							opacity: pulse,
-							flexDirection: 'row',
+							width: 36,
+							height: 36,
+							borderRadius: 10,
+							backgroundColor: '#5865F2',
 							alignItems: 'center',
-							gap: 12,
-							paddingVertical: 20,
+							justifyContent: 'center',
 						}}
 					>
-						<ActivityIndicator />
-						<Discord.Text variant='text-md/normal'>{messages.TRANSLATING}</Discord.Text>
-					</Animated.View>
-				) : error ? (
-					<View style={{ paddingVertical: 14 }}>
-						<Discord.Text variant='text-md/semibold' style={{ color: '#f23f42' }}>
-							{messages.TRANSLATE_ERROR}
+						{languageIcon ? (
+							<Image
+								source={languageIcon}
+								style={{ width: 20, height: 20, tintColor: '#ffffff' }}
+							/>
+						) : null}
+					</View>
+
+					<View style={{ flex: 1 }}>
+						<Discord.Text
+							variant='heading-md/bold'
+							color='mobile-text-heading-primary'
+						>
+							Gemini Translate
 						</Discord.Text>
-						<Discord.Text variant='text-sm/normal' style={{ marginTop: 4 }}>
-							{error}
+						<Discord.Text variant='text-xs/normal' color='text-muted'>
+							{result
+								? format('MODEL_BADGE', {
+										model: result.usedModel,
+										lang: result.targetLang,
+									})
+								: messages.TRANSLATING}
 						</Discord.Text>
 					</View>
-				) : result ? (
-					<Animated.View
-						style={{
-							opacity,
-							transform: [{ translateY }],
-							paddingTop: 12,
-							paddingBottom: 6,
-						}}
-					>
-						<Discord.Text variant='text-sm/normal' style={{ opacity: 0.65 }}>
-							{format('MODEL_BADGE', {
-								model: result.usedModel,
-								lang: result.targetLang,
-							})}
-						</Discord.Text>
-						<Discord.Text variant='text-md/normal' style={{ marginTop: 8 }}>
-							{result.translated}
-						</Discord.Text>
-					</Animated.View>
-				) : null}
-			</View>
 
-			<ActionSheetRow.Group>
+					{result ? (
+						<Discord.Badge type={{ text: result.targetLang }} variant='primary' />
+					) : null}
+				</Discord.Stack>
+
+				<Discord.Card
+					variant='secondary'
+					border='subtle'
+					radius={14}
+					style={{ padding: 14, marginTop: 14 }}
+				>
+					{loading ? (
+						<Animated.View
+							style={{
+								opacity: pulse,
+								flexDirection: 'row',
+								alignItems: 'center',
+								gap: 12,
+								paddingVertical: 12,
+							}}
+						>
+							<ActivityIndicator />
+							<Discord.Text variant='text-md/normal' color='text-muted'>
+								{messages.TRANSLATING}
+							</Discord.Text>
+						</Animated.View>
+					) : error ? (
+						<Discord.Stack spacing={4}>
+							<Discord.Text
+								variant='text-md/semibold'
+								color='text-feedback-critical'
+							>
+								{messages.TRANSLATE_ERROR}
+							</Discord.Text>
+							<Discord.Text variant='text-sm/normal' color='text-muted'>
+								{error}
+							</Discord.Text>
+						</Discord.Stack>
+					) : result ? (
+						<Animated.View style={{ opacity, transform: [{ translateY }] }}>
+							<Discord.Text variant='text-md/normal' color='text-default'>
+								{result.translated}
+							</Discord.Text>
+
+							{showOriginal ? (
+								<View
+									style={{
+										marginTop: 12,
+										paddingTop: 10,
+										borderTopWidth: 1,
+										borderTopColor: 'rgba(128, 132, 142, 0.25)',
+									}}
+								>
+									<Discord.Text
+										variant='text-xs/semibold'
+										color='text-muted'
+										style={{ marginBottom: 4 }}
+									>
+										{messages.ORIGINAL_LABEL}
+									</Discord.Text>
+									<Discord.Text variant='text-sm/normal' color='text-muted'>
+										{text}
+									</Discord.Text>
+								</View>
+							) : null}
+						</Animated.View>
+					) : null}
+				</Discord.Card>
+
+				<Discord.Stack direction='horizontal' spacing={8} style={{ marginTop: 14 }}>
+					{result ? (
+						<Discord.Button
+							variant='primary'
+							size='md'
+							text={messages.COPY}
+							onPress={() => void handleCopy()}
+							style={{ flex: 1 }}
+						/>
+					) : null}
+					<Discord.Button
+						variant='secondary'
+						size='md'
+						text={messages.RETRY}
+						disabled={loading}
+						onPress={() => setAttempt((n) => n + 1)}
+						style={{ flex: 1 }}
+					/>
+				</Discord.Stack>
+
 				{result ? (
-					<ActionSheetRow
-						label={messages.COPY}
-						icon={copyIcon ? <ActionSheetRow.Icon source={copyIcon} /> : undefined}
-						onPress={() => void handleCopy()}
+					<Discord.Button
+						variant='tertiary'
+						size='sm'
+						text={showOriginal ? messages.HIDE_ORIGINAL : messages.SHOW_ORIGINAL}
+						onPress={() => setShowOriginal((prev) => !prev)}
+						style={{ marginTop: 8 }}
 					/>
 				) : null}
-				<ActionSheetRow
-					label={messages.RETRY}
-					icon={retryIcon ? <ActionSheetRow.Icon source={retryIcon} /> : undefined}
-					onPress={() => setAttempt((n) => n + 1)}
-				/>
-			</ActionSheetRow.Group>
+			</View>
 		</Discord.ActionSheet>
 	);
 }

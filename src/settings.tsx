@@ -1,7 +1,9 @@
-import { toasts, ui } from '@unbound-app/api';
+import { assets, toasts, ui } from '@unbound-app/api';
+import { Discord } from '@unbound-app/api/metro/components';
 import { format, messages } from '@unbound-app/i18n';
 import { settings, useSetting } from '@unbound-app/settings';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { Image, View } from 'react-native';
 
 import {
 	cleanApiKey,
@@ -11,6 +13,47 @@ import {
 	type ModelInfo,
 	type ModelTier,
 } from '~/lib/gemini';
+import {
+	checkAndApplyUpdate,
+	checkForUpdate,
+	getCachedUpdateInfo,
+	getCurrentVersion,
+	type UpdateInfo,
+} from '~/lib/updater';
+
+type SettingsTab = 'general' | 'models' | 'more';
+
+const QUICK_LANGUAGES = [
+	{ value: 'Russian', label: 'Русский' },
+	{ value: 'English', label: 'English' },
+	{ value: 'Ukrainian', label: 'Українська' },
+	{ value: 'German', label: 'Deutsch' },
+	{ value: 'Spanish', label: 'Español' },
+	{ value: 'Japanese', label: '日本語' },
+] as const;
+
+const PROMPT_PRESETS = [
+	{
+		key: 'standard',
+		prompt:
+			'Translate the message accurately preserving tone, slang, and formatting. Return ONLY the translated text without quotes or explanations.',
+	},
+	{
+		key: 'casual',
+		prompt:
+			'Translate the message into natural, casual everyday language keeping Discord slang, humor, and emojis. Return ONLY the translated text.',
+	},
+	{
+		key: 'formal',
+		prompt:
+			'Translate the message cleanly in a clear, polite, and natural style preserving formatting. Return ONLY the translated text.',
+	},
+	{
+		key: 'concise',
+		prompt:
+			'Translate the message concisely and clearly, keeping the exact meaning without filler. Return ONLY the translated text.',
+	},
+] as const;
 
 function tierLabel(tier: ModelTier): string {
 	switch (tier) {
@@ -31,6 +74,19 @@ function tierLabel(tier: ModelTier): string {
 	}
 }
 
+function promptPresetLabel(key: (typeof PROMPT_PRESETS)[number]['key']): string {
+	switch (key) {
+		case 'casual':
+			return messages.PROMPT_PRESET_CASUAL;
+		case 'formal':
+			return messages.PROMPT_PRESET_FORMAL;
+		case 'concise':
+			return messages.PROMPT_PRESET_CONCISE;
+		default:
+			return messages.PROMPT_PRESET_STANDARD;
+	}
+}
+
 export function SettingsPanel() {
 	const apiKey = useSetting('apiKey');
 	const apiBaseUrl = useSetting('apiBaseUrl');
@@ -39,13 +95,41 @@ export function SettingsPanel() {
 	const disabledModels = useSetting('disabledModels');
 	const autoRefreshModels = useSetting('autoRefreshModels');
 	const fastMode = useSetting('fastMode');
+	const autoUpdate = useSetting('autoUpdate');
 	const customPrompt = useSetting('customPrompt');
 
+	const [tab, setTab] = useState<SettingsTab>('general');
 	const [models, setModels] = useState<ModelInfo[]>(() => getCachedModels());
 	const [syncing, setSyncing] = useState(false);
+	const [updating, setUpdating] = useState(false);
+	const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(() => getCachedUpdateInfo());
 
+	const currentVersion = getCurrentVersion();
 	const disabledSet = new Set(disabledModels);
-	const enabledCount = models.filter((model) => !disabledSet.has(model.shortId)).length;
+	const enabledModels = models.filter((model) => !disabledSet.has(model.shortId));
+	const enabledCount = enabledModels.length;
+	const hasKey = Boolean(cleanApiKey(apiKey));
+
+	const languageIcon = assets.getIdByName('LanguageIcon');
+	const sparklesIcon = assets.getIdByName('SparklesIcon');
+	const wandIcon = assets.getIdByName('MagicWandIcon');
+	const clockIcon = assets.getIdByName('ClockIcon');
+	const refreshIcon = assets.getIdByName('RefreshIcon');
+	const downloadIcon = assets.getIdByName('DownloadIcon');
+
+	useEffect(() => {
+		let cancelled = false;
+
+		void checkForUpdate()
+			.then((info) => {
+				if (!cancelled) setUpdateInfo(info);
+			})
+			.catch(() => undefined);
+
+		return () => {
+			cancelled = true;
+		};
+	}, []);
 
 	async function handleManualSync() {
 		const key = cleanApiKey(settings.apiKey);
@@ -74,6 +158,36 @@ export function SettingsPanel() {
 		}
 	}
 
+	async function handleUpdatePress() {
+		setUpdating(true);
+		toasts.show({
+			title: updateInfo?.hasUpdate
+				? format('UPDATE_INSTALLING', { version: updateInfo.remoteVersion })
+				: messages.UPDATE_CHECKING,
+		});
+
+		try {
+			const result = await checkAndApplyUpdate();
+
+			setUpdateInfo(result.info);
+
+			if (result.updated) {
+				toasts.show({ title: format('UPDATE_DONE', { version: result.info.remoteVersion }) });
+			} else {
+				toasts.show({
+					title: format('UPDATE_UP_TO_DATE', { version: result.info.currentVersion }),
+				});
+			}
+		} catch (error) {
+			toasts.show({
+				title: messages.UPDATE_ERROR,
+				content: error instanceof Error ? error.message : String(error),
+			});
+		} finally {
+			setUpdating(false);
+		}
+	}
+
 	function toggleModel(shortId: string, enabled: boolean) {
 		const next = new Set(settings.disabledModels);
 
@@ -95,6 +209,31 @@ export function SettingsPanel() {
 		settings.disabledModels = models.map((model) => model.shortId);
 	}
 
+	const statusColor = !hasKey || !models.length
+		? 'text-feedback-warning'
+		: enabledCount === 0
+			? 'text-feedback-critical'
+			: 'text-feedback-positive';
+
+	const statusText = !hasKey
+		? messages.HERO_NO_KEY
+		: !models.length
+			? messages.HERO_NO_MODELS
+			: enabledCount === 0
+				? messages.HERO_ALL_DISABLED
+				: format('HERO_READY', {
+						enabled: enabledCount,
+						total: models.length,
+						top: enabledModels[0].shortId,
+					});
+
+	const displayDescription =
+		display === 'sheet'
+			? messages.DISPLAY_SHEET_SUB
+			: display === 'toast'
+				? messages.DISPLAY_TOAST_SUB
+				: messages.DISPLAY_INLINE_SUB;
+
 	const syncSubtitle = models.length
 		? format('SYNC_MODELS_SUMMARY', { enabled: enabledCount, total: models.length })
 		: messages.SYNC_MODELS_EMPTY;
@@ -103,130 +242,371 @@ export function SettingsPanel() {
 		? format('SECTION_MODEL_LIST', { enabled: enabledCount, total: models.length })
 		: messages.SECTION_MODEL_LIST_EMPTY;
 
+	const updateSubLabel = updateInfo
+		? updateInfo.hasUpdate
+			? format('UPDATE_STATUS_AVAILABLE', { version: updateInfo.remoteVersion })
+			: format('UPDATE_STATUS_LATEST', { version: updateInfo.currentVersion })
+		: format('UPDATE_STATUS_IDLE', { version: currentVersion });
+
 	return (
 		<ui.Page>
-			<ui.Section title={messages.SECTION_AUTH}>
-				<ui.SecretRow
-					label={messages.API_KEY}
-					placeholder={messages.API_KEY_PLACEHOLDER}
-					value={apiKey}
-					onChange={(value) => (settings.apiKey = value)}
-				/>
-				<ui.UrlRow
-					label={messages.API_BASE_URL}
-					subLabel={messages.API_BASE_URL_SUB}
-					placeholder={messages.API_BASE_URL_PLACEHOLDER}
-					value={apiBaseUrl}
-					onChange={(value) => (settings.apiBaseUrl = value as typeof apiBaseUrl)}
-				/>
-				<ui.InputRow
-					label={messages.TARGET_LANG}
-					placeholder={messages.TARGET_LANG_PLACEHOLDER}
-					value={targetLang}
-					onChange={(value) => (settings.targetLang = value)}
-				/>
-			</ui.Section>
+			<Discord.Stack spacing={12}>
+				<Discord.Card variant='secondary' border='subtle' radius={16} style={{ padding: 14 }}>
+					<Discord.Stack spacing={12}>
+						<Discord.Stack direction='horizontal' align='center' spacing={12}>
+							<View
+								style={{
+									width: 44,
+									height: 44,
+									borderRadius: 12,
+									backgroundColor: '#5865F2',
+									alignItems: 'center',
+									justifyContent: 'center',
+								}}
+							>
+								{languageIcon ? (
+									<Image
+										source={languageIcon}
+										style={{ width: 24, height: 24, tintColor: '#ffffff' }}
+									/>
+								) : null}
+							</View>
 
-			<ui.RadioRow
-				title={messages.SECTION_DISPLAY}
-				value={display}
-				options={[
-					{
-						value: 'inline',
-						label: messages.DISPLAY_INLINE,
-						subLabel: messages.DISPLAY_INLINE_SUB,
-					},
-					{
-						value: 'sheet',
-						label: messages.DISPLAY_SHEET,
-						subLabel: messages.DISPLAY_SHEET_SUB,
-					},
-					{
-						value: 'toast',
-						label: messages.DISPLAY_TOAST,
-						subLabel: messages.DISPLAY_TOAST_SUB,
-					},
-				]}
-				onChange={(value) => (settings.display = value as typeof display)}
-			/>
+							<View style={{ flex: 1 }}>
+								<Discord.Stack direction='horizontal' align='center' spacing={6}>
+									<Discord.Text
+										variant='heading-md/bold'
+										color='mobile-text-heading-primary'
+									>
+										Gemini Translate
+									</Discord.Text>
+									<Discord.Badge
+										type={{ text: `v${currentVersion}` }}
+										variant='primary'
+									/>
+									{updateInfo?.hasUpdate ? (
+										<Discord.Badge
+											type={{ text: messages.UPDATE_BADGE_NEW }}
+											variant='expressive'
+										/>
+									) : null}
+								</Discord.Stack>
 
-			<ui.Section title={messages.SECTION_MODELS}>
-				<ui.Row
-					label={messages.SYNC_MODELS}
-					subLabel={syncSubtitle}
-					disabled={syncing}
-					onPress={() => void handleManualSync()}
-				/>
-				<ui.SwitchRow
-					label={messages.FAST_MODE}
-					subLabel={messages.FAST_MODE_SUB}
-					value={fastMode}
-					onValueChange={(value) => (settings.fastMode = value)}
-				/>
-				<ui.SwitchRow
-					label={messages.AUTO_REFRESH}
-					subLabel={messages.AUTO_REFRESH_SUB}
-					value={autoRefreshModels}
-					onValueChange={(value) => (settings.autoRefreshModels = value)}
-				/>
-			</ui.Section>
+								<Discord.Text
+									variant='text-sm/normal'
+									color={statusColor}
+									style={{ marginTop: 2 }}
+								>
+									{statusText}
+								</Discord.Text>
+							</View>
+						</Discord.Stack>
 
-			<ui.Section title={modelListTitle}>
-				{models.length === 0 ? (
-					<ui.Row
-						label={messages.MODEL_LIST_EMPTY_TITLE}
-						subLabel={messages.MODEL_LIST_EMPTY_SUB}
-						disabled={syncing}
-						onPress={() => void handleManualSync()}
+						<Discord.Stack direction='horizontal' spacing={8}>
+							<Discord.Button
+								variant='primary'
+								size='sm'
+								text={messages.HERO_SYNC_BTN}
+								loading={syncing}
+								disabled={syncing}
+								onPress={() => void handleManualSync()}
+								style={{ flex: 1 }}
+							/>
+							<Discord.Button
+								variant={updateInfo?.hasUpdate ? 'active' : 'secondary'}
+								size='sm'
+								text={
+									updateInfo?.hasUpdate
+										? format('HERO_INSTALL_UPDATE_BTN', {
+												version: updateInfo.remoteVersion,
+											})
+										: messages.HERO_UPDATE_BTN
+								}
+								loading={updating}
+								disabled={updating}
+								onPress={() => void handleUpdatePress()}
+								style={{ flex: 1 }}
+							/>
+						</Discord.Stack>
+					</Discord.Stack>
+				</Discord.Card>
+
+				<Discord.Stack direction='horizontal' spacing={8}>
+					<Discord.Button
+						variant={tab === 'general' ? 'primary' : 'secondary'}
+						size='sm'
+						text={messages.TAB_GENERAL}
+						onPress={() => setTab('general')}
+						style={{ flex: 1 }}
 					/>
-				) : (
-					[
-						<ui.Row
-							key='__enable_all'
-							label={messages.MODELS_ENABLE_ALL}
-							onPress={enableAllModels}
-						/>,
-						<ui.Row
-							key='__enable_top'
-							label={messages.MODELS_ENABLE_TOP}
-							onPress={enableTopThreeModels}
-						/>,
-						<ui.Row
-							key='__disable_all'
-							label={messages.MODELS_DISABLE_ALL}
-							onPress={disableAllModels}
-						/>,
-						...models.map((model, index) => {
-							const cooldownSec = getModelCooldownSeconds(model.shortId);
-							const details = [
-								model.shortId,
-								tierLabel(model.tier),
-								cooldownSec > 0 ? format('MODEL_COOLDOWN', { sec: cooldownSec }) : null,
-							]
-								.filter(Boolean)
-								.join(' • ');
+					<Discord.Button
+						variant={tab === 'models' ? 'primary' : 'secondary'}
+						size='sm'
+						text={
+							models.length
+								? format('TAB_MODELS', { enabled: enabledCount })
+								: messages.TAB_MODELS_SHORT
+						}
+						onPress={() => setTab('models')}
+						style={{ flex: 1 }}
+					/>
+					<Discord.Button
+						variant={tab === 'more' ? 'primary' : 'secondary'}
+						size='sm'
+						text={updateInfo?.hasUpdate ? `${messages.TAB_MORE} •` : messages.TAB_MORE}
+						onPress={() => setTab('more')}
+						style={{ flex: 1 }}
+					/>
+				</Discord.Stack>
+			</Discord.Stack>
 
-							return (
-								<ui.SwitchRow
-									key={model.shortId}
-									label={`#${index + 1} · ${model.displayName}`}
-									subLabel={details}
-									value={!disabledSet.has(model.shortId)}
-									onValueChange={(enabled) => toggleModel(model.shortId, enabled)}
+			{tab === 'general' ? (
+				<Discord.Stack spacing={20}>
+					<ui.Section title={messages.SECTION_AUTH}>
+						<ui.SecretRow
+							label={messages.API_KEY}
+							placeholder={messages.API_KEY_PLACEHOLDER}
+							value={apiKey}
+							onChange={(value) => (settings.apiKey = value)}
+						/>
+						<ui.UrlRow
+							label={messages.API_BASE_URL}
+							subLabel={messages.API_BASE_URL_SUB}
+							placeholder={messages.API_BASE_URL_PLACEHOLDER}
+							value={apiBaseUrl}
+							onChange={(value) =>
+								(settings.apiBaseUrl = value as typeof apiBaseUrl)
+							}
+						/>
+					</ui.Section>
+
+					<Discord.Stack spacing={10}>
+						<Discord.Card
+							variant='secondary'
+							border='subtle'
+							radius={16}
+							style={{ padding: 14 }}
+						>
+							<Discord.Text
+								variant='text-sm/semibold'
+								color='text-muted'
+								style={{ marginBottom: 10 }}
+							>
+								{messages.QUICK_LANG_TITLE}
+							</Discord.Text>
+							<View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+								{QUICK_LANGUAGES.map((lang) => {
+									const selected =
+										targetLang.trim().toLowerCase() ===
+										lang.value.toLowerCase();
+
+									return (
+										<Discord.Button
+											key={lang.value}
+											variant={selected ? 'primary' : 'secondary'}
+											size='sm'
+											text={lang.label}
+											onPress={() => (settings.targetLang = lang.value)}
+										/>
+									);
+								})}
+							</View>
+						</Discord.Card>
+
+						<ui.Section>
+							<ui.InputRow
+								label={messages.TARGET_LANG}
+								placeholder={messages.TARGET_LANG_PLACEHOLDER}
+								value={targetLang}
+								onChange={(value) => (settings.targetLang = value)}
+							/>
+						</ui.Section>
+					</Discord.Stack>
+
+					<ui.Section title={messages.SECTION_APPEARANCE}>
+						<ui.SegmentedRow
+							label={messages.SECTION_DISPLAY}
+							subLabel={displayDescription}
+							value={display}
+							options={[
+								{ value: 'inline', label: messages.DISPLAY_INLINE_SHORT },
+								{ value: 'sheet', label: messages.DISPLAY_SHEET_SHORT },
+								{ value: 'toast', label: messages.DISPLAY_TOAST_SHORT },
+							]}
+							onChange={(value) => (settings.display = value as typeof display)}
+						/>
+					</ui.Section>
+				</Discord.Stack>
+			) : null}
+
+			{tab === 'models' ? (
+				<Discord.Stack spacing={16}>
+					<ui.Section title={messages.SECTION_MODELS}>
+						<ui.SwitchRow
+							icon={sparklesIcon}
+							label={messages.FAST_MODE}
+							subLabel={messages.FAST_MODE_SUB}
+							value={fastMode}
+							onValueChange={(value) => (settings.fastMode = value)}
+						/>
+						<ui.SwitchRow
+							icon={clockIcon}
+							label={messages.AUTO_REFRESH}
+							subLabel={messages.AUTO_REFRESH_SUB}
+							value={autoRefreshModels}
+							onValueChange={(value) => (settings.autoRefreshModels = value)}
+						/>
+						<ui.Row
+							icon={refreshIcon}
+							label={messages.SYNC_MODELS}
+							subLabel={syncSubtitle}
+							disabled={syncing}
+							onPress={() => void handleManualSync()}
+						/>
+					</ui.Section>
+
+					{models.length > 0 ? (
+						<Discord.Stack direction='horizontal' spacing={8}>
+							<Discord.Button
+								variant='secondary'
+								size='sm'
+								text={messages.MODELS_QUICK_ALL}
+								onPress={enableAllModels}
+								style={{ flex: 1 }}
+							/>
+							<Discord.Button
+								variant='secondary'
+								size='sm'
+								text={messages.MODELS_QUICK_TOP3}
+								onPress={enableTopThreeModels}
+								style={{ flex: 1 }}
+							/>
+							<Discord.Button
+								variant='secondary'
+								size='sm'
+								text={messages.MODELS_QUICK_NONE}
+								onPress={disableAllModels}
+								style={{ flex: 1 }}
+							/>
+						</Discord.Stack>
+					) : null}
+
+					<ui.Section title={modelListTitle}>
+						{models.length === 0 ? (
+							<ui.Row
+								icon={refreshIcon}
+								label={messages.MODEL_LIST_EMPTY_TITLE}
+								subLabel={messages.MODEL_LIST_EMPTY_SUB}
+								disabled={syncing}
+								onPress={() => void handleManualSync()}
+							/>
+						) : (
+							models.map((model, index) => {
+								const cooldownSec = getModelCooldownSeconds(model.shortId);
+								const details = [
+									model.shortId,
+									tierLabel(model.tier),
+									cooldownSec > 0
+										? format('MODEL_COOLDOWN', { sec: cooldownSec })
+										: null,
+								]
+									.filter(Boolean)
+									.join(' • ');
+
+								return (
+									<ui.SwitchRow
+										key={model.shortId}
+										icon={model.tier === 'lite' ? wandIcon : sparklesIcon}
+										label={`#${index + 1} · ${model.displayName}`}
+										subLabel={details}
+										value={!disabledSet.has(model.shortId)}
+										onValueChange={(enabled) =>
+											toggleModel(model.shortId, enabled)
+										}
+									/>
+								);
+							})
+						)}
+					</ui.Section>
+				</Discord.Stack>
+			) : null}
+
+			{tab === 'more' ? (
+				<Discord.Stack spacing={20}>
+					<Discord.Stack spacing={10}>
+						<Discord.Card
+							variant='secondary'
+							border='subtle'
+							radius={16}
+							style={{ padding: 14 }}
+						>
+							<Discord.Text
+								variant='text-sm/semibold'
+								color='text-muted'
+								style={{ marginBottom: 10 }}
+							>
+								{messages.SECTION_PROMPT_PRESETS}
+							</Discord.Text>
+							<View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+								{PROMPT_PRESETS.map((preset) => {
+									const selected = customPrompt.trim() === preset.prompt;
+
+									return (
+										<Discord.Button
+											key={preset.key}
+											variant={selected ? 'primary' : 'secondary'}
+											size='sm'
+											text={promptPresetLabel(preset.key)}
+											onPress={() => (settings.customPrompt = preset.prompt)}
+										/>
+									);
+								})}
+							</View>
+						</Discord.Card>
+
+						<ui.Section title={messages.SECTION_PROMPT}>
+							<ui.MultilineRow
+								label={messages.CUSTOM_PROMPT}
+								value={customPrompt}
+								onChange={(value) => (settings.customPrompt = value)}
+							/>
+						</ui.Section>
+					</Discord.Stack>
+
+					<ui.Section title={messages.SECTION_UPDATES}>
+						<ui.SwitchRow
+							icon={downloadIcon}
+							label={messages.AUTO_UPDATE}
+							subLabel={messages.AUTO_UPDATE_SUB}
+							value={autoUpdate}
+							onValueChange={(value) => (settings.autoUpdate = value)}
+						/>
+						<ui.Row
+							icon={refreshIcon}
+							label={
+								updateInfo?.hasUpdate
+									? format('INSTALL_UPDATE', {
+											version: updateInfo.remoteVersion,
+										})
+									: messages.CHECK_UPDATE
+							}
+							subLabel={updateSubLabel}
+							trailing={
+								<Discord.Badge
+									type={{
+										text: updateInfo?.hasUpdate
+											? `v${updateInfo.remoteVersion}`
+											: `v${currentVersion}`,
+									}}
+									variant={updateInfo?.hasUpdate ? 'expressive' : 'secondary'}
 								/>
-							);
-						}),
-					]
-				)}
-			</ui.Section>
-
-			<ui.Section title={messages.SECTION_PROMPT}>
-				<ui.MultilineRow
-					label={messages.CUSTOM_PROMPT}
-					value={customPrompt}
-					onChange={(value) => (settings.customPrompt = value)}
-				/>
-			</ui.Section>
+							}
+							disabled={updating}
+							onPress={() => void handleUpdatePress()}
+						/>
+					</ui.Section>
+				</Discord.Stack>
+			) : null}
 		</ui.Page>
 	);
 }
