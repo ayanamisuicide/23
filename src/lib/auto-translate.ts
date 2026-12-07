@@ -15,7 +15,9 @@ import {
 import { hapticError, hapticLight, hapticSuccess } from '~/lib/haptics';
 import {
 	clearInlinePending,
+	clearLastTranslatedOriginal,
 	forgetTranslation,
+	getLastTranslatedOriginal,
 	getTranslation,
 	isInlineAvailable,
 	isInternalRedraw,
@@ -37,7 +39,9 @@ type RawChatMessage = {
 	id?: string;
 	content?: string;
 	channel_id?: string;
+	channelId?: string;
 	edited_timestamp?: string | null;
+	editedTimestamp?: unknown;
 	author?: {
 		id?: string;
 		bot?: boolean;
@@ -45,6 +49,7 @@ type RawChatMessage = {
 };
 
 type MessageStoreLike = {
+	getMessage?: (channelId: string, messageId: string) => RawChatMessage | undefined;
 	getMessages?: (channelId: string) => MessageCollection<RawChatMessage> | undefined;
 };
 
@@ -90,9 +95,22 @@ let batchGeneration = 0;
 const queue: QueueItem[] = [];
 const batchQueue: BatchJob[] = [];
 const inFlight = new Set<string>();
+const activeQueueAborts = new Map<string, { channelId: string; controller?: AbortController }>();
 const attemptedHistory = new Set<string>();
 const editedContentSeen = new Map<string, string>();
 const waveTimers = new Set<ReturnType<typeof setTimeout>>();
+const deferredTimers = new Set<ReturnType<typeof setTimeout>>();
+
+function scheduleDeferred(fn: () => void): void {
+	const generation = runGeneration;
+	const timer = setTimeout(() => {
+		deferredTimers.delete(timer);
+		if (generation !== runGeneration) return;
+		fn();
+	}, 0);
+
+	deferredTimers.add(timer);
+}
 
 function getBatchLimit(): number {
 	const parsed = Number.parseInt(settings.autoTranslateBatchSize ?? '20', 10);
@@ -123,7 +141,9 @@ function rememberAttempted(key: string): void {
 }
 
 function rememberEditedContent(messageId: string, content: string): void {
-	if (editedContentSeen.size >= MAX_ATTEMPTED_CACHE) {
+	if (editedContentSeen.has(messageId)) {
+		editedContentSeen.delete(messageId);
+	} else if (editedContentSeen.size >= MAX_ATTEMPTED_CACHE) {
 		const oldest = editedContentSeen.keys().next().value;
 
 		if (oldest !== undefined) {
@@ -132,6 +152,16 @@ function rememberEditedContent(messageId: string, content: string): void {
 	}
 
 	editedContentSeen.set(messageId, content);
+}
+
+function readStoredMessage(channelId: string, messageId: string): RawChatMessage | undefined {
+	try {
+		const store = flux.getStore('Message') as unknown as MessageStoreLike | undefined;
+
+		return store?.getMessage?.(channelId, messageId);
+	} catch {
+		return undefined;
+	}
 }
 
 function readChannelMessages(channelId: string): RawChatMessage[] {
@@ -156,11 +186,35 @@ export function isChannelAutoTranslated(channelId: string): boolean {
 	return (settings.autoTranslateChannels ?? []).includes(channelId);
 }
 
+function cancelQueuedMessage(messageId: string): void {
+	const activeEntry = activeQueueAborts.get(messageId);
+
+	if (activeEntry) {
+		activeQueueAborts.delete(messageId);
+		activeEntry.controller?.abort();
+	}
+
+	for (let i = queue.length - 1; i >= 0; i--) {
+		if (queue[i].messageId === messageId) {
+			queue.splice(i, 1);
+		}
+	}
+
+	inFlight.delete(messageId);
+}
+
 function purgeChannelQueues(channelId?: string): void {
 	for (let i = queue.length - 1; i >= 0; i--) {
 		if (!channelId || queue[i].channelId === channelId) {
 			inFlight.delete(queue[i].messageId);
 			queue.splice(i, 1);
+		}
+	}
+
+	for (const [messageId, entry] of activeQueueAborts.entries()) {
+		if (!channelId || entry.channelId === channelId) {
+			activeQueueAborts.delete(messageId);
+			entry.controller?.abort();
 		}
 	}
 
@@ -299,9 +353,15 @@ function applyChunkStaggered(
 		for (const [messageId, result] of slice) {
 			const original = originals.get(messageId);
 
-			if (original !== undefined) {
-				showInline(channelId, messageId, original, result);
+			if (original === undefined) continue;
+
+			const stored = readStoredMessage(channelId, messageId);
+
+			if (stored && typeof stored.content === 'string' && stored.content !== original) {
+				continue;
 			}
+
+			showInline(channelId, messageId, original, result);
 		}
 
 		offset += RENDER_WAVE_SIZE;
@@ -580,7 +640,12 @@ function drainBatchQueue(): void {
 			activeBatchForced = false;
 
 			for (const item of job.items) {
-				inFlight.delete(item.id);
+				if (
+					!activeQueueAborts.has(item.id) &&
+					!queue.some((queued) => queued.messageId === item.id)
+				) {
+					inFlight.delete(item.id);
+				}
 			}
 
 			batchRunning = false;
@@ -645,6 +710,11 @@ function drainQueue(): void {
 
 		const targetLang = (settings.targetLang ?? '').trim() || 'Russian';
 		const dialogue = getRecentDialogueContext(item.channelId, item.messageId);
+		const controller =
+			typeof AbortController !== 'undefined' ? new AbortController() : undefined;
+		const activeEntry = { channelId: item.channelId, controller };
+
+		activeQueueAborts.set(item.messageId, activeEntry);
 
 		showInlinePending(
 			item.channelId,
@@ -659,9 +729,22 @@ function drainQueue(): void {
 			contextLines: dialogue.lines,
 			replyContext: dialogue.replyLine,
 			mode: 'incoming',
+			signal: controller?.signal,
 		})
 			.then((result) => {
-				if (generation !== runGeneration) return;
+				if (
+					generation !== runGeneration ||
+					controller?.signal.aborted ||
+					activeQueueAborts.get(item.messageId) !== activeEntry
+				) {
+					return;
+				}
+
+				const stored = readStoredMessage(item.channelId, item.messageId);
+
+				if (stored && typeof stored.content === 'string' && stored.content !== item.rawContent) {
+					return;
+				}
 
 				rememberAttempted(`${targetLang}:${item.messageId}`);
 
@@ -672,7 +755,14 @@ function drainQueue(): void {
 				}
 			})
 			.catch((error: unknown) => {
-				if (generation !== runGeneration) return;
+				if (
+					generation !== runGeneration ||
+					controller?.signal.aborted ||
+					activeQueueAborts.get(item.messageId) !== activeEntry ||
+					isExternalAbortError(error, controller?.signal)
+				) {
+					return;
+				}
 
 				clearInlinePending(item.messageId);
 				logger.warn(
@@ -682,10 +772,19 @@ function drainQueue(): void {
 				);
 			})
 			.finally(() => {
+				const isCurrent = activeQueueAborts.get(item.messageId) === activeEntry;
+
+				if (isCurrent) {
+					activeQueueAborts.delete(item.messageId);
+				}
+
 				if (generation !== runGeneration) return;
 
 				activeCount = Math.max(0, activeCount - 1);
-				inFlight.delete(item.messageId);
+				if (isCurrent && !queue.some((queued) => queued.messageId === item.messageId)) {
+					inFlight.delete(item.messageId);
+				}
+
 				drainQueue();
 			});
 	}
@@ -730,55 +829,85 @@ export function startAutoTranslate(): void {
 
 		if (isAlreadyInTargetScript(content, targetLang)) return;
 
-		enqueue({ channelId, messageId, rawContent, content });
+		// Defer outside active Flux dispatch so showInlinePending -> redraw() never throws.
+		scheduleDeferred(() => {
+			if (!isChannelAutoTranslated(channelId) || !isInlineAvailable()) return;
+			if (isShownInline(messageId) || inFlight.has(messageId)) return;
+
+			enqueue({ channelId, messageId, rawContent, content });
+		});
 	});
 
-	const unsubUpdate = flux.onAction('MESSAGE_UPDATE', ({ message }) => {
-		const updated = message as unknown as RawChatMessage | undefined;
+	const unsubUpdate = flux.onAction('MESSAGE_UPDATE', (rawAction) => {
+		const action = rawAction as unknown as { channelId?: string; message?: RawChatMessage };
+		const updated = action?.message;
 		const messageId = updated?.id;
-		const channelId = updated?.channel_id;
+		const channelId = action?.channelId ?? updated?.channel_id ?? updated?.channelId;
 
+		// Must check synchronously while redraw()'s flux.dispatch is on the call stack.
 		if (!messageId || !channelId || isInternalRedraw(messageId)) return;
-		if (typeof updated.content !== 'string') return;
 		if (!isChannelAutoTranslated(channelId)) return;
 		if (!isInlineAvailable() || !getConfiguredApiKeys().length) return;
 
-		const rawContent = updated.content;
-		const content = rawContent.trim();
-		const existing = getTranslation(messageId);
+		const actionContent = typeof updated?.content === 'string' ? updated.content : undefined;
+		const actionEdited = Boolean(updated?.edited_timestamp || updated?.editedTimestamp);
+		const actionAuthor = updated?.author;
+		const syncPrevOriginal =
+			getTranslation(messageId)?.original ?? getLastTranslatedOriginal(messageId);
 
-		if (existing) {
-			if (existing.original === rawContent) return;
+		// Defer so MessageStore finishes updating and redraw() runs outside FluxDispatcher.dispatch().
+		scheduleDeferred(() => {
+			if (!isChannelAutoTranslated(channelId) || !isInlineAvailable()) return;
 
-			forgetTranslation(messageId);
-		} else {
-			if (!updated.edited_timestamp) return;
-			if (editedContentSeen.get(messageId) === rawContent) return;
-		}
+			const stored = readStoredMessage(channelId, messageId);
+			const rawContent =
+				typeof stored?.content === 'string' ? stored.content : (actionContent ?? '');
+			const content = rawContent.trim();
+			const author = actionAuthor?.id ? actionAuthor : (stored?.author ?? actionAuthor);
+			const isEdited =
+				actionEdited || Boolean(stored?.edited_timestamp || stored?.editedTimestamp);
+			const prevOriginal =
+				syncPrevOriginal ??
+				getTranslation(messageId)?.original ??
+				getLastTranslatedOriginal(messageId);
 
-		rememberEditedContent(messageId, rawContent);
+			if (prevOriginal !== undefined) {
+				if (prevOriginal === rawContent) return;
 
-		if (!content || inFlight.has(messageId)) return;
-		if (settings.skipBotMessages && updated.author?.bot) return;
+				forgetTranslation(messageId);
+				clearLastTranslatedOriginal(messageId);
+			} else {
+				if (!isEdited) return;
+				if (editedContentSeen.get(messageId) === rawContent) return;
+			}
 
-		const currentUserId = getCurrentUserId();
+			rememberEditedContent(messageId, rawContent);
+			cancelQueuedMessage(messageId);
 
-		if (currentUserId && updated.author?.id === currentUserId) return;
-		if (!hasTranslatableText(content)) return;
+			if (!content) return;
+			if (settings.skipBotMessages && author?.bot) return;
 
-		const targetLang = (settings.targetLang ?? '').trim() || 'Russian';
+			const currentUserId = getCurrentUserId();
 
-		attemptedHistory.delete(`${targetLang}:${messageId}`);
+			if (currentUserId && author?.id === currentUserId) return;
+			if (!hasTranslatableText(content)) return;
 
-		if (isAlreadyInTargetScript(content, targetLang)) return;
+			const targetLang = (settings.targetLang ?? '').trim() || 'Russian';
 
-		enqueue({ channelId, messageId, rawContent, content });
+			attemptedHistory.delete(`${targetLang}:${messageId}`);
+
+			if (isAlreadyInTargetScript(content, targetLang)) return;
+
+			enqueue({ channelId, messageId, rawContent, content });
+		});
 	});
 
 	const unsubDelete = flux.onAction('MESSAGE_DELETE', ({ id }) => {
 		if (!id) return;
 
+		cancelQueuedMessage(id);
 		forgetTranslation(id);
+		clearLastTranslatedOriginal(id);
 		editedContentSeen.delete(id);
 	});
 
@@ -814,7 +943,9 @@ export function startAutoTranslate(): void {
 
 		const chunkMessages = Array.isArray(action.messages) ? action.messages : undefined;
 
-		translateChannelHistory(channelId, { rawMessages: chunkMessages });
+		scheduleDeferred(() => {
+			translateChannelHistory(channelId, { rawMessages: chunkMessages });
+		});
 	});
 
 	unsubscribes = [unsubCreate, unsubUpdate, unsubDelete, unsubSelect, unsubLoad];
@@ -839,6 +970,12 @@ export function stopAutoTranslate(): void {
 	activeBatchAbortController?.abort();
 	activeBatchAbortController = undefined;
 
+	for (const entry of activeQueueAborts.values()) {
+		entry.controller?.abort();
+	}
+
+	activeQueueAborts.clear();
+
 	for (const unsub of unsubscribes) {
 		unsub();
 	}
@@ -860,6 +997,12 @@ export function stopAutoTranslate(): void {
 	}
 
 	waveTimers.clear();
+
+	for (const timer of deferredTimers) {
+		clearTimeout(timer);
+	}
+
+	deferredTimers.clear();
 	stopProgressIndicator(true);
 	activeBatchChannelId = undefined;
 	activeBatchForced = false;

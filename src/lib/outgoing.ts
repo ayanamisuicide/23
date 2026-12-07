@@ -164,7 +164,9 @@ export async function applyMessageEdit(
 	}
 
 	try {
-		await actions.editMessage(channelId, messageId, { content: nextContent });
+		await runWithOutgoingSendBypass(() =>
+			actions.editMessage?.(channelId, messageId, { content: nextContent }),
+		);
 		toasts.show({
 			title: usedModel
 				? format('OUTGOING_EDITED', { model: usedModel })

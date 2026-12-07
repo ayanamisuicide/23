@@ -23,9 +23,16 @@ type SendActionsHost = {
 		message: Record<string, unknown>,
 		...rest: unknown[]
 	) => unknown;
+	editMessage?: (
+		channelId: string,
+		messageId: string,
+		message: Record<string, unknown>,
+		...rest: unknown[]
+	) => unknown;
 };
 
 let cleanupOutgoingPatch: (() => void) | undefined;
+let cleanupOutgoingEditPatch: (() => void) | undefined;
 const channelSendQueues = new Map<string, Promise<unknown>>();
 const activeOutgoingTimers = new Set<ReturnType<typeof setInterval>>();
 
@@ -71,6 +78,8 @@ function enqueueChannelSend<T>(channelId: string, task: () => Promise<T>): Promi
 export function unpatchOutgoingMessages(): void {
 	cleanupOutgoingPatch?.();
 	cleanupOutgoingPatch = undefined;
+	cleanupOutgoingEditPatch?.();
+	cleanupOutgoingEditPatch = undefined;
 	channelSendQueues.clear();
 
 	for (const timer of activeOutgoingTimers) {
@@ -273,4 +282,151 @@ export function patchOutgoingMessages(): void {
 			});
 		},
 	);
+
+	if (typeof actions.editMessage === 'function') {
+		cleanupOutgoingEditPatch = patcher.instead(
+			actions as Required<SendActionsHost>,
+			'editMessage',
+			({ args, this: self, original }) => {
+				const callOriginal = (nextArgs: Parameters<Required<SendActionsHost>['editMessage']>) =>
+					runWithOutgoingSendBypass(() => original.apply(self, nextArgs));
+
+				if (isBypassingOutgoingSend()) {
+					return callOriginal(args);
+				}
+
+				const [channelId, messageId, message, ...rest] = args as [
+					string | undefined,
+					string | undefined,
+					Record<string, unknown> | undefined,
+					...unknown[],
+				];
+
+				if (!channelId || !messageId || !message || typeof message.content !== 'string') {
+					return callOriginal(args);
+				}
+
+				const parsed = parseOutgoingMessage(message.content, {
+					channelEnabled: isChannelOutgoingTranslated(channelId),
+					prefixEnabled: settings.outgoingPrefixEnabled ?? true,
+					outgoingLang: settings.outgoingLang ?? 'English',
+				});
+
+				if (parsed.action === 'passthrough') {
+					return callOriginal(args);
+				}
+
+				if (parsed.action === 'raw') {
+					return callOriginal([
+						channelId,
+						messageId,
+						{ ...message, content: parsed.text },
+						...rest,
+					]);
+				}
+
+				const editWithContent = (content: string) =>
+					callOriginal([channelId, messageId, { ...message, content }, ...rest]);
+
+				if (!getConfiguredApiKeys().length) {
+					void metro.common.Clipboard.setString(parsed.text);
+					toasts.show({
+						title: messages.SYNC_NO_KEY,
+						content: messages.OUTGOING_COPIED_BACKUP,
+					});
+
+					return Promise.resolve();
+				}
+
+				if (settings.outgoingConfirm) {
+					openOutgoingSheet({
+						channelId,
+						messageId,
+						mode: 'edit',
+						originalText: parsed.text,
+						initialTargetLang: parsed.targetLang,
+						onConfirmSend: (translatedText) => {
+							void editWithContent(translatedText);
+						},
+						onSendOriginal: () => {
+							void editWithContent(parsed.text);
+						},
+					});
+
+					return Promise.resolve();
+				}
+
+				return enqueueChannelSend(channelId, async () => {
+					const toast = toasts.show({
+						id: `gemini-outgoing-edit-${channelId}`,
+						icon: settings.animationsEnabled === false ? 'LanguageIcon' : ToastSparkleIcon,
+						title: format('OUTGOING_TRANSLATING_TO', { lang: parsed.targetLang }),
+					});
+
+					try {
+						const result = await translateOutgoingText(
+							channelId,
+							parsed.text,
+							parsed.targetLang,
+							{ messageId },
+						);
+
+						const maxLen = getDiscordMaxMessageLength();
+
+						if (result.translated.length > maxLen) {
+							hapticError();
+							toast.update({
+								title: format('OUTGOING_OVER_LIMIT_TOAST', { max: maxLen }),
+								duration: 3200,
+							});
+							openOutgoingSheet({
+								channelId,
+								messageId,
+								mode: 'edit',
+								originalText: parsed.text,
+								initialTargetLang: parsed.targetLang,
+								initialResult: result,
+								onConfirmSend: (translatedText) => {
+									void editWithContent(translatedText);
+								},
+								onSendOriginal: () => {
+									void editWithContent(parsed.text);
+								},
+							});
+
+							return undefined;
+						}
+
+						hapticSuccess();
+						toast.update({
+							title: format('OUTGOING_EDITED', { model: result.usedModel }),
+							duration: 1400,
+						});
+
+						return await editWithContent(result.translated);
+					} catch (error: unknown) {
+						hapticError();
+						void metro.common.Clipboard.setString(parsed.text);
+						toast.update({
+							title: messages.TRANSLATE_ERROR,
+							content: `${messages.OUTGOING_COPIED_BACKUP}: ${
+								error instanceof Error ? error.message : String(error)
+							}`,
+							duration: 6000,
+							buttons: [
+								{
+									content: messages.OUTGOING_SEND_ORIGINAL,
+									variant: 'secondary',
+									onPress: () => {
+										toast.close();
+										void editWithContent(parsed.text);
+									},
+								},
+							],
+						});
+					}
+				});
+			},
+		);
+	}
 }

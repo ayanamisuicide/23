@@ -37,6 +37,7 @@ export type InlineTranslation = {
 };
 
 const translations = new Map<string, InlineTranslation>();
+const lastTranslatedOriginals = new Map<string, string>();
 const pendingRenders = new Set<string>();
 const internalRedrawCounts = new Map<string, number>();
 let active = false;
@@ -46,6 +47,28 @@ let pendingFrame = 0;
 
 export function isInternalRedraw(messageId: string): boolean {
 	return (internalRedrawCounts.get(messageId) ?? 0) > 0;
+}
+
+function rememberLastTranslatedOriginal(messageId: string, original: string): void {
+	if (lastTranslatedOriginals.has(messageId)) {
+		lastTranslatedOriginals.delete(messageId);
+	} else if (lastTranslatedOriginals.size >= MAX_INLINE_TRANSLATIONS) {
+		const oldestId = lastTranslatedOriginals.keys().next().value;
+
+		if (oldestId !== undefined) {
+			lastTranslatedOriginals.delete(oldestId);
+		}
+	}
+
+	lastTranslatedOriginals.set(messageId, original);
+}
+
+export function getLastTranslatedOriginal(messageId: string): string | undefined {
+	return lastTranslatedOriginals.get(messageId);
+}
+
+export function clearLastTranslatedOriginal(messageId: string): void {
+	lastTranslatedOriginals.delete(messageId);
 }
 
 function hasAnyPending(): boolean {
@@ -150,6 +173,7 @@ function redraw(channelId: string, messageId: string): Promise<void> {
 			} as Parameters<typeof flux.dispatch>[0]),
 		).finally(clearInternalFlag);
 	} catch {
+		pendingRenders.delete(messageId);
 		clearInternalFlag();
 		return Promise.resolve();
 	}
@@ -167,6 +191,7 @@ function setTranslation(messageId: string, entry: InlineTranslation): void {
 	}
 
 	translations.set(messageId, entry);
+	rememberLastTranslatedOriginal(messageId, entry.original);
 }
 
 export function isInlineAvailable(): boolean {
@@ -267,6 +292,8 @@ export function showInline(
 export function hideInline(messageId: string): void {
 	const item = translations.get(messageId);
 
+	lastTranslatedOriginals.delete(messageId);
+
 	if (!item) return;
 
 	translations.delete(messageId);
@@ -284,6 +311,7 @@ export function redrawOriginalText(): Promise<void> {
 	const shown = [...translations];
 
 	translations.clear();
+	lastTranslatedOriginals.clear();
 
 	return Promise.allSettled(
 		shown.map(([messageId, { channelId }]) => redraw(channelId, messageId)),
