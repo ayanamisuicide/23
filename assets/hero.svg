@@ -1,0 +1,243 @@
+<svg width="1200" height="620" viewBox="0 0 1200 620" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <style>
+      @keyframes auroraShift {
+        0%, 100% { opacity: 0.78; transform: translateY(0px); }
+        50% { opacity: 1; transform: translateY(6px); }
+      }
+      @keyframes liveDot {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.35; }
+      }
+      @keyframes cursorBlink {
+        0%, 49% { opacity: 1; }
+        50%, 100% { opacity: 0; }
+      }
+      .aurora { animation: auroraShift 6s ease-in-out infinite; }
+      .live-dot { animation: liveDot 2.2s ease-in-out infinite; }
+      .caret { animation: cursorBlink 1.1s step-end infinite; }
+    </style>
+
+    <linearGradient id="stageBg" x1="0" y1="0" x2="1200" y2="620" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#090A10"/>
+      <stop offset="50%" stop-color="#0D0F19"/>
+      <stop offset="100%" stop-color="#090B12"/>
+    </linearGradient>
+
+    <radialGradient id="topAurora" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(600 18) rotate(90) scale(310 560)">
+      <stop offset="0%" stop-color="#6366F1" stop-opacity="0.34"/>
+      <stop offset="45%" stop-color="#8B5CF6" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#090A10" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="bottomGlow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(860 560) rotate(-12) scale(460 220)">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="brandGrad" x1="0" y1="0" x2="52" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5865F2"/>
+      <stop offset="55%" stop-color="#8B5CF6"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+
+    <linearGradient id="headlineGrad" x1="360" y1="90" x2="840" y2="155" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="68%" stop-color="#F1F5F9"/>
+      <stop offset="100%" stop-color="#A5B4FC"/>
+    </linearGradient>
+
+    <linearGradient id="accentBar" x1="0" y1="0" x2="0" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5865F2"/>
+      <stop offset="100%" stop-color="#A78BFA"/>
+    </linearGradient>
+
+    <linearGradient id="frameStroke" x1="0" y1="0" x2="1200" y2="620" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.16"/>
+      <stop offset="50%" stop-color="#818CF8" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.08"/>
+    </linearGradient>
+
+    <linearGradient id="topHighlight" x1="200" y1="0" x2="1000" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#A5B4FC" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+
+    <pattern id="subtleGrid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#FFFFFF" stroke-opacity="0.028" stroke-width="1"/>
+    </pattern>
+
+    <filter id="modalShadow" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="18" stdDeviation="20" flood-color="#000000" flood-opacity="0.62"/>
+    </filter>
+
+    <clipPath id="heroClip">
+      <rect width="1200" height="620" rx="24"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#heroClip)">
+    <rect width="1200" height="620" fill="url(#stageBg)"/>
+    <rect width="1200" height="620" fill="url(#subtleGrid)"/>
+    <rect class="aurora" width="1200" height="620" fill="url(#topAurora)"/>
+    <rect width="1200" height="620" fill="url(#bottomGlow)"/>
+
+    <!-- Top specular shimmer line -->
+    <rect x="200" y="0" width="800" height="1.5" fill="url(#topHighlight)"/>
+
+    <!-- Centered minimal editorial header -->
+    <g transform="translate(0, 34)">
+      <!-- Status pill -->
+      <rect x="422" y="0" width="356" height="28" rx="14" fill="#131624" fill-opacity="0.9" stroke="#FFFFFF" stroke-opacity="0.11"/>
+      <circle class="live-dot" cx="441" cy="14" r="3.5" fill="#34D399"/>
+      <text x="454" y="18" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="600">v1.11.0  ·  Discord iOS (Unbound) &amp; PC (Vencord)</text>
+
+      <!-- Brand mark + Display title -->
+      <g transform="translate(342, 46)">
+        <rect width="50" height="50" rx="14" fill="url(#brandGrad)"/>
+        <rect x="0.75" y="0.75" width="48.5" height="48.5" rx="13.25" stroke="#FFFFFF" stroke-opacity="0.25" stroke-width="1.5"/>
+        <g transform="translate(11, 11) scale(1.18)" fill="#FFFFFF">
+          <path d="M12.87 15.07l-2.54-2.51.03-.03c1.74-1.94 2.98-4.17 3.71-6.53H17V4h-7V2H8v2H1v1.99h11.17C11.5 7.92 10.44 9.75 9 11.35 8.07 10.32 7.3 9.19 6.69 8h-2c.73 1.63 1.73 3.17 2.98 4.56l-5.09 5.02L4 19l5-5 3.11 3.11.76-2.04zM18.5 10h-2L12 22h2l1.12-3h4.75L21 22h2l-4.5-12zm-2.62 7l1.62-4.33L19.12 17h-3.24z"/>
+        </g>
+        <text x="66" y="42" fill="url(#headlineGrad)" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="50" font-weight="800" letter-spacing="-0.035em">Gemini Translate</text>
+      </g>
+
+      <!-- Clean subtitle -->
+      <text x="600" y="132" text-anchor="middle" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="16.5" font-weight="400">Контекстный переводчик сообщений с авторотацией ключей, предпросмотром тона и персистентным кешем</text>
+    </g>
+
+    <!-- ===== PRODUCT UI STAGE ===== -->
+    <!-- Left Window: Discord Chat with Inline Translation -->
+    <g transform="translate(46, 210)">
+      <rect width="632" height="378" rx="18" fill="#11131D" stroke="#FFFFFF" stroke-opacity="0.1"/>
+      <rect x="0.5" y="0.5" width="631" height="42" rx="17.5" fill="#151824"/>
+      <rect x="0" y="32" width="632" height="11" fill="#151824"/>
+      <line x1="0" y1="43" x2="632" y2="43" stroke="#FFFFFF" stroke-opacity="0.06"/>
+
+      <!-- Window traffic lights + channel title -->
+      <circle cx="22" cy="22" r="5" fill="#F23F43" fill-opacity="0.8"/>
+      <circle cx="38" cy="22" r="5" fill="#F0B232" fill-opacity="0.8"/>
+      <circle cx="54" cy="22" r="5" fill="#23A55A" fill-opacity="0.8"/>
+      <text x="76" y="26" fill="#E2E8F0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700"># dev-general</text>
+      <rect x="180" y="12" width="112" height="20" rx="10" fill="#5865F2" fill-opacity="0.2" stroke="#818CF8" stroke-opacity="0.35"/>
+      <text x="236" y="25.5" text-anchor="middle" fill="#C7D2FE" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600">Автоперевод ВКЛ</text>
+
+      <!-- Message 1: English message -->
+      <circle cx="36" cy="82" r="16" fill="#312E81" stroke="#818CF8" stroke-opacity="0.45"/>
+      <text x="36" y="87" text-anchor="middle" fill="#E0E7FF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">M</text>
+      <text x="64" y="76" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700">mika</text>
+      <text x="104" y="76" fill="#64748B" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11">Сегодня, 21:14</text>
+      <text x="64" y="96" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13">ngl this update slaps, zero lag even on huge chats</text>
+
+      <!-- Gemini Translation Accessory Card -->
+      <g transform="translate(64, 110)">
+        <rect width="538" height="84" rx="12" fill="#181C2C" stroke="#5865F2" stroke-opacity="0.32"/>
+        <rect width="3.5" height="84" rx="2" fill="url(#accentBar)"/>
+
+        <!-- Meta row -->
+        <text x="16" y="24" fill="#818CF8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700">✦ Gemini</text>
+        <rect x="76" y="11" width="60" height="18" rx="9" fill="#5865F2" fill-opacity="0.26"/>
+        <text x="106" y="23.5" text-anchor="middle" fill="#E0E7FF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600">Русский</text>
+        <rect x="142" y="11" width="178" height="18" rx="9" fill="#FFFFFF" fill-opacity="0.06"/>
+        <text x="231" y="23.5" text-anchor="middle" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10" font-weight="600">gemini-flash-latest · 0.5с</text>
+
+        <!-- Action icons right -->
+        <rect x="444" y="11" width="20" height="20" rx="5" fill="#FFFFFF" fill-opacity="0.05"/>
+        <circle cx="454" cy="21" r="4.5" stroke="#94A3B8" stroke-width="1.3"/>
+        <rect x="469" y="11" width="20" height="20" rx="5" fill="#FFFFFF" fill-opacity="0.05"/>
+        <rect x="475" y="17" width="8" height="8" rx="1.5" stroke="#94A3B8" stroke-width="1.3"/>
+        <rect x="494" y="11" width="20" height="20" rx="5" fill="#FFFFFF" fill-opacity="0.05"/>
+        <path d="M500 21a4 4 0 1 1 1.2 2.8" stroke="#94A3B8" stroke-width="1.3" stroke-linecap="round"/>
+
+        <!-- Body -->
+        <text x="16" y="50" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5">если честно, апдейт реально топ — ноль лагов даже в больших чатах</text>
+        <text x="16" y="70" fill="#64748B" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11">Контекст: 7 сообщений · Сохранён стиль и сленг</text>
+      </g>
+
+      <!-- Message 2: Forwarded message -->
+      <circle cx="36" cy="232" r="16" fill="#064E3B" stroke="#34D399" stroke-opacity="0.45"/>
+      <text x="36" y="237" text-anchor="middle" fill="#D1FAE5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">K</text>
+      <text x="64" y="226" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700">kenji</text>
+      <text x="106" y="226" fill="#64748B" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11">Сегодня, 21:15 · Переслано</text>
+      <rect x="64" y="236" width="3" height="22" rx="1.5" fill="#475569"/>
+      <text x="76" y="252" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.5">今夜のリリース、準備完了しました！</text>
+      <rect x="64" y="266" width="420" height="32" rx="8" fill="#181C2C" stroke="#FFFFFF" stroke-opacity="0.08"/>
+      <text x="76" y="286" fill="#E2E8F0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.5">✦  Всё готово к сегодняшнему релизу!  <tspan fill="#64748B" font-size="11">· из кеша</tspan></text>
+
+      <!-- Chat input bar -->
+      <g transform="translate(18, 320)">
+        <rect width="596" height="42" rx="11" fill="#0B0C14" stroke="#FFFFFF" stroke-opacity="0.08"/>
+        <rect x="10" y="10" width="40" height="22" rx="6" fill="#23A55A" fill-opacity="0.18" stroke="#34D399" stroke-opacity="0.45"/>
+        <text x="30" y="25" text-anchor="middle" fill="#4ADE80" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="700">!en</text>
+        <text x="62" y="25.5" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13">выглядит пушка, щас затестим</text>
+        <rect class="caret" x="258" y="13" width="2" height="16" rx="1" fill="#818CF8"/>
+        <!-- Chatbar translate icon with active green dot -->
+        <rect x="554" y="8" width="28" height="26" rx="7" fill="#5865F2" fill-opacity="0.22"/>
+        <text x="568" y="25.5" text-anchor="middle" fill="#A5B4FC" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">文</text>
+        <circle class="live-dot" cx="579" cy="11" r="3.5" fill="#34D399" stroke="#0B0C14" stroke-width="1.5"/>
+      </g>
+    </g>
+
+    <!-- Right Floating Window: Outgoing Preview Modal -->
+    <g transform="translate(656, 224)" filter="url(#modalShadow)">
+      <rect width="498" height="352" rx="18" fill="#141724" stroke="#818CF8" stroke-opacity="0.34" stroke-width="1.2"/>
+
+      <!-- Modal header -->
+      <rect x="18" y="18" width="34" height="34" rx="10" fill="url(#brandGrad)"/>
+      <text x="35" y="40" text-anchor="middle" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="800">文</text>
+      <text x="62" y="33" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14.5" font-weight="700">Исходящий перевод</text>
+      <text x="62" y="49" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11">★ gemini-flash-latest · 0.4с</text>
+      <rect x="412" y="23" width="68" height="22" rx="11" fill="#5865F2" fill-opacity="0.25" stroke="#818CF8" stroke-opacity="0.4"/>
+      <text x="446" y="37.5" text-anchor="middle" fill="#E0E7FF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="700">English</text>
+
+      <!-- Editable translation box -->
+      <g transform="translate(18, 68)">
+        <text x="0" y="12" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" letter-spacing="0.04em">ПЕРЕВОД</text>
+        <text x="462" y="12" text-anchor="end" fill="#64748B" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" font-weight="700">39 / 2000</text>
+        <rect y="20" width="462" height="58" rx="10" fill="#0B0D16" stroke="#5865F2" stroke-opacity="0.5"/>
+        <text x="14" y="46" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5">looks fire tbh, gonna test it right now</text>
+        <text x="14" y="65" fill="#64748B" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11">Оригинал: выглядит пушка, щас затестим</text>
+      </g>
+
+      <!-- Back-translation box -->
+      <g transform="translate(18, 160)">
+        <rect width="462" height="56" rx="10" fill="#191D33" stroke="#818CF8" stroke-opacity="0.32"/>
+        <text x="14" y="20" fill="#818CF8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" letter-spacing="0.03em">ОБРАТНЫЙ ПЕРЕВОД · РУССКИЙ</text>
+        <text x="14" y="42" fill="#E2E8F0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13">честно, выглядит огонь, сейчас прямо проверю</text>
+      </g>
+
+      <!-- Tone pills -->
+      <g transform="translate(18, 232)">
+        <text x="0" y="10" fill="#64748B" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10" font-weight="700" letter-spacing="0.05em">ТОН СООБЩЕНИЯ</text>
+        <g transform="translate(0, 18)">
+          <rect width="84" height="28" rx="14" fill="#1B1F30" stroke="#FFFFFF" stroke-opacity="0.09"/>
+          <text x="42" y="18" text-anchor="middle" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600">Обычный</text>
+
+          <rect x="92" width="118" height="28" rx="14" fill="#5865F2"/>
+          <text x="151" y="18" text-anchor="middle" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700">Живой / сленг</text>
+
+          <rect x="218" width="84" height="28" rx="14" fill="#1B1F30" stroke="#FFFFFF" stroke-opacity="0.09"/>
+          <text x="260" y="18" text-anchor="middle" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600">Деловой</text>
+
+          <rect x="310" width="82" height="28" rx="14" fill="#1B1F30" stroke="#FFFFFF" stroke-opacity="0.09"/>
+          <text x="351" y="18" text-anchor="middle" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600">Краткий</text>
+        </g>
+      </g>
+
+      <!-- Modal footer -->
+      <g transform="translate(18, 298)">
+        <rect width="136" height="34" rx="9" fill="#1C2033" stroke="#FFFFFF" stroke-opacity="0.09"/>
+        <text x="68" y="21.5" text-anchor="middle" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="600">Проверить смысл</text>
+
+        <rect x="146" width="94" height="34" rx="9" fill="#1C2033" stroke="#FFFFFF" stroke-opacity="0.09"/>
+        <text x="193" y="21.5" text-anchor="middle" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="600">Оригинал</text>
+
+        <rect x="342" width="120" height="34" rx="9" fill="#5865F2"/>
+        <text x="402" y="21.5" text-anchor="middle" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700">Отправить →</text>
+      </g>
+    </g>
+  </g>
+
+  <rect x="0.75" y="0.75" width="1198.5" height="618.5" rx="23.25" stroke="url(#frameStroke)" stroke-width="1.5"/>
+</svg>
