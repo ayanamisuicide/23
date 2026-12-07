@@ -2,10 +2,11 @@ import { flux } from '@unbound-app/api';
 import { settings } from '@unbound-app/settings';
 
 import type { TranslationResult } from '~/lib/gemini';
-import { formatInlineTranslation } from '~/lib/inline-format';
+import { formatInlinePending, formatInlineTranslation } from '~/lib/inline-format';
 
 const REDRAW_TIMEOUT_MS = 1000;
 const MAX_INLINE_TRANSLATIONS = 400;
+const PENDING_FRAME_INTERVAL_MS = 380;
 
 type StoredMessage = {
 	content?: string;
@@ -29,12 +30,61 @@ export type InlineTranslation = {
 	original: string;
 	shown: string;
 	pending?: boolean;
+	pendingLabel?: string;
 };
 
 const translations = new Map<string, InlineTranslation>();
 const pendingRenders = new Set<string>();
 let active = false;
 let onRendersHandled: (() => void) | undefined;
+let pendingAnimTimer: ReturnType<typeof setInterval> | undefined;
+let pendingFrame = 0;
+
+function hasAnyPending(): boolean {
+	for (const entry of translations.values()) {
+		if (entry.pending) return true;
+	}
+
+	return false;
+}
+
+function stopPendingAnimation(): void {
+	if (pendingAnimTimer !== undefined) {
+		clearInterval(pendingAnimTimer);
+		pendingAnimTimer = undefined;
+	}
+}
+
+function syncPendingAnimation(): void {
+	if (!active || settings.animationsEnabled === false || !hasAnyPending()) {
+		stopPendingAnimation();
+		return;
+	}
+
+	if (pendingAnimTimer !== undefined) return;
+
+	pendingAnimTimer = setInterval(() => {
+		if (!active || settings.animationsEnabled === false) {
+			stopPendingAnimation();
+			return;
+		}
+
+		pendingFrame = (pendingFrame + 1) % 3;
+		let anyPending = false;
+
+		for (const [messageId, entry] of translations.entries()) {
+			if (!entry.pending || !entry.pendingLabel) continue;
+
+			anyPending = true;
+			entry.shown = formatInlinePending(entry.original, entry.pendingLabel, pendingFrame);
+			void redraw(entry.channelId, messageId);
+		}
+
+		if (!anyPending) {
+			stopPendingAnimation();
+		}
+	}, PENDING_FRAME_INTERVAL_MS);
+}
 
 function rendersHandled(): Promise<void> {
 	if (!pendingRenders.size) return Promise.resolve();
@@ -119,6 +169,8 @@ function formatInline(original: string, result: TranslationResult): string {
 		targetLang: result.targetLang,
 		inlineStyle: settings.inlineStyle === 'replace' ? 'replace' : 'below',
 		showModelTag: Boolean(settings.showModelTag),
+		latencyMs: result.latencyMs,
+		cached: result.cached,
 	});
 }
 
@@ -128,13 +180,17 @@ export function showInlinePending(
 	original: string,
 	label: string,
 ): void {
+	const initialFrame = settings.animationsEnabled === false ? 2 : pendingFrame;
+
 	setTranslation(messageId, {
 		channelId,
 		original,
-		shown: `${original}\n-# *${label}*`,
+		shown: formatInlinePending(original, label, initialFrame),
 		pending: true,
+		pendingLabel: label,
 	});
 	void redraw(channelId, messageId);
+	syncPendingAnimation();
 }
 
 export function clearInlinePending(messageId: string): void {
@@ -144,6 +200,7 @@ export function clearInlinePending(messageId: string): void {
 
 	translations.delete(messageId);
 	void redraw(item.channelId, messageId);
+	syncPendingAnimation();
 }
 
 export function showInline(
@@ -159,6 +216,7 @@ export function showInline(
 		pending: false,
 	});
 	void redraw(channelId, messageId);
+	syncPendingAnimation();
 }
 
 export function hideInline(messageId: string): void {
@@ -168,9 +226,12 @@ export function hideInline(messageId: string): void {
 
 	translations.delete(messageId);
 	void redraw(item.channelId, messageId);
+	syncPendingAnimation();
 }
 
 export function redrawOriginalText(): Promise<void> {
+	stopPendingAnimation();
+
 	if (!active) return Promise.resolve();
 
 	active = false;

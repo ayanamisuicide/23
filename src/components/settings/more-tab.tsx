@@ -5,6 +5,12 @@ import { settings, useSetting } from '@unbound-app/settings';
 import { View } from 'react-native';
 
 import {
+	AnimatedProgressBar,
+	POSITIVE_COLOR,
+	SURFACE_BORDER,
+	SURFACE_TINT,
+} from '~/components/motion';
+import {
 	PROMPT_PRESETS,
 	promptPresetLabel,
 	type SettingsIcons,
@@ -17,6 +23,7 @@ type MoreTabProps = {
 	updateInfo: UpdateInfo | null;
 	currentVersion: string;
 	updating: boolean;
+	animationsEnabled: boolean;
 	icons: SettingsIcons;
 	onResetStats: () => void;
 	onUpdatePress: () => void;
@@ -27,6 +34,7 @@ export function MoreTab({
 	updateInfo,
 	currentVersion,
 	updating,
+	animationsEnabled,
 	icons,
 	onResetStats,
 	onUpdatePress,
@@ -43,6 +51,8 @@ export function MoreTab({
 
 	const avgSpeedDisplay =
 		stats.avgLatencyMs > 0 ? `${(stats.avgLatencyMs / 1000).toFixed(1)}s` : '—';
+	const cacheRate = stats.total > 0 ? stats.cacheHits / stats.total : 0;
+	const cachePercent = Math.round(cacheRate * 100);
 
 	return (
 		<Discord.Stack spacing={20}>
@@ -53,7 +63,18 @@ export function MoreTab({
 					</Discord.Text>
 
 					<Discord.Stack direction='horizontal' spacing={8}>
-						<View style={{ flex: 1, alignItems: 'center' }}>
+						<View
+							style={{
+								flex: 1,
+								alignItems: 'center',
+								paddingVertical: 10,
+								paddingHorizontal: 6,
+								borderRadius: 12,
+								backgroundColor: SURFACE_TINT,
+								borderWidth: 1,
+								borderColor: SURFACE_BORDER,
+							}}
+						>
 							<Discord.Text
 								variant='heading-lg/bold'
 								color='mobile-text-heading-primary'
@@ -65,7 +86,18 @@ export function MoreTab({
 							</Discord.Text>
 						</View>
 
-						<View style={{ flex: 1, alignItems: 'center' }}>
+						<View
+							style={{
+								flex: 1,
+								alignItems: 'center',
+								paddingVertical: 10,
+								paddingHorizontal: 6,
+								borderRadius: 12,
+								backgroundColor: SURFACE_TINT,
+								borderWidth: 1,
+								borderColor: SURFACE_BORDER,
+							}}
+						>
 							<Discord.Text variant='heading-lg/bold' color='text-feedback-positive'>
 								{stats.cacheHits}
 							</Discord.Text>
@@ -74,7 +106,18 @@ export function MoreTab({
 							</Discord.Text>
 						</View>
 
-						<View style={{ flex: 1, alignItems: 'center' }}>
+						<View
+							style={{
+								flex: 1,
+								alignItems: 'center',
+								paddingVertical: 10,
+								paddingHorizontal: 6,
+								borderRadius: 12,
+								backgroundColor: SURFACE_TINT,
+								borderWidth: 1,
+								borderColor: SURFACE_BORDER,
+							}}
+						>
 							<Discord.Text variant='heading-lg/bold' color='text-brand'>
 								{avgSpeedDisplay}
 							</Discord.Text>
@@ -83,6 +126,30 @@ export function MoreTab({
 							</Discord.Text>
 						</View>
 					</Discord.Stack>
+
+					{stats.total > 0 ? (
+						<Discord.Stack spacing={6}>
+							<Discord.Stack
+								direction='horizontal'
+								align='center'
+								justify='space-between'
+								spacing={8}
+							>
+								<Discord.Text variant='text-xs/normal' color='text-muted'>
+									{messages.STATS_CACHE_EFFICIENCY}
+								</Discord.Text>
+								<Discord.Text variant='text-xs/bold' color='text-feedback-positive'>
+									{`${cachePercent}%`}
+								</Discord.Text>
+							</Discord.Stack>
+							<AnimatedProgressBar
+								progress={cacheRate}
+								color={POSITIVE_COLOR}
+								height={6}
+								animated={animationsEnabled}
+							/>
+						</Discord.Stack>
+					) : null}
 
 					<Discord.Stack
 						direction='horizontal'

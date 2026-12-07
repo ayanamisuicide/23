@@ -1,20 +1,62 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { formatInlineTranslation } from '../src/lib/inline-format.ts';
+import { formatInlinePending, formatInlineTranslation } from '../src/lib/inline-format.ts';
 
 describe('inline-format', () => {
-	it('renders plain below-original translations in italic subtext with model tag', () => {
-		const out = formatInlineTranslation({
-			original: 'Hello world',
-			translated: 'Привет мир',
-			usedModel: 'gemini-flash-latest',
-			targetLang: 'Russian',
-			inlineStyle: 'below',
-			showModelTag: true,
-		});
+	it('renders animated pending frames cleanly without duplicating prefixes or dots', () => {
+		assert.equal(
+			formatInlinePending('Hello', '⏳ Перевожу...', 0),
+			'Hello\n-# *✦ Перевожу.*',
+		);
+		assert.equal(
+			formatInlinePending('Hello', '⏳ Перевожу...', 1),
+			'Hello\n-# *✧ Перевожу..*',
+		);
+		assert.equal(
+			formatInlinePending('Hello', '⏳ Перевожу...', 2),
+			'Hello\n-# *✦ Перевожу...*',
+		);
+	});
 
-		assert.equal(out, 'Hello world\n-# *Привет мир* (gemini-flash-latest -> Russian)');
+	it('renders plain below-original translations in italic subtext with model tag, latency, and cache badge', () => {
+		assert.equal(
+			formatInlineTranslation({
+				original: 'Hello world',
+				translated: 'Привет мир',
+				usedModel: 'gemini-flash-latest',
+				targetLang: 'Russian',
+				inlineStyle: 'below',
+				showModelTag: true,
+			}),
+			'Hello world\n-# *Привет мир* ✦ gemini-flash-latest → Russian',
+		);
+
+		assert.equal(
+			formatInlineTranslation({
+				original: 'Hello world',
+				translated: 'Привет мир',
+				usedModel: 'gemini-flash-latest',
+				targetLang: 'Russian',
+				inlineStyle: 'below',
+				showModelTag: true,
+				latencyMs: 640,
+			}),
+			'Hello world\n-# *Привет мир* ✦ gemini-flash-latest → Russian • 0.6s',
+		);
+
+		assert.equal(
+			formatInlineTranslation({
+				original: 'Hello world',
+				translated: 'Привет мир',
+				usedModel: 'gemini-flash-latest',
+				targetLang: 'Russian',
+				inlineStyle: 'below',
+				showModelTag: true,
+				cached: true,
+			}),
+			'Hello world\n-# *Привет мир* ✦ gemini-flash-latest → Russian • ⚡',
+		);
 	});
 
 	it('avoids breaking asterisks, inline code, and quotes in below-original mode', () => {
@@ -45,7 +87,7 @@ describe('inline-format', () => {
 
 		assert.equal(
 			out,
-			'Look:\n```js\nconst a = 1;\n```\n-# *Смотри:*\n```js\n  const a = 1;\n```\n-# (gemini-flash-latest -> Russian)',
+			'Look:\n```js\nconst a = 1;\n```\n-# *Смотри:*\n```js\n  const a = 1;\n```\n-# ✦ gemini-flash-latest → Russian',
 		);
 	});
 
@@ -59,7 +101,7 @@ describe('inline-format', () => {
 				inlineStyle: 'replace',
 				showModelTag: true,
 			}),
-			'Привет\n-# (gemini-flash-latest -> Russian)',
+			'Привет\n-# ✦ gemini-flash-latest → Russian',
 		);
 
 		assert.equal(

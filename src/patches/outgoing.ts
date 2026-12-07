@@ -1,9 +1,12 @@
 import { metro, patcher, toasts } from '@unbound-app/api';
-import { messages } from '@unbound-app/i18n';
+import { format, messages } from '@unbound-app/i18n';
 import { settings } from '@unbound-app/settings';
 
+import { ToastSparkleIcon } from '~/components/motion';
 import { openOutgoingSheet } from '~/components/outgoing-sheet';
+import { getLatestDialogueContext } from '~/lib/context';
 import { cleanApiKey } from '~/lib/gemini';
+import { hapticError, hapticSuccess } from '~/lib/haptics';
 import {
 	getMessageActions,
 	isBypassingOutgoingSend,
@@ -23,6 +26,7 @@ type SendActionsHost = {
 
 let cleanupOutgoingPatch: (() => void) | undefined;
 const channelSendQueues = new Map<string, Promise<unknown>>();
+const activeOutgoingTimers = new Set<ReturnType<typeof setInterval>>();
 
 function extractReplyMessageId(rest: readonly unknown[]): string | undefined {
 	for (const arg of rest) {
@@ -67,6 +71,12 @@ export function unpatchOutgoingMessages(): void {
 	cleanupOutgoingPatch?.();
 	cleanupOutgoingPatch = undefined;
 	channelSendQueues.clear();
+
+	for (const timer of activeOutgoingTimers) {
+		clearInterval(timer);
+	}
+
+	activeOutgoingTimers.clear();
 }
 
 export function patchOutgoingMessages(): void {
@@ -148,7 +158,42 @@ export function patchOutgoingMessages(): void {
 		// Serialize outgoing sends per channel so back-to-back messages stay in order
 		// and each message sees the just-sent previous one in dialogue context.
 		return enqueueChannelSend(channelId, async () => {
-			const toast = toasts.show({ title: messages.OUTGOING_TRANSLATING });
+			const dialoguePreview = getLatestDialogueContext(channelId, { replyToMessageId });
+			const contextSubtitle =
+				dialoguePreview.lines.length > 0 && dialoguePreview.replyLine
+					? format('OUTGOING_TOAST_CONTEXT_REPLY', {
+							count: dialoguePreview.lines.length,
+						})
+					: dialoguePreview.lines.length > 0
+						? format('OUTGOING_TOAST_CONTEXT', {
+								count: dialoguePreview.lines.length,
+							})
+						: dialoguePreview.replyLine
+							? messages.OUTGOING_TOAST_REPLY_ONLY
+							: undefined;
+
+			let progress = 0.14;
+			const toast = toasts.show({
+				id: `gemini-outgoing-${channelId}`,
+				icon: settings.animationsEnabled === false ? 'LanguageIcon' : ToastSparkleIcon,
+				title: format('OUTGOING_TRANSLATING_TO', { lang: parsed.targetLang }),
+				content: contextSubtitle,
+				progress,
+			});
+
+			const progressTimer = setInterval(() => {
+				if (progress < 0.88) {
+					progress = Math.min(0.88, progress + 0.09);
+					toast.update({ progress });
+				}
+			}, 260);
+
+			activeOutgoingTimers.add(progressTimer);
+
+			const stopTimer = () => {
+				clearInterval(progressTimer);
+				activeOutgoingTimers.delete(progressTimer);
+			};
 
 			try {
 				const result = await translateOutgoingText(
@@ -158,17 +203,42 @@ export function patchOutgoingMessages(): void {
 					{ replyToMessageId },
 				);
 
-				toast.close();
+				stopTimer();
+				hapticSuccess();
+				toast.update({
+					title: result.cached
+						? format('OUTGOING_SENT_CACHED', { model: result.usedModel })
+						: format('OUTGOING_SENT_TIMED', {
+								model: result.usedModel,
+								sec: (result.latencyMs / 1000).toFixed(1),
+							}),
+					content: undefined,
+					progress: undefined,
+					duration: 1400,
+				});
 
 				return await sendWithContent(result.translated);
 			} catch (error: unknown) {
+				stopTimer();
+				hapticError();
 				void metro.common.Clipboard.setString(parsed.text);
 				toast.update({
 					title: messages.TRANSLATE_ERROR,
 					content: `${messages.OUTGOING_COPIED_BACKUP}: ${
 						error instanceof Error ? error.message : String(error)
 					}`,
-					duration: 4500,
+					progress: undefined,
+					duration: 6000,
+					buttons: [
+						{
+							content: messages.OUTGOING_SEND_ORIGINAL,
+							variant: 'secondary',
+							onPress: () => {
+								toast.close();
+								void sendWithContent(parsed.text);
+							},
+						},
+					],
 				});
 			}
 		});

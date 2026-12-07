@@ -21,6 +21,7 @@ export function GeneralTab({ icons }: GeneralTabProps) {
 	const inlineStyle = useSetting('inlineStyle');
 	const autoCopy = useSetting('autoCopy');
 	const showModelTag = useSetting('showModelTag');
+	const animationsEnabled = useSetting('animationsEnabled');
 
 	const displayDescription =
 		display === 'sheet'
@@ -161,6 +162,14 @@ export function GeneralTab({ icons }: GeneralTabProps) {
 						subLabel={messages.SHOW_MODEL_TAG_SUB}
 						value={showModelTag}
 						onValueChange={(value) => (settings.showModelTag = value)}
+					/>,
+					<ui.SwitchRow
+						key='__animations_enabled'
+						icon={icons.sparkles}
+						label={messages.ANIMATIONS_ENABLED}
+						subLabel={messages.ANIMATIONS_ENABLED_SUB}
+						value={animationsEnabled}
+						onValueChange={(value) => (settings.animationsEnabled = value)}
 					/>,
 				]}
 			</ui.Section>

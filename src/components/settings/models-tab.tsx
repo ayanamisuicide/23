@@ -2,7 +2,16 @@ import { ui } from '@unbound-app/api';
 import { Discord } from '@unbound-app/api/metro/components';
 import { format, messages } from '@unbound-app/i18n';
 import { settings, useSetting } from '@unbound-app/settings';
+import { View } from 'react-native';
 
+import {
+	AnimatedProgressBar,
+	BRAND_COLOR,
+	CRITICAL_COLOR,
+	LiveStatusDot,
+	POSITIVE_COLOR,
+	WARNING_COLOR,
+} from '~/components/motion';
 import { tierLabel, type SettingsIcons } from '~/components/settings/constants';
 import {
 	getModelCooldownSeconds,
@@ -26,6 +35,7 @@ type ModelsTabProps = {
 	testing: boolean;
 	speedResult: TranslationResult | null;
 	cacheCount: number;
+	animationsEnabled: boolean;
 	icons: SettingsIcons;
 	onManualSync: () => void;
 	onScanModels: () => void;
@@ -53,6 +63,7 @@ export function ModelsTab({
 	testing,
 	speedResult,
 	cacheCount,
+	animationsEnabled,
 	icons,
 	onManualSync,
 	onScanModels,
@@ -98,8 +109,148 @@ export function ModelsTab({
 		? format('SECTION_MODEL_LIST', { enabled: enabledCount, total: models.length })
 		: messages.SECTION_MODEL_LIST_EMPTY;
 
+	const speedGaugeColor = speedResult
+		? speedResult.latencyMs < 1000
+			? POSITIVE_COLOR
+			: speedResult.latencyMs < 2500
+				? WARNING_COLOR
+				: CRITICAL_COLOR
+		: BRAND_COLOR;
+	const speedGaugeFill = speedResult
+		? Math.max(0.15, Math.min(1, 1 - speedResult.latencyMs / 4000))
+		: 0;
+	const scanRatio =
+		scanning && scanProgress && scanProgress.total > 0
+			? scanProgress.done / scanProgress.total
+			: models.length > 0 && workingSet.size + noQuotaSet.size > 0
+				? workingSet.size / Math.max(1, workingSet.size + noQuotaSet.size)
+				: 0;
+
 	return (
 		<Discord.Stack spacing={16}>
+			{scanning && scanProgress ? (
+				<Discord.Card
+					variant='secondary'
+					border='subtle'
+					radius={16}
+					style={{ padding: 14 }}
+				>
+					<Discord.Stack spacing={10}>
+						<View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+							<LiveStatusDot
+								color={BRAND_COLOR}
+								pulse
+								size={8}
+								animated={animationsEnabled}
+							/>
+							<Discord.Text
+								variant='text-sm/semibold'
+								color='mobile-text-heading-primary'
+								style={{ flex: 1 }}
+							>
+								{format('SCAN_PROGRESS', {
+									done: scanProgress.done,
+									total: scanProgress.total,
+									ok: scanProgress.ok,
+								})}
+							</Discord.Text>
+							<Discord.Badge
+								type={{ text: `${Math.round(scanRatio * 100)}%` }}
+								variant='primary'
+							/>
+						</View>
+
+						<AnimatedProgressBar
+							progress={scanRatio}
+							color={BRAND_COLOR}
+							height={7}
+							animated={animationsEnabled}
+						/>
+					</Discord.Stack>
+				</Discord.Card>
+			) : workingSet.size > 0 || noQuotaSet.size > 0 ? (
+				<Discord.Card
+					variant='secondary'
+					border='subtle'
+					radius={16}
+					style={{ padding: 12 }}
+				>
+					<Discord.Stack spacing={8}>
+						<Discord.Stack
+							direction='horizontal'
+							align='center'
+							justify='space-between'
+							spacing={8}
+						>
+							<Discord.Text variant='text-xs/semibold' color='text-muted'>
+								{format('SCAN_FOUND_SUMMARY', {
+									working: workingSet.size,
+									noQuota: noQuotaSet.size,
+								})}
+							</Discord.Text>
+							<Discord.Badge
+								type={{ text: `${workingSet.size} ✓` }}
+								variant='primary'
+							/>
+						</Discord.Stack>
+						<AnimatedProgressBar
+							progress={scanRatio}
+							color={POSITIVE_COLOR}
+							height={5}
+							animated={animationsEnabled}
+						/>
+					</Discord.Stack>
+				</Discord.Card>
+			) : null}
+
+			{speedResult ? (
+				<Discord.Card
+					variant='secondary'
+					border='subtle'
+					radius={16}
+					style={{ padding: 14 }}
+				>
+					<Discord.Stack spacing={8}>
+						<Discord.Stack
+							direction='horizontal'
+							align='center'
+							justify='space-between'
+							spacing={8}
+						>
+							<View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+								<LiveStatusDot
+									color={speedGaugeColor}
+									pulse={false}
+									size={8}
+									animated={animationsEnabled}
+								/>
+								<Discord.Text
+									variant='text-sm/bold'
+									color='mobile-text-heading-primary'
+									numberOfLines={1}
+									style={{ flex: 1 }}
+								>
+									{speedResult.usedModel}
+								</Discord.Text>
+							</View>
+							<Discord.Badge
+								type={{ text: `${speedResult.latencyMs} ms` }}
+								variant='primary'
+							/>
+						</Discord.Stack>
+						<AnimatedProgressBar
+							progress={speedGaugeFill}
+							color={speedGaugeColor}
+							height={6}
+							animated={animationsEnabled}
+						/>
+						<Discord.Text variant='text-xs/normal' color='text-muted' numberOfLines={2}>
+							{speedResult.translated}
+						</Discord.Text>
+					</Discord.Stack>
+				</Discord.Card>
+			) : null}
+
 			<ui.Section title={messages.SECTION_MODELS}>
 				<ui.SwitchRow
 					icon={icons.sparkles}

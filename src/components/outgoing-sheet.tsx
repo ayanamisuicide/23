@@ -1,11 +1,20 @@
 import { assets, metro } from '@unbound-app/api';
 import { Discord } from '@unbound-app/api/metro/components';
 import { format, messages } from '@unbound-app/i18n';
-import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, ScrollView, View } from 'react-native';
+import { settings } from '@unbound-app/settings';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, Easing, ScrollView, View } from 'react-native';
 
+import {
+	PulsingIconBadge,
+	ShimmerSkeleton,
+	SURFACE_BORDER,
+	SURFACE_TINT,
+} from '~/components/motion';
 import { SHEET_LANGUAGES } from '~/components/settings/constants';
+import { getLatestDialogueContext, getRecentDialogueContext } from '~/lib/context';
 import type { TranslationResult } from '~/lib/gemini';
+import { hapticError, hapticLight, hapticSuccess } from '~/lib/haptics';
 import { translateOutgoingText } from '~/lib/outgoing';
 
 export type OutgoingSheetProps = {
@@ -40,11 +49,25 @@ function OutgoingPreviewSheet({
 	const [submitting, setSubmitting] = useState(false);
 	const submittedRef = useRef(false);
 
+	const opacity = useRef(new Animated.Value(0)).current;
+	const translateY = useRef(new Animated.Value(12)).current;
+
+	const dialogueSnapshot = useMemo(
+		() =>
+			messageId
+				? getRecentDialogueContext(channelId, messageId, { replyToMessageId })
+				: getLatestDialogueContext(channelId, { replyToMessageId }),
+		[channelId, messageId, replyToMessageId],
+	);
+
 	useEffect(() => {
 		let cancelled = false;
+		const allowAnim = settings.animationsEnabled !== false;
 
 		setLoading(true);
 		setError(null);
+		opacity.setValue(allowAnim ? 0 : 1);
+		translateY.setValue(allowAnim ? 12 : 0);
 
 		void translateOutgoingText(channelId, originalText, selectedLang, {
 			messageId,
@@ -57,28 +80,53 @@ function OutgoingPreviewSheet({
 				setResult(res);
 				setDraft(res.translated);
 				setLoading(false);
+				hapticSuccess();
+
+				if (!allowAnim) {
+					opacity.setValue(1);
+					translateY.setValue(0);
+					return;
+				}
+
+				Animated.parallel([
+					Animated.timing(opacity, {
+						toValue: 1,
+						duration: 220,
+						easing: Easing.out(Easing.cubic),
+						useNativeDriver: true,
+					}),
+					Animated.spring(translateY, {
+						toValue: 0,
+						tension: 95,
+						friction: 11,
+						useNativeDriver: true,
+					}),
+				]).start();
 			})
 			.catch((err: unknown) => {
 				if (cancelled) return;
 
 				setError(err instanceof Error ? err.message : String(err));
 				setLoading(false);
+				hapticError();
 			});
 
 		return () => {
 			cancelled = true;
 		};
-	}, [channelId, messageId, replyToMessageId, originalText, selectedLang, retryCount]);
+	}, [channelId, messageId, replyToMessageId, originalText, selectedLang, retryCount, opacity, translateY]);
 
 	const languageIcon = assets.getIdByName('LanguageIcon');
 	const activeResult = !loading && !error ? result : null;
 	const activeLang = selectedLang.trim().toLowerCase();
 	const canSubmit = !loading && !submitting && !error && draft.trim().length > 0;
 	const isEditMode = mode === 'edit';
+	const contextCount = dialogueSnapshot.lines.length;
 
 	function handleSelectLang(langValue: string) {
 		if (loading || submitting || activeLang === langValue.toLowerCase()) return;
 
+		hapticLight();
 		setRetryCount(0);
 		setSelectedLang(langValue);
 	}
@@ -92,6 +140,7 @@ function OutgoingPreviewSheet({
 
 		submittedRef.current = true;
 		setSubmitting(true);
+		hapticSuccess();
 		onClose();
 		onConfirmSend(finalText);
 	}
@@ -101,6 +150,7 @@ function OutgoingPreviewSheet({
 
 		submittedRef.current = true;
 		setSubmitting(true);
+		hapticLight();
 		onClose();
 		onSendOriginal?.();
 	}
@@ -109,23 +159,13 @@ function OutgoingPreviewSheet({
 		<Discord.ActionSheet>
 			<View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 20 }}>
 				<Discord.Stack direction='horizontal' align='center' spacing={12}>
-					<View
-						style={{
-							width: 36,
-							height: 36,
-							borderRadius: 10,
-							backgroundColor: '#5865F2',
-							alignItems: 'center',
-							justifyContent: 'center',
-						}}
-					>
-						{languageIcon ? (
-							<Image
-								source={languageIcon}
-								style={{ width: 20, height: 20, tintColor: '#ffffff' }}
-							/>
-						) : null}
-					</View>
+					<PulsingIconBadge
+						icon={languageIcon}
+						size={38}
+						iconSize={20}
+						radius={11}
+						active={loading}
+					/>
 
 					<View style={{ flex: 1 }}>
 						<Discord.Text
@@ -160,26 +200,46 @@ function OutgoingPreviewSheet({
 					/>
 				</Discord.Stack>
 
+				{contextCount > 0 || dialogueSnapshot.replyLine ? (
+					<View
+						style={{
+							marginTop: 10,
+							paddingHorizontal: 10,
+							paddingVertical: 6,
+							borderRadius: 10,
+							backgroundColor: SURFACE_TINT,
+							borderWidth: 1,
+							borderColor: SURFACE_BORDER,
+							gap: 2,
+						}}
+					>
+						{contextCount > 0 ? (
+							<Discord.Text variant='text-xs/semibold' color='text-muted'>
+								{format('SHEET_CONTEXT_BADGE', { count: contextCount })}
+							</Discord.Text>
+						) : null}
+						{dialogueSnapshot.replyLine ? (
+							<Discord.Text
+								variant='text-xs/normal'
+								color='text-muted'
+								numberOfLines={1}
+							>
+								{format('SHEET_REPLY_BADGE', {
+									reply: dialogueSnapshot.replyLine,
+								})}
+							</Discord.Text>
+						) : null}
+					</View>
+				) : null}
+
 				<Discord.Card
 					variant='secondary'
 					border='subtle'
 					radius={14}
-					style={{ padding: 14, marginTop: 14 }}
+					style={{ padding: 14, marginTop: 12 }}
 				>
 					{loading ? (
-						<View
-							style={{
-								flexDirection: 'row',
-								alignItems: 'center',
-								gap: 12,
-								paddingVertical: 12,
-							}}
-						>
-							<ActivityIndicator />
-							<Discord.Text variant='text-md/normal' color='text-muted'>
-								{messages.OUTGOING_TRANSLATING}
-							</Discord.Text>
-						</View>
+						<ShimmerSkeleton label={messages.OUTGOING_TRANSLATING} lines={3} />
 					) : error ? (
 						<Discord.Stack spacing={4}>
 							<Discord.Text
@@ -197,39 +257,41 @@ function OutgoingPreviewSheet({
 							style={{ maxHeight: 280 }}
 							keyboardShouldPersistTaps='handled'
 						>
-							<Discord.Text
-								variant='text-xs/semibold'
-								color='text-muted'
-								style={{ marginBottom: 6 }}
-							>
-								{messages.OUTGOING_EDITABLE_HINT}
-							</Discord.Text>
-							<Discord.TextArea
-								value={draft}
-								onChangeText={setDraft}
-								editable={!loading && !submitting}
-								placeholder={messages.OUTGOING_PREVIEW_TITLE}
-							/>
-
-							<View
-								style={{
-									marginTop: 12,
-									paddingTop: 10,
-									borderTopWidth: 1,
-									borderTopColor: 'rgba(128, 132, 142, 0.25)',
-								}}
-							>
+							<Animated.View style={{ opacity, transform: [{ translateY }] }}>
 								<Discord.Text
 									variant='text-xs/semibold'
 									color='text-muted'
-									style={{ marginBottom: 4 }}
+									style={{ marginBottom: 6 }}
 								>
-									{messages.ORIGINAL_LABEL}
+									{messages.OUTGOING_EDITABLE_HINT}
 								</Discord.Text>
-								<Discord.Text variant='text-sm/normal' color='text-muted'>
-									{originalText}
-								</Discord.Text>
-							</View>
+								<Discord.TextArea
+									value={draft}
+									onChangeText={setDraft}
+									editable={!loading && !submitting}
+									placeholder={messages.OUTGOING_PREVIEW_TITLE}
+								/>
+
+								<View
+									style={{
+										marginTop: 12,
+										paddingTop: 10,
+										borderTopWidth: 1,
+										borderTopColor: 'rgba(128, 132, 142, 0.25)',
+									}}
+								>
+									<Discord.Text
+										variant='text-xs/semibold'
+										color='text-muted'
+										style={{ marginBottom: 4 }}
+									>
+										{messages.ORIGINAL_LABEL}
+									</Discord.Text>
+									<Discord.Text variant='text-sm/normal' color='text-muted'>
+										{originalText}
+									</Discord.Text>
+								</View>
+							</Animated.View>
 						</ScrollView>
 					)}
 				</Discord.Card>
@@ -266,7 +328,10 @@ function OutgoingPreviewSheet({
 						size='md'
 						text={messages.RETRY}
 						disabled={loading || submitting}
-						onPress={() => setRetryCount((n) => n + 1)}
+						onPress={() => {
+							hapticLight();
+							setRetryCount((n) => n + 1);
+						}}
 						style={{ flex: 1 }}
 					/>
 				</Discord.Stack>

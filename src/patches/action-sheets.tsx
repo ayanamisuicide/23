@@ -12,6 +12,7 @@ import {
 } from '~/lib/auto-translate';
 import { getRecentDialogueContext } from '~/lib/context';
 import { cleanApiKey, translateWithAutoQuota } from '~/lib/gemini';
+import { hapticError, hapticLight, hapticSuccess } from '~/lib/haptics';
 import {
 	clearInlinePending,
 	hideInline,
@@ -88,6 +89,7 @@ async function runTranslation(message: TranslatableMessage) {
 
 		if (canInline && message.id && message.channel_id && isInlineAvailable()) {
 			showInline(message.channel_id, message.id, message.content ?? extracted.text, result);
+			hapticSuccess();
 
 			if (settings.autoCopy) {
 				toasts.show({ title: messages.COPIED });
@@ -96,6 +98,7 @@ async function runTranslation(message: TranslatableMessage) {
 			return;
 		}
 
+		hapticSuccess();
 		toasts.show({
 			title: format('TRANSLATED_TITLE', { model: result.usedModel }),
 			content: result.translated,
@@ -105,6 +108,7 @@ async function runTranslation(message: TranslatableMessage) {
 			clearInlinePending(message.id);
 		}
 
+		hapticError();
 		toasts.show({
 			title: messages.TRANSLATE_ERROR,
 			content: error instanceof Error ? error.message : String(error),
@@ -281,6 +285,7 @@ export function patchActionSheets(): void {
 					onPress={() => {
 						if (sheetKey) ActionSheets.hideActionSheet(sheetKey);
 
+						hapticLight();
 						const nowEnabled = toggleChannelAutoTranslate(channelId);
 						const queuedCount =
 							nowEnabled && settings.autoTranslateHistory
@@ -307,6 +312,7 @@ export function patchActionSheets(): void {
 					onPress={() => {
 						if (sheetKey) ActionSheets.hideActionSheet(sheetKey);
 
+						hapticLight();
 						const nowEnabled = toggleChannelOutgoingTranslate(channelId);
 
 						toasts.show({

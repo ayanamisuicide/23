@@ -74,6 +74,10 @@ export default defineSettings({
 		default: true,
 		hidden: true,
 	}),
+	animationsEnabled: setting.boolean({
+		default: true,
+		hidden: true,
+	}),
 	autoTranslateChannels: setting.array({
 		of: setting.string(),
 		default: [],

@@ -3,6 +3,7 @@ import { format, messages } from '@unbound-app/i18n';
 import { settings, useSetting } from '@unbound-app/settings';
 import { useEffect, useRef, useState } from 'react';
 
+import { FadeSlideView } from '~/components/motion';
 import { ChatsTab } from '~/components/settings/chats-tab';
 import type { SettingsIcons, SettingsTab } from '~/components/settings/constants';
 import { GeneralTab } from '~/components/settings/general-tab';
@@ -28,6 +29,7 @@ import {
 	type ScanProgress,
 	type TranslationResult,
 } from '~/lib/gemini';
+import { hapticError, hapticLight, hapticSuccess } from '~/lib/haptics';
 import { toggleChannelOutgoingTranslate } from '~/lib/outgoing';
 import {
 	formatDurationMs,
@@ -54,6 +56,7 @@ const AI_STUDIO_RATE_LIMIT_URL = 'https://aistudio.google.com/rate-limit';
 export function SettingsPanel() {
 	const apiKey = useSetting('apiKey');
 	const disabledModels = useSetting('disabledModels');
+	const animationsEnabled = useSetting('animationsEnabled');
 
 	const [tab, setTab] = useState<SettingsTab>('general');
 	const [models, setModels] = useState<ModelInfo[]>(() => getCachedModels());
@@ -113,6 +116,10 @@ export function SettingsPanel() {
 	}, []);
 
 	function handleSelectTab(nextTab: SettingsTab) {
+		if (nextTab !== tab) {
+			hapticLight();
+		}
+
 		if (nextTab === 'models') {
 			setModels(getCachedModels());
 			setCacheCount(getCacheSize());
@@ -141,8 +148,10 @@ export function SettingsPanel() {
 
 			setModels(fresh);
 			setQuotaTick((n) => n + 1);
+			hapticSuccess();
 			toasts.show({ title: format('SYNC_MODELS_DONE', { count: fresh.length }) });
 		} catch (error) {
+			hapticError();
 			toasts.show({
 				title: messages.TRANSLATE_ERROR,
 				content: error instanceof Error ? error.message : String(error),
@@ -206,6 +215,7 @@ export function SettingsPanel() {
 
 			if (scanRunIdRef.current === runId) {
 				setQuotaTick((n) => n + 1);
+				hapticSuccess();
 				toasts.show({
 					title: format('SCAN_DONE_TOAST', { ok: result.ok, total: result.total }),
 				});
@@ -243,11 +253,13 @@ export function SettingsPanel() {
 			setSpeedResult(res);
 			setCacheCount(getCacheSize());
 			setQuotaTick((n) => n + 1);
+			hapticSuccess();
 			toasts.show({
 				title: format('SPEED_TEST_RESULT', { model: res.usedModel, ms: res.latencyMs }),
 				content: res.translated,
 			});
 		} catch (error) {
+			hapticError();
 			toasts.show({
 				title: messages.TRANSLATE_ERROR,
 				content: error instanceof Error ? error.message : String(error),
@@ -384,63 +396,69 @@ export function SettingsPanel() {
 				updateInfo={updateInfo}
 				syncing={syncing}
 				scanning={scanning}
+				scanProgress={scanProgress}
 				updating={updating}
+				animationsEnabled={animationsEnabled}
 				languageIcon={icons.language}
 				onSelectTab={handleSelectTab}
 				onSyncPress={() => void handleManualSync()}
 				onUpdatePress={() => void handleUpdatePress()}
 			/>
 
-			{tab === 'general' ? <GeneralTab icons={icons} /> : null}
+			<FadeSlideView triggerKey={tab} animated={animationsEnabled}>
+				{tab === 'general' ? <GeneralTab icons={icons} /> : null}
 
-			{tab === 'chats' ? (
-				<ChatsTab
-					icons={icons}
-					onAddCurrentChannel={handleAddCurrentChannel}
-					onAddCurrentOutgoingChannel={handleAddCurrentOutgoingChannel}
-				/>
-			) : null}
+				{tab === 'chats' ? (
+					<ChatsTab
+						icons={icons}
+						onAddCurrentChannel={handleAddCurrentChannel}
+						onAddCurrentOutgoingChannel={handleAddCurrentOutgoingChannel}
+					/>
+				) : null}
 
-			{tab === 'models' ? (
-				<ModelsTab
-					models={models}
-					disabledSet={disabledSet}
-					workingSet={workingSet}
-					noQuotaSet={noQuotaSet}
-					dailyUsage={dailyUsage}
-					resetInLabel={resetInLabel}
-					enabledCount={enabledModels.length}
-					syncing={syncing}
-					scanning={scanning}
-					scanProgress={scanProgress}
-					testing={testing}
-					speedResult={speedResult}
-					cacheCount={cacheCount}
-					icons={icons}
-					onManualSync={() => void handleManualSync()}
-					onScanModels={() => void handleScanModels()}
-					onResetCooldowns={handleResetCooldowns}
-					onOpenAiStudio={handleOpenAiStudio}
-					onSpeedTest={() => void handleSpeedTest()}
-					onClearCache={handleClearCache}
-					onToggleModel={toggleModel}
-					onEnableAll={enableAllModels}
-					onEnableTopThree={enableTopThreeModels}
-					onDisableAll={disableAllModels}
-				/>
-			) : null}
+				{tab === 'models' ? (
+					<ModelsTab
+						models={models}
+						disabledSet={disabledSet}
+						workingSet={workingSet}
+						noQuotaSet={noQuotaSet}
+						dailyUsage={dailyUsage}
+						resetInLabel={resetInLabel}
+						enabledCount={enabledModels.length}
+						syncing={syncing}
+						scanning={scanning}
+						scanProgress={scanProgress}
+						testing={testing}
+						speedResult={speedResult}
+						cacheCount={cacheCount}
+						animationsEnabled={animationsEnabled}
+						icons={icons}
+						onManualSync={() => void handleManualSync()}
+						onScanModels={() => void handleScanModels()}
+						onResetCooldowns={handleResetCooldowns}
+						onOpenAiStudio={handleOpenAiStudio}
+						onSpeedTest={() => void handleSpeedTest()}
+						onClearCache={handleClearCache}
+						onToggleModel={toggleModel}
+						onEnableAll={enableAllModels}
+						onEnableTopThree={enableTopThreeModels}
+						onDisableAll={disableAllModels}
+					/>
+				) : null}
 
-			{tab === 'more' ? (
-				<MoreTab
-					stats={stats}
-					updateInfo={updateInfo}
-					currentVersion={currentVersion}
-					updating={updating}
-					icons={icons}
-					onResetStats={handleResetStats}
-					onUpdatePress={() => void handleUpdatePress()}
-				/>
-			) : null}
+				{tab === 'more' ? (
+					<MoreTab
+						stats={stats}
+						updateInfo={updateInfo}
+						currentVersion={currentVersion}
+						updating={updating}
+						animationsEnabled={animationsEnabled}
+						icons={icons}
+						onResetStats={handleResetStats}
+						onUpdatePress={() => void handleUpdatePress()}
+					/>
+				) : null}
+			</FadeSlideView>
 		</ui.Page>
 	);
 }

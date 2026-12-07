@@ -1,11 +1,19 @@
 import { assets, metro, toasts } from '@unbound-app/api';
 import { Discord } from '@unbound-app/api/metro/components';
 import { format, messages } from '@unbound-app/i18n';
+import { settings } from '@unbound-app/settings';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Easing, Image, ScrollView, View } from 'react-native';
+import { Animated, Easing, ScrollView, View } from 'react-native';
 
+import {
+	PulsingIconBadge,
+	ShimmerSkeleton,
+	SURFACE_BORDER,
+	SURFACE_TINT,
+} from '~/components/motion';
 import { SHEET_LANGUAGES } from '~/components/settings/constants';
 import { translateWithAutoQuota, type TranslationResult } from '~/lib/gemini';
+import { hapticError, hapticLight, hapticSuccess } from '~/lib/haptics';
 
 type TranslateSheetProps = {
 	text: string;
@@ -24,40 +32,15 @@ function TranslateSheet({ text, contextLines, replyContext, onClose }: Translate
 
 	const opacity = useRef(new Animated.Value(0)).current;
 	const translateY = useRef(new Animated.Value(12)).current;
-	const pulse = useRef(new Animated.Value(0.45)).current;
-
-	useEffect(() => {
-		if (!loading) return;
-
-		const loop = Animated.loop(
-			Animated.sequence([
-				Animated.timing(pulse, {
-					toValue: 1,
-					duration: 600,
-					easing: Easing.inOut(Easing.ease),
-					useNativeDriver: true,
-				}),
-				Animated.timing(pulse, {
-					toValue: 0.45,
-					duration: 600,
-					easing: Easing.inOut(Easing.ease),
-					useNativeDriver: true,
-				}),
-			]),
-		);
-
-		loop.start();
-
-		return () => loop.stop();
-	}, [loading, pulse]);
 
 	useEffect(() => {
 		let cancelled = false;
+		const allowAnim = settings.animationsEnabled !== false;
 
 		setLoading(true);
 		setError(null);
-		opacity.setValue(0);
-		translateY.setValue(12);
+		opacity.setValue(allowAnim ? 0 : 1);
+		translateY.setValue(allowAnim ? 12 : 0);
 
 		void translateWithAutoQuota(text, {
 			bypassCache: retryCount > 0,
@@ -71,6 +54,13 @@ function TranslateSheet({ text, contextLines, replyContext, onClose }: Translate
 
 				setResult(res);
 				setLoading(false);
+				hapticSuccess();
+
+				if (!allowAnim) {
+					opacity.setValue(1);
+					translateY.setValue(0);
+					return;
+				}
 
 				Animated.parallel([
 					Animated.timing(opacity, {
@@ -92,6 +82,7 @@ function TranslateSheet({ text, contextLines, replyContext, onClose }: Translate
 
 				setError(err instanceof Error ? err.message : String(err));
 				setLoading(false);
+				hapticError();
 			});
 
 		return () => {
@@ -102,10 +93,12 @@ function TranslateSheet({ text, contextLines, replyContext, onClose }: Translate
 	const languageIcon = assets.getIdByName('LanguageIcon');
 	const activeResult = !loading && !error ? result : null;
 	const activeLang = (selectedLang ?? activeResult?.targetLang ?? '').trim().toLowerCase();
+	const contextCount = contextLines?.length ?? 0;
 
 	async function handleCopy() {
 		if (!activeResult) return;
 
+		hapticSuccess();
 		await metro.common.Clipboard.setString(activeResult.translated);
 		toasts.show({ title: messages.COPIED });
 		onClose();
@@ -114,6 +107,7 @@ function TranslateSheet({ text, contextLines, replyContext, onClose }: Translate
 	function handleSelectLang(langValue: string) {
 		if (loading || activeLang === langValue.toLowerCase()) return;
 
+		hapticLight();
 		setRetryCount(0);
 		setSelectedLang(langValue);
 	}
@@ -122,23 +116,13 @@ function TranslateSheet({ text, contextLines, replyContext, onClose }: Translate
 		<Discord.ActionSheet>
 			<View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 20 }}>
 				<Discord.Stack direction='horizontal' align='center' spacing={12}>
-					<View
-						style={{
-							width: 36,
-							height: 36,
-							borderRadius: 10,
-							backgroundColor: '#5865F2',
-							alignItems: 'center',
-							justifyContent: 'center',
-						}}
-					>
-						{languageIcon ? (
-							<Image
-								source={languageIcon}
-								style={{ width: 20, height: 20, tintColor: '#ffffff' }}
-							/>
-						) : null}
-					</View>
+					<PulsingIconBadge
+						icon={languageIcon}
+						size={38}
+						iconSize={20}
+						radius={11}
+						active={loading}
+					/>
 
 					<View style={{ flex: 1 }}>
 						<Discord.Text
@@ -170,27 +154,44 @@ function TranslateSheet({ text, contextLines, replyContext, onClose }: Translate
 					) : null}
 				</Discord.Stack>
 
+				{contextCount > 0 || replyContext ? (
+					<View
+						style={{
+							marginTop: 10,
+							paddingHorizontal: 10,
+							paddingVertical: 6,
+							borderRadius: 10,
+							backgroundColor: SURFACE_TINT,
+							borderWidth: 1,
+							borderColor: SURFACE_BORDER,
+							gap: 2,
+						}}
+					>
+						{contextCount > 0 ? (
+							<Discord.Text variant='text-xs/semibold' color='text-muted'>
+								{format('SHEET_CONTEXT_BADGE', { count: contextCount })}
+							</Discord.Text>
+						) : null}
+						{replyContext ? (
+							<Discord.Text
+								variant='text-xs/normal'
+								color='text-muted'
+								numberOfLines={1}
+							>
+								{format('SHEET_REPLY_BADGE', { reply: replyContext })}
+							</Discord.Text>
+						) : null}
+					</View>
+				) : null}
+
 				<Discord.Card
 					variant='secondary'
 					border='subtle'
 					radius={14}
-					style={{ padding: 14, marginTop: 14 }}
+					style={{ padding: 14, marginTop: 12 }}
 				>
 					{loading ? (
-						<Animated.View
-							style={{
-								opacity: pulse,
-								flexDirection: 'row',
-								alignItems: 'center',
-								gap: 12,
-								paddingVertical: 12,
-							}}
-						>
-							<ActivityIndicator />
-							<Discord.Text variant='text-md/normal' color='text-muted'>
-								{messages.TRANSLATING}
-							</Discord.Text>
-						</Animated.View>
+						<ShimmerSkeleton label={messages.TRANSLATING} lines={3} />
 					) : error ? (
 						<Discord.Stack spacing={4}>
 							<Discord.Text
@@ -269,7 +270,10 @@ function TranslateSheet({ text, contextLines, replyContext, onClose }: Translate
 						size='md'
 						text={messages.RETRY}
 						disabled={loading}
-						onPress={() => setRetryCount((n) => n + 1)}
+						onPress={() => {
+							hapticLight();
+							setRetryCount((n) => n + 1);
+						}}
 						style={{ flex: 1 }}
 					/>
 				</Discord.Stack>
@@ -279,7 +283,10 @@ function TranslateSheet({ text, contextLines, replyContext, onClose }: Translate
 						variant='tertiary'
 						size='sm'
 						text={showOriginal ? messages.HIDE_ORIGINAL : messages.SHOW_ORIGINAL}
-						onPress={() => setShowOriginal((prev) => !prev)}
+						onPress={() => {
+							hapticLight();
+							setShowOriginal((prev) => !prev);
+						}}
 						style={{ marginTop: 8 }}
 					/>
 				) : null}

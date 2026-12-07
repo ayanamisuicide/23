@@ -2,6 +2,7 @@ import { flux, toasts } from '@unbound-app/api';
 import { format, messages } from '@unbound-app/i18n';
 import { settings } from '@unbound-app/settings';
 
+import { ToastSparkleIcon } from '~/components/motion';
 import { getRecentDialogueContext } from '~/lib/context';
 import {
 	cleanApiKey,
@@ -10,6 +11,7 @@ import {
 	type BatchInputItem,
 	type TranslationResult,
 } from '~/lib/gemini';
+import { hapticError, hapticLight, hapticSuccess } from '~/lib/haptics';
 import {
 	clearInlinePending,
 	isInlineAvailable,
@@ -75,6 +77,7 @@ let activeBatchChannelId: string | undefined;
 let activeCount = 0;
 let batchRunning = false;
 let runGeneration = 0;
+let batchGeneration = 0;
 const queue: QueueItem[] = [];
 const batchQueue: BatchJob[] = [];
 const inFlight = new Set<string>();
@@ -216,11 +219,25 @@ export function getChannelLabel(channelId: string): { title: string; subtitle: s
 	return { title: `Channel ${channelId}`, subtitle: channelId };
 }
 
+function cancelActiveBatch(channelId: string): void {
+	batchGeneration += 1;
+	hapticLight();
+
+	for (const timer of waveTimers) {
+		clearTimeout(timer);
+	}
+
+	waveTimers.clear();
+	stopProgressIndicator(true);
+	purgeChannelQueues(channelId);
+}
+
 function applyChunkStaggered(
 	channelId: string,
 	originals: ReadonlyMap<string, string>,
 	chunk: Map<string, TranslationResult>,
 	generation: number,
+	currentBatchGen: number,
 ): void {
 	const entries = [...chunk.entries()];
 
@@ -231,6 +248,7 @@ function applyChunkStaggered(
 	const step = () => {
 		if (
 			generation !== runGeneration ||
+			currentBatchGen !== batchGeneration ||
 			!isInlineAvailable() ||
 			!isChannelAutoTranslated(channelId)
 		) {
@@ -338,6 +356,7 @@ function drainBatchQueue(): void {
 	}
 
 	const generation = runGeneration;
+	const currentBatchGen = batchGeneration;
 	const targetLang = (settings.targetLang ?? '').trim() || 'Russian';
 	const totalCount = job.items.length;
 	const originals = new Map<string, string>(
@@ -353,15 +372,26 @@ function drainBatchQueue(): void {
 	stopProgressIndicator(false);
 	const toast = toasts.show({
 		id: BATCH_TOAST_ID,
-		icon: 'LanguageIcon',
+		icon: settings.animationsEnabled === false ? 'LanguageIcon' : ToastSparkleIcon,
 		title: format('AUTO_TRANSLATE_PROGRESS_TITLE', { done: 0, total: totalCount }),
 		content: messages.AUTO_TRANSLATE_PICKING_MODEL,
 		progress: visualProgress,
+		buttons: [
+			{
+				content: messages.AUTO_TRANSLATE_STOP_BTN,
+				variant: 'secondary',
+				onPress: () => cancelActiveBatch(job.channelId),
+			},
+		],
 	});
 
 	activeBatchToast = toast;
 	progressTimer = setInterval(() => {
-		if (generation !== runGeneration || !isChannelAutoTranslated(job.channelId)) {
+		if (
+			generation !== runGeneration ||
+			currentBatchGen !== batchGeneration ||
+			!isChannelAutoTranslated(job.channelId)
+		) {
 			stopProgressIndicator(true);
 
 			return;
@@ -380,6 +410,7 @@ function drainBatchQueue(): void {
 		onModelAttempt: (modelShortId, attemptIndex) => {
 			if (
 				generation !== runGeneration ||
+				currentBatchGen !== batchGeneration ||
 				activeBatchToast !== toast ||
 				!isChannelAutoTranslated(job.channelId)
 			) {
@@ -394,7 +425,7 @@ function drainBatchQueue(): void {
 			});
 		},
 		onChunkTranslated: (chunk) => {
-			if (generation !== runGeneration) return;
+			if (generation !== runGeneration || currentBatchGen !== batchGeneration) return;
 
 			completedCount = Math.min(totalCount, completedCount + chunk.size);
 			visualProgress = Math.max(visualProgress, Math.min(0.95, completedCount / totalCount));
@@ -413,11 +444,11 @@ function drainBatchQueue(): void {
 				});
 			}
 
-			applyChunkStaggered(job.channelId, originals, chunk, generation);
+			applyChunkStaggered(job.channelId, originals, chunk, generation, currentBatchGen);
 		},
 	})
 		.then((res) => {
-			if (generation !== runGeneration) return;
+			if (generation !== runGeneration || currentBatchGen !== batchGeneration) return;
 
 			stopProgressIndicator(false);
 
@@ -434,6 +465,7 @@ function drainBatchQueue(): void {
 			if (res.translations.size > 0 && model) {
 				const sec = ((Date.now() - startedAt) / 1000).toFixed(1);
 
+				hapticSuccess();
 				toast.update({
 					title: format('AUTO_TRANSLATE_BATCH_DONE', {
 						count: res.translations.size,
@@ -443,6 +475,7 @@ function drainBatchQueue(): void {
 						? format('AUTO_TRANSLATE_BATCH_TIME', { sec })
 						: messages.AUTO_TRANSLATE_FROM_CACHE,
 					progress: undefined,
+					buttons: undefined,
 					duration: res.usedModel ? 2600 : 2000,
 				});
 			} else {
@@ -450,9 +483,10 @@ function drainBatchQueue(): void {
 			}
 		})
 		.catch((error: unknown) => {
-			if (generation !== runGeneration) return;
+			if (generation !== runGeneration || currentBatchGen !== batchGeneration) return;
 
 			stopProgressIndicator(false);
+			hapticError();
 
 			const detail = error instanceof Error ? error.message : String(error);
 
@@ -465,6 +499,7 @@ function drainBatchQueue(): void {
 					title: messages.TRANSLATE_ERROR,
 					content: detail,
 					progress: undefined,
+					buttons: undefined,
 					duration: 4000,
 				});
 			} else {
