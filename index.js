@@ -48,7 +48,7 @@ function _array_with_holes(arr) {
     if (n === "Arguments" || /^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(n)) return _array_like_to_array(o, minLen);
 }function _sliced_to_array(arr, i) {
     return _array_with_holes(arr) || _iterable_to_array_limit(arr, i) || _unsupported_iterable_to_array(arr, i) || _non_iterable_rest();
-}const locales = unbound.i18n.createLocales({"TRANSLATE":"Translate with Gemini","TRANSLATE_EMBED":"Translate embed with Gemini","SHOW_ORIGINAL":"Show Original","TRANSLATING":"Gemini is translating...","TRANSLATED_TITLE":"Translated ({model})","TRANSLATE_ERROR":"Translation Error","COPIED":"Copied to clipboard","COPY":"Copy translation","RETRY":"Translate again","HIDE_ORIGINAL":"Hide original","ORIGINAL_LABEL":"Original","TAB_GENERAL":"General","TAB_MODELS":"Models ({enabled})","TAB_MODELS_SHORT":"Models","TAB_MORE":"More","HERO_READY":"Ready • {enabled}/{total} models • {top}","HERO_NO_KEY":"Add your Gemini API Key to get started","HERO_NO_MODELS":"Tap «Sync» to load available models","HERO_ALL_DISABLED":"All models are disabled — enable at least one","HERO_SYNC_BTN":"Sync models","HERO_UPDATE_BTN":"Updates","HERO_INSTALL_UPDATE_BTN":"Update → v{version}","UPDATE_BADGE_NEW":"NEW","QUICK_LANG_TITLE":"Quick target language","SECTION_APPEARANCE":"Display & Output","DISPLAY_INLINE_SHORT":"Inline","DISPLAY_SHEET_SHORT":"Sheet","DISPLAY_TOAST_SHORT":"Toast","MODELS_QUICK_ALL":"All","MODELS_QUICK_TOP3":"Top 3","MODELS_QUICK_NONE":"None","SECTION_PROMPT_PRESETS":"Translation style","PROMPT_PRESET_STANDARD":"Standard","PROMPT_PRESET_CASUAL":"Casual & slang","PROMPT_PRESET_FORMAL":"Formal","PROMPT_PRESET_CONCISE":"Concise","SECTION_UPDATES":"Plugin Updates","AUTO_UPDATE":"Auto-update on startup","AUTO_UPDATE_SUB":"Automatically check GitHub and install newer plugin versions","CHECK_UPDATE":"Check for updates","INSTALL_UPDATE":"Install update v{version}","UPDATE_STATUS_IDLE":"Installed v{version} • tap to check GitHub","UPDATE_STATUS_LATEST":"Up to date (v{version})","UPDATE_STATUS_AVAILABLE":"v{version} available — tap to update now","UPDATE_CHECKING":"Checking for updates...","UPDATE_INSTALLING":"Installing Gemini Translate v{version}...","UPDATE_DONE":"Updated to v{version}!","UPDATE_UP_TO_DATE":"Already on the latest version (v{version})","UPDATE_ERROR":"Update check failed","AUTO_COPY":"Auto-copy inline translations","AUTO_COPY_SUB":"Also copy text to clipboard when translating inline in chat","SHOW_MODEL_TAG":"Show model & language tag","SHOW_MODEL_TAG_SUB":"Append (model -> lang) footer under inline translations","SPEED_TEST":"Run speed test","SPEED_TEST_SUB":"Check latency and active model with a short sample","SPEED_TEST_RUNNING":"Testing translation speed...","SPEED_TEST_RESULT":"{model} • {ms} ms","SPEED_TEST_TOAST":"{model} • {ms} ms — {text}","CLEAR_CACHE":"Clear translation cache","CLEAR_CACHE_SUB":"Cached translations: {count}","CACHE_CLEARED":"Translation cache cleared","MODEL_BADGE_CACHED":"Model: {model} • {lang} • cached","MODEL_BADGE_TIMED":"Model: {model} • {lang} • {sec}s","NOTHING_TO_TRANSLATE":"Nothing to translate (only links, mentions, or emojis)","AUTO_TRANSLATE_ENABLE_CHAT":"Auto-translate this chat","AUTO_TRANSLATE_DISABLE_CHAT":"Stop auto-translating chat","AUTO_TRANSLATE_ON_TOAST":"Auto-translate enabled for this chat","AUTO_TRANSLATE_OFF_TOAST":"Auto-translate disabled for this chat","SECTION_AUTO_TRANSLATE":"Auto-Translate Channels","SKIP_BOTS":"Skip bot messages","SKIP_BOTS_SUB":"Avoid wasting quota on bots during channel auto-translate","AUTO_TRANSLATE_HISTORY":"Translate existing messages","AUTO_TRANSLATE_HISTORY_SUB":"Batch-translate recent messages immediately when enabling or opening a chat","AUTO_TRANSLATE_ON_SCROLL":"Translate when scrolling up","AUTO_TRANSLATE_ON_SCROLL_SUB":"Auto-translate older messages in batches as you scroll up","AUTO_TRANSLATE_BATCH_SIZE":"Messages per batch","AUTO_TRANSLATE_BATCH_SIZE_SUB":"How many recent messages to translate in one API request","BATCH_10":"10","BATCH_20":"20","BATCH_30":"30","AUTO_TRANSLATE_BATCH_DONE":"Translated {count} messages ({model})","AUTO_TRANSLATE_PROGRESS_TITLE":"Translating chat ({done}/{total})...","AUTO_TRANSLATE_PICKING_MODEL":"Selecting Gemini model...","AUTO_TRANSLATE_USING_MODEL":"Model: {model}","AUTO_TRANSLATE_RETRY_MODEL":"Switching to {model}...","AUTO_TRANSLATE_BATCH_TIME":"Done in {sec}s","AUTO_TRANSLATE_FROM_CACHE":"Loaded instantly from cache","INLINE_TRANSLATING":"⏳ Translating...","ADD_CURRENT_CHANNEL":"Enable for current chat","ADD_CURRENT_CHANNEL_SUB":"Add the chat currently open in Discord","NO_ACTIVE_CHANNEL":"Open a chat first","CHANNEL_ALREADY_ADDED":"Auto-translate is already enabled for this chat","DISABLE_ALL_CHANNELS":"Disable auto-translate everywhere","AUTO_TRANSLATE_EMPTY":"No chats enabled — long-press any message to toggle","SMART_TWO_WAY":"Smart two-way translation","SMART_TWO_WAY_SUB":"If text is already in target language, translate to secondary language","SECONDARY_LANG":"Secondary language","SECONDARY_LANG_PLACEHOLDER":"English","CONTEXT_ENABLED":"Context-aware translation","CONTEXT_ENABLED_SUB":"Use 2-3 previous messages to understand short slang and references","SECTION_GLOSSARY":"Glossary","GLOSSARY_LABEL":"Terms & rules (one per line)","GLOSSARY_SUB":"Keep untouched (e.g. Ayanami) or map (e.g. buff = бафф)","GLOSSARY_PLACEHOLDER":"Unbound\nAyanami\nbuff = бафф","SECTION_STATS":"Translation Statistics","STATS_TOTAL":"Translated","STATS_CACHED":"From cache","STATS_AVG_SPEED":"Avg speed","STATS_TOP_MODEL":"Most used: {model} ({count})","STATS_EMPTY":"No translations recorded yet","STATS_RESET":"Reset statistics","STATS_RESET_DONE":"Statistics reset","SECTION_AUTH":"API & Language","API_KEY":"Gemini API Key","API_KEY_PLACEHOLDER":"AIzaSy... (from Google AI Studio)","API_BASE_URL":"API Base URL (optional)","API_BASE_URL_SUB":"Leave empty for Google API, or enter your proxy / Worker URL","API_BASE_URL_PLACEHOLDER":"https://generativelanguage.googleapis.com/v1beta","TARGET_LANG":"Target Language","TARGET_LANG_PLACEHOLDER":"Russian","SECTION_DISPLAY":"Display Mode","DISPLAY_INLINE":"In the message","DISPLAY_INLINE_SUB":"Adds translation below the message with Show Original toggle","DISPLAY_SHEET":"Animated sheet","DISPLAY_SHEET_SUB":"Opens a bottom sheet with animation, model badge and copy button","DISPLAY_TOAST":"Toast & clipboard","DISPLAY_TOAST_SUB":"Copies translation and shows a notification","SECTION_MODELS":"Models & Quota Rotation","AUTO_REFRESH":"Auto-refresh model list","AUTO_REFRESH_SUB":"Refresh available models from API every 6 hours","FAST_MODE":"Fast translation (minimal thinking)","FAST_MODE_SUB":"Reduces Gemini 2.5/3 thinking delay and rotates after 10s timeout","SYNC_MODELS":"Sync model pool now","SYNC_MODELS_LOADING":"Refreshing model list...","SYNC_MODELS_EMPTY":"Not loaded yet — tap to fetch","SYNC_MODELS_SUMMARY":"Enabled {enabled} of {total} • strongest to weakest","SYNC_MODELS_DONE":"Found models: {count}","SYNC_NO_KEY":"Enter your Gemini API Key first","SECTION_MODEL_LIST":"Models: strongest to weakest ({enabled}/{total})","SECTION_MODEL_LIST_EMPTY":"Models: strongest to weakest","MODEL_LIST_EMPTY_TITLE":"No models loaded yet","MODEL_LIST_EMPTY_SUB":"Tap here to fetch models from Gemini API","MODEL_COOLDOWN":"cooldown {sec}s","ALL_MODELS_DISABLED":"All models are disabled in plugin settings. Enable at least one model.","TIER_ULTRA":"Ultra","TIER_PRO":"Pro","TIER_THINKING":"Thinking","TIER_FLASH":"Flash","TIER_LITE":"Flash-Lite","TIER_NANO":"Nano","TIER_OTHER":"Standard","SECTION_PROMPT":"Prompt","CUSTOM_PROMPT":"System instruction","SECTION_OUTGOING":"Outgoing Translation","OUTGOING_LANG":"Outgoing target language","OUTGOING_LANG_PLACEHOLDER":"English","OUTGOING_QUICK_LANG_TITLE":"Quick outgoing language","OUTGOING_CONFIRM":"Confirm before sending","OUTGOING_CONFIRM_SUB":"Open a preview sheet before sending translated messages","OUTGOING_PREFIX_ENABLED":"Prefix triggers (!en, !tr, !raw)","OUTGOING_PREFIX_ENABLED_SUB":"Translate once with !en / !tr / !jp, or bypass auto-send with !raw","OUTGOING_ADD_CURRENT_CHANNEL":"Enable outgoing translation for current chat","OUTGOING_ADD_CURRENT_CHANNEL_SUB":"Translate your messages in the currently open chat","OUTGOING_CHANNEL_ALREADY_ADDED":"Outgoing translation is already enabled for this chat","OUTGOING_DISABLE_ALL_CHANNELS":"Disable outgoing translation everywhere","OUTGOING_EMPTY":"No chats enabled — long-press a message to toggle or use !en","OUTGOING_ENABLE_CHAT":"Translate my messages in this chat","OUTGOING_DISABLE_CHAT":"Stop translating my messages","OUTGOING_ON_TOAST":"Outgoing translation enabled for this chat","OUTGOING_OFF_TOAST":"Outgoing translation disabled for this chat","OUTGOING_TRANSLATING":"Translating outgoing message...","OUTGOING_PREVIEW_TITLE":"Outgoing Translation","OUTGOING_SEND":"Send translation","OUTGOING_SEND_ORIGINAL":"Send original","OUTGOING_COPIED_BACKUP":"Original copied to clipboard","OUTGOING_TRANSLATE_EDIT":"Translate & Edit","OUTGOING_EDITING":"Translating and editing message...","OUTGOING_EDITED":"Message edited ({model})","OUTGOING_EDITED_SIMPLE":"Message edited","OUTGOING_EDIT_UNAVAILABLE":"Message edit API is unavailable in this Discord build","OUTGOING_EDITABLE_HINT":"Translation (tap to edit before confirming)","OUTGOING_SAVE_EDIT":"Save edit","TAB_CHATS":"Chats","HERO_QUOTA_TODAY":"Today: {used} req • resets in {reset}","TIER_GEMMA":"Gemma","ALL_MODELS_NO_QUOTA":"All enabled models have zero quota (limit: 0). Run «Find working» in Models.","INLINE_STYLE_TITLE":"Inline translation style","INLINE_STYLE_BELOW":"Below original","INLINE_STYLE_BELOW_SUB":"Shows translation in small italic text under the original message","INLINE_STYLE_REPLACE":"Replace text","INLINE_STYLE_REPLACE_SUB":"Replaces message text cleanly (long-press → Show Original to revert)","OPEN_IN_SHEET":"Open in sheet","SLASH_COMMANDS_HINT_TITLE":"Quick slash commands","SLASH_COMMANDS_HINT_BODY":"Use /gt out, /gt auto, /gt confirm, /gt lang, /gt status or /tr right from any chat.","SCAN_WORKING_BTN":"Find working models","SCAN_STOP_BTN":"Stop scanning","SCAN_WORKING_SUB":"Test models on your key to skip zero-quota ones automatically","SCAN_PROGRESS":"Checking {done}/{total} • working: {ok}","SCAN_FOUND_SUMMARY":"Verified working: {working} • zero quota: {noQuota}","SCAN_DONE_TOAST":"Scan complete: {ok}/{total} working","RESET_COOLDOWNS":"Reset temporary pauses","RESET_COOLDOWNS_DONE":"Temporary pauses cleared","QUOTA_TODAY_SUMMARY":"Today: {used} requests • daily reset in {reset} (00:00 PT)","OPEN_AI_STUDIO":"Quotas in AI Studio","OPEN_AI_STUDIO_SUB":"Open Google AI Studio rate limits page in browser","MODEL_STATUS_OK":"✓ ready","MODEL_STATUS_NO_QUOTA":"✕ limit: 0","MODEL_STATUS_DAILY_LIMIT":"⏳ daily limit","CMD_TR_DESC":"Translate a message with Gemini","CMD_TR_TEXT_DESC":"Text to translate","CMD_TR_LANG_DESC":"Target language (defaults to outgoing language)","CMD_TR_SEND_DESC":"Send immediately without opening the preview sheet","CMD_GT_DESC":"Quick Gemini Translate controls for this chat","CMD_GT_OUT_DESC":"Toggle outgoing translation in this chat","CMD_GT_AUTO_DESC":"Toggle incoming auto-translation in this chat","CMD_GT_CONFIRM_DESC":"Toggle preview confirmation before sending","CMD_GT_LANG_DESC":"Set default outgoing translation language","CMD_GT_LANG_OPT_DESC":"Language name (e.g. English, German, Japanese)","CMD_GT_STATUS_DESC":"Show current chat status, active model, and daily quota","CMD_CONFIRM_ON":"Preview confirmation before sending enabled","CMD_CONFIRM_OFF":"Preview confirmation before sending disabled","CMD_LANG_UPDATED":"Outgoing language set to: {lang}","CMD_STATUS_OUTGOING":"Outgoing","CMD_STATUS_AUTO":"Auto-translate","CMD_STATUS_CONFIRM":"Preview sheet","CMD_STATUS_MODEL":"Top model","CMD_STATUS_QUOTA":"Today's quota","CMD_STATUS_QUOTA_VAL":"{used} req (resets in {reset})"});
+}const locales = unbound.i18n.createLocales({"TRANSLATE":"Translate with Gemini","TRANSLATE_EMBED":"Translate embed with Gemini","SHOW_ORIGINAL":"Show Original","TRANSLATING":"Gemini is translating...","TRANSLATED_TITLE":"Translated ({model})","TRANSLATE_ERROR":"Translation Error","COPIED":"Copied to clipboard","COPY":"Copy translation","RETRY":"Translate again","HIDE_ORIGINAL":"Hide original","ORIGINAL_LABEL":"Original","TAB_GENERAL":"General","TAB_MODELS":"Models ({enabled})","TAB_MODELS_SHORT":"Models","TAB_MORE":"More","HERO_READY":"Ready • {enabled}/{total} models • {top}","HERO_NO_KEY":"Add your Gemini API Key to get started","HERO_NO_MODELS":"Tap «Sync» to load available models","HERO_ALL_DISABLED":"All models are disabled — enable at least one","HERO_SYNC_BTN":"Sync models","HERO_UPDATE_BTN":"Updates","HERO_INSTALL_UPDATE_BTN":"Update → v{version}","UPDATE_BADGE_NEW":"NEW","QUICK_LANG_TITLE":"Quick target language","SECTION_APPEARANCE":"Display & Output","DISPLAY_INLINE_SHORT":"Inline","DISPLAY_SHEET_SHORT":"Sheet","DISPLAY_TOAST_SHORT":"Toast","MODELS_QUICK_ALL":"All","MODELS_QUICK_TOP3":"Top 3","MODELS_QUICK_NONE":"None","SECTION_PROMPT_PRESETS":"Translation style","PROMPT_PRESET_STANDARD":"Standard","PROMPT_PRESET_CASUAL":"Casual & slang","PROMPT_PRESET_FORMAL":"Formal","PROMPT_PRESET_CONCISE":"Concise","SECTION_UPDATES":"Plugin Updates","AUTO_UPDATE":"Auto-update on startup","AUTO_UPDATE_SUB":"Automatically check GitHub and install newer plugin versions","CHECK_UPDATE":"Check for updates","INSTALL_UPDATE":"Install update v{version}","UPDATE_STATUS_IDLE":"Installed v{version} • tap to check GitHub","UPDATE_STATUS_LATEST":"Up to date (v{version})","UPDATE_STATUS_AVAILABLE":"v{version} available — tap to update now","UPDATE_CHECKING":"Checking for updates...","UPDATE_INSTALLING":"Installing Gemini Translate v{version}...","UPDATE_DONE":"Updated to v{version}!","UPDATE_UP_TO_DATE":"Already on the latest version (v{version})","UPDATE_ERROR":"Update check failed","AUTO_COPY":"Auto-copy inline translations","AUTO_COPY_SUB":"Also copy text to clipboard when translating inline in chat","SHOW_MODEL_TAG":"Show model & language tag","SHOW_MODEL_TAG_SUB":"Append (model -> lang) footer under inline translations","SPEED_TEST":"Run speed test","SPEED_TEST_SUB":"Check latency and active model with a short sample","SPEED_TEST_RUNNING":"Testing translation speed...","SPEED_TEST_RESULT":"{model} • {ms} ms","SPEED_TEST_TOAST":"{model} • {ms} ms — {text}","CLEAR_CACHE":"Clear translation cache","CLEAR_CACHE_SUB":"Cached translations: {count}","CACHE_CLEARED":"Translation cache cleared","MODEL_BADGE_CACHED":"Model: {model} • {lang} • cached","MODEL_BADGE_TIMED":"Model: {model} • {lang} • {sec}s","NOTHING_TO_TRANSLATE":"Nothing to translate (only links, mentions, or emojis)","AUTO_TRANSLATE_ENABLE_CHAT":"Auto-translate this chat","AUTO_TRANSLATE_DISABLE_CHAT":"Stop auto-translating chat","AUTO_TRANSLATE_ON_TOAST":"Auto-translate enabled for this chat","AUTO_TRANSLATE_OFF_TOAST":"Auto-translate disabled for this chat","SECTION_AUTO_TRANSLATE":"Auto-Translate Channels","SKIP_BOTS":"Skip bot messages","SKIP_BOTS_SUB":"Avoid wasting quota on bots during channel auto-translate","AUTO_TRANSLATE_HISTORY":"Translate existing messages","AUTO_TRANSLATE_HISTORY_SUB":"Batch-translate recent messages immediately when enabling or opening a chat","AUTO_TRANSLATE_ON_SCROLL":"Translate when scrolling up","AUTO_TRANSLATE_ON_SCROLL_SUB":"Auto-translate older messages in batches as you scroll up","AUTO_TRANSLATE_BATCH_SIZE":"Messages per batch","AUTO_TRANSLATE_BATCH_SIZE_SUB":"How many recent messages to translate in one API request","BATCH_10":"10","BATCH_20":"20","BATCH_30":"30","AUTO_TRANSLATE_BATCH_DONE":"Translated {count} messages ({model})","AUTO_TRANSLATE_PROGRESS_TITLE":"Translating chat ({done}/{total})...","AUTO_TRANSLATE_PICKING_MODEL":"Selecting Gemini model...","AUTO_TRANSLATE_USING_MODEL":"Model: {model}","AUTO_TRANSLATE_RETRY_MODEL":"Switching to {model}...","AUTO_TRANSLATE_BATCH_TIME":"Done in {sec}s","AUTO_TRANSLATE_FROM_CACHE":"Loaded instantly from cache","INLINE_TRANSLATING":"⏳ Translating...","ADD_CURRENT_CHANNEL":"Enable for current chat","ADD_CURRENT_CHANNEL_SUB":"Add the chat currently open in Discord","NO_ACTIVE_CHANNEL":"Open a chat first","CHANNEL_ALREADY_ADDED":"Auto-translate is already enabled for this chat","DISABLE_ALL_CHANNELS":"Disable auto-translate everywhere","AUTO_TRANSLATE_EMPTY":"No chats enabled — long-press any message to toggle","SMART_TWO_WAY":"Smart two-way translation","SMART_TWO_WAY_SUB":"If text is already in target language, translate to secondary language","SECONDARY_LANG":"Secondary language","SECONDARY_LANG_PLACEHOLDER":"English","CONTEXT_ENABLED":"Context-aware translation","CONTEXT_ENABLED_SUB":"Use 2-3 previous messages to understand short slang and references","SECTION_GLOSSARY":"Glossary","GLOSSARY_LABEL":"Terms & rules (one per line)","GLOSSARY_SUB":"Keep untouched (e.g. Ayanami) or map (e.g. buff = бафф)","GLOSSARY_PLACEHOLDER":"Unbound\nAyanami\nbuff = бафф","SECTION_STATS":"Translation Statistics","STATS_TOTAL":"Translated","STATS_CACHED":"From cache","STATS_AVG_SPEED":"Avg speed","STATS_TOP_MODEL":"Most used: {model} ({count})","STATS_EMPTY":"No translations recorded yet","STATS_RESET":"Reset statistics","STATS_RESET_DONE":"Statistics reset","SECTION_AUTH":"API & Language","API_KEY":"Gemini API Key","API_KEY_PLACEHOLDER":"AIzaSy... (from Google AI Studio)","API_BASE_URL":"API Base URL (optional)","API_BASE_URL_SUB":"Leave empty for Google API, or enter your proxy / Worker URL","API_BASE_URL_PLACEHOLDER":"https://generativelanguage.googleapis.com/v1beta","TARGET_LANG":"Target Language","TARGET_LANG_PLACEHOLDER":"Russian","SECTION_DISPLAY":"Display Mode","DISPLAY_INLINE":"In the message","DISPLAY_INLINE_SUB":"Adds translation below the message with Show Original toggle","DISPLAY_SHEET":"Animated sheet","DISPLAY_SHEET_SUB":"Opens a bottom sheet with animation, model badge and copy button","DISPLAY_TOAST":"Toast & clipboard","DISPLAY_TOAST_SUB":"Copies translation and shows a notification","SECTION_MODELS":"Models & Quota Rotation","AUTO_REFRESH":"Auto-refresh model list","AUTO_REFRESH_SUB":"Refresh available models from API every 6 hours","FAST_MODE":"Fast translation (minimal thinking)","FAST_MODE_SUB":"Reduces Gemini 2.5/3 thinking delay and rotates after 10s timeout","SYNC_MODELS":"Sync model pool now","SYNC_MODELS_LOADING":"Refreshing model list...","SYNC_MODELS_EMPTY":"Not loaded yet — tap to fetch","SYNC_MODELS_SUMMARY":"Enabled {enabled} of {total} • fastest to fallback","SYNC_MODELS_DONE":"Found models: {count}","SYNC_NO_KEY":"Enter your Gemini API Key first","SECTION_MODEL_LIST":"Models: fastest to fallback ({enabled}/{total})","SECTION_MODEL_LIST_EMPTY":"Models: fastest to fallback","MODEL_LIST_EMPTY_TITLE":"No models loaded yet","MODEL_LIST_EMPTY_SUB":"Tap here to fetch models from Gemini API","MODEL_COOLDOWN":"cooldown {sec}s","ALL_MODELS_DISABLED":"All models are disabled in plugin settings. Enable at least one model.","TIER_ULTRA":"Ultra","TIER_PRO":"Pro","TIER_THINKING":"Thinking","TIER_FLASH":"Flash","TIER_LITE":"Flash-Lite","TIER_NANO":"Nano","TIER_OTHER":"Standard","SECTION_PROMPT":"Prompt","CUSTOM_PROMPT":"System instruction","SECTION_OUTGOING":"Outgoing Translation","OUTGOING_LANG":"Outgoing target language","OUTGOING_LANG_PLACEHOLDER":"English","OUTGOING_QUICK_LANG_TITLE":"Quick outgoing language","OUTGOING_CONFIRM":"Confirm before sending","OUTGOING_CONFIRM_SUB":"Open a preview sheet before sending translated messages","OUTGOING_PREFIX_ENABLED":"Prefix triggers (!en, !tr, !raw)","OUTGOING_PREFIX_ENABLED_SUB":"Translate once with !en / !tr / !jp, or bypass auto-send with !raw","OUTGOING_ADD_CURRENT_CHANNEL":"Enable outgoing translation for current chat","OUTGOING_ADD_CURRENT_CHANNEL_SUB":"Translate your messages in the currently open chat","OUTGOING_CHANNEL_ALREADY_ADDED":"Outgoing translation is already enabled for this chat","OUTGOING_DISABLE_ALL_CHANNELS":"Disable outgoing translation everywhere","OUTGOING_EMPTY":"No chats enabled — long-press a message to toggle or use !en","OUTGOING_ENABLE_CHAT":"Translate my messages in this chat","OUTGOING_DISABLE_CHAT":"Stop translating my messages","OUTGOING_ON_TOAST":"Outgoing translation enabled for this chat","OUTGOING_OFF_TOAST":"Outgoing translation disabled for this chat","OUTGOING_TRANSLATING":"Translating outgoing message...","OUTGOING_PREVIEW_TITLE":"Outgoing Translation","OUTGOING_SEND":"Send translation","OUTGOING_SEND_ORIGINAL":"Send original","OUTGOING_COPIED_BACKUP":"Original copied to clipboard","OUTGOING_TRANSLATE_EDIT":"Translate & Edit","OUTGOING_EDITING":"Translating and editing message...","OUTGOING_EDITED":"Message edited ({model})","OUTGOING_EDITED_SIMPLE":"Message edited","OUTGOING_EDIT_UNAVAILABLE":"Message edit API is unavailable in this Discord build","OUTGOING_EDITABLE_HINT":"Translation (tap to edit before confirming)","OUTGOING_SAVE_EDIT":"Save edit","TAB_CHATS":"Chats","HERO_QUOTA_TODAY":"Today: {used} req • resets in {reset}","TIER_GEMMA":"Gemma","ALL_MODELS_NO_QUOTA":"All enabled models have zero quota (limit: 0). Run «Find working» in Models.","INLINE_STYLE_TITLE":"Inline translation style","INLINE_STYLE_BELOW":"Below original","INLINE_STYLE_BELOW_SUB":"Shows translation in small italic text under the original message","INLINE_STYLE_REPLACE":"Replace text","INLINE_STYLE_REPLACE_SUB":"Replaces message text cleanly (long-press → Show Original to revert)","OPEN_IN_SHEET":"Open in sheet","SLASH_COMMANDS_HINT_TITLE":"Quick slash commands","SLASH_COMMANDS_HINT_BODY":"Use /gt out, /gt auto, /gt confirm, /gt lang, /gt status or /tr right from any chat.","SCAN_WORKING_BTN":"Find working models","SCAN_STOP_BTN":"Stop scanning","SCAN_WORKING_SUB":"Test models on your key to skip zero-quota ones automatically","SCAN_PROGRESS":"Checking {done}/{total} • working: {ok}","SCAN_FOUND_SUMMARY":"Verified working: {working} • zero quota: {noQuota}","SCAN_DONE_TOAST":"Scan complete: {ok}/{total} working","RESET_COOLDOWNS":"Reset temporary pauses","RESET_COOLDOWNS_DONE":"Temporary pauses cleared","QUOTA_TODAY_SUMMARY":"Today: {used} requests • daily reset in {reset} (00:00 PT)","OPEN_AI_STUDIO":"Quotas in AI Studio","OPEN_AI_STUDIO_SUB":"Open Google AI Studio rate limits page in browser","MODEL_STATUS_OK":"✓ ready","MODEL_STATUS_NO_QUOTA":"✕ limit: 0","MODEL_STATUS_DAILY_LIMIT":"⏳ daily limit","USAGE_TODAY_UNIT":"today","CMD_TR_DESC":"Translate a message with Gemini","CMD_TR_TEXT_DESC":"Text to translate","CMD_TR_LANG_DESC":"Target language (defaults to outgoing language)","CMD_TR_SEND_DESC":"Send immediately without opening the preview sheet","CMD_GT_DESC":"Quick Gemini Translate controls for this chat","CMD_GT_OUT_DESC":"Toggle outgoing translation in this chat","CMD_GT_AUTO_DESC":"Toggle incoming auto-translation in this chat","CMD_GT_CONFIRM_DESC":"Toggle preview confirmation before sending","CMD_GT_LANG_DESC":"Set default outgoing translation language","CMD_GT_LANG_OPT_DESC":"Language name (e.g. English, German, Japanese)","CMD_GT_STATUS_DESC":"Show current chat status, active model, and daily quota","CMD_CONFIRM_ON":"Preview confirmation before sending enabled","CMD_CONFIRM_OFF":"Preview confirmation before sending disabled","CMD_LANG_UPDATED":"Outgoing language set to: {lang}","CMD_STATUS_OUTGOING":"Outgoing","CMD_STATUS_AUTO":"Auto-translate","CMD_STATUS_CONFIRM":"Preview sheet","CMD_STATUS_MODEL":"Top model","CMD_STATUS_QUOTA":"Today's quota","CMD_STATUS_QUOTA_VAL":"{used} req (resets in {reset})"});
 const messages = locales.messages;
 const format = locales.format;
 const useMessages = locales.useMessages;const defined = unbound.storage.define({
@@ -976,11 +976,12 @@ function formatDurationMs(ms) {
     return `${totalSec}s`;
 }
 function formatUsageBadge(modelId, used) {
+    var todayLabel = arguments.length > 2 && arguments[2] !== void 0 ? arguments[2] : 'today';
     var est = estimateFreeRpd(modelId);
     if (est !== undefined && used <= est) {
         return `${used}/~${formatCompactCount(est)}`;
     }
-    return used > 0 ? `${used} today` : '';
+    return used > 0 ? `${used} ${todayLabel}` : '';
 }
 function parseRetryDelayMs(raw) {
     var match = /^(?:(\d+)h)?(?:(\d+)m)?(\d+(?:\.\d+)?)s$/i.exec(raw.trim());
@@ -1097,10 +1098,7 @@ function persistModelOutcome(apiKey, modelId, outcome) {
     if (!state || !normalized) return;
     var working = new Set(state.workingModels);
     var noQuota = new Set(state.noQuotaModels);
-    if (outcome === 'ok') {
-        working.add(normalized);
-        noQuota.delete(normalized);
-    } else {
+    {
         noQuota.add(normalized);
         working.delete(normalized);
     }
@@ -1112,10 +1110,20 @@ function persistModelOutcome(apiKey, modelId, outcome) {
     ];
     writeQuotaState(state);
 }
-function incrementDailyUsage(apiKey, modelId) {
+function recordModelSuccess(apiKey, modelId) {
     var state = ensureStateForKey(apiKey);
     var normalized = modelId.trim().replace(/^models\//, '');
     if (!state || !normalized) return;
+    var working = new Set(state.workingModels);
+    var noQuota = new Set(state.noQuotaModels);
+    working.add(normalized);
+    noQuota.delete(normalized);
+    state.workingModels = [
+        ...working
+    ];
+    state.noQuotaModels = [
+        ...noQuota
+    ];
     state.dailyCounts[normalized] = (state.dailyCounts[normalized] ?? 0) + 1;
     writeQuotaState(state);
 }
@@ -1271,6 +1279,7 @@ var ERROR_COOLDOWN_MS = 10 * 60 * 1000;
 var TIMEOUT_COOLDOWN_MS = 60 * 1000;
 var SCAN_CONCURRENCY = 2;
 var thinkingPrefCache = new Map();
+var inFlightModelRefresh = null;
 function resolveThinkingConfigForModel(shortId) {
     if (!settings.fastMode) return undefined;
     var pref = thinkingPrefCache.get(shortId);
@@ -1310,6 +1319,34 @@ class FatalApiError extends Error {
         super(message);
         this.name = 'FatalApiError';
     }
+}
+var SAFETY_BLOCK_REASONS = new Set([
+    'SAFETY',
+    'PROHIBITED_CONTENT',
+    'BLOCKLIST',
+    'SPII',
+    'RECITATION'
+]);
+function extractSafetyBlockReason(data) {
+    var promptBlock = data.promptFeedback?.blockReason;
+    if (promptBlock && promptBlock !== 'BLOCK_REASON_UNSPECIFIED') {
+        return promptBlock;
+    }
+    var finishReason = data.candidates?.[0]?.finishReason;
+    if (finishReason && SAFETY_BLOCK_REASONS.has(finishReason)) {
+        return finishReason;
+    }
+    return null;
+}
+function pickActiveTopModel(models, disabledSet, noQuotaSet, dailyExhausted) {
+    var now = arguments.length > 4 && arguments[4] !== void 0 ? arguments[4] : Date.now();
+    var active = models.filter((model)=>!disabledSet.has(model.shortId) && !noQuotaSet.has(model.shortId));
+    if (!active.length) return undefined;
+    var ready = active.find((model)=>!dailyExhausted.has(model.shortId) && !isModelOnCooldown(model.shortId, now));
+    if (ready) return ready;
+    return [
+        ...active
+    ].sort((a, b)=>getModelCooldownUntil(a.shortId) - getModelCooldownUntil(b.shortId))[0];
 }
 function getBucket$1() {
     return unbound.storage.getBucket();
@@ -1445,8 +1482,10 @@ async function getAvailableModelPool(apiKey) {
     var stale = Date.now() - updatedAt > CACHE_TTL_MS;
     if (!pool.length) {
         pool = await fetchAndFilterModels(apiKey);
-    } else if (settings.autoRefreshModels && stale) {
-        void fetchAndFilterModels(apiKey).catch(()=>undefined);
+    } else if (settings.autoRefreshModels && stale && !inFlightModelRefresh) {
+        inFlightModelRefresh = fetchAndFilterModels(apiKey).catch(()=>[]).finally(()=>{
+            inFlightModelRefresh = null;
+        });
     }
     if (!pool.length) {
         throw new Error('No suitable Gemini models left after filtering.');
@@ -1523,7 +1562,7 @@ function extractResponseText(data) {
 }
 function applyQuotaErrorState(apiKey, shortId, err) {
     if (err.isNoQuota) {
-        persistModelOutcome(apiKey, shortId, 'no_quota');
+        persistModelOutcome(apiKey, shortId);
         return;
     }
     if (err.isDailyLimit) {
@@ -1613,23 +1652,42 @@ async function callModelForText(params) {
     var data = await res.json();
     var text = extractResponseText(data);
     if (!text) {
+        var blockReason = extractSafetyBlockReason(data);
+        if (blockReason) {
+            throw new FatalApiError(`Blocked by Gemini safety filter (${blockReason})`);
+        }
+        var finishReason = data.candidates?.[0]?.finishReason;
         return {
             ok: false,
-            error: `${shortId}: empty response`
+            error: finishReason ? `${shortId}: empty response (${finishReason})` : `${shortId}: empty response`
         };
     }
-    persistModelOutcome(apiKey, shortId, 'ok');
-    incrementDailyUsage(apiKey, shortId);
+    recordModelSuccess(apiKey, shortId);
     return {
         ok: true,
         text
     };
 }
+function buildProbeGenerationConfig(thinkingConfig) {
+    if (!thinkingConfig) {
+        return {
+            maxOutputTokens: 16,
+            temperature: 0
+        };
+    }
+    var budget = typeof thinkingConfig.thinkingBudget === 'number' ? thinkingConfig.thinkingBudget : 0;
+    var maxOutputTokens = budget > 0 ? budget + 16 : 'thinkingLevel' in thinkingConfig ? 64 : 16;
+    return {
+        maxOutputTokens,
+        temperature: 0,
+        thinkingConfig
+    };
+}
 async function testModel(rawApiKey, shortId) {
     var apiKey = cleanApiKey(rawApiKey);
     var apiBase = getApiBase();
-    try {
-        var res = await fetchWithTimeout(`${apiBase}/models/${encodeURIComponent(shortId)}:generateContent`, {
+    var endpoint = `${apiBase}/models/${encodeURIComponent(shortId)}:generateContent`;
+    var sendProbe = (thinkingConfig)=>fetchWithTimeout(endpoint, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -1645,40 +1703,60 @@ async function testModel(rawApiKey, shortId) {
                         ]
                     }
                 ],
-                generationConfig: {
-                    maxOutputTokens: 4,
-                    temperature: 0
-                }
+                generationConfig: buildProbeGenerationConfig(thinkingConfig)
             })
         }, 12000);
+    try {
+        var thinkingConfig = resolveThinkingConfigForModel(shortId);
+        var res = await sendProbe(thinkingConfig);
+        var err;
+        if (!res.ok && res.status === 400 && thinkingConfig) {
+            err = await readApiError(res);
+            if (isThinkingConfigError(err.detail)) {
+                var alt = getAlternativeThinkingConfig(shortId, thinkingConfig);
+                if (alt?.config) {
+                    res = await sendProbe(alt.config);
+                    err = undefined;
+                    if (res.ok) {
+                        thinkingPrefCache.set(shortId, alt.pref);
+                    } else if (res.status === 400) {
+                        err = await readApiError(res);
+                    }
+                }
+                if (!res.ok && res.status === 400 && err && isThinkingConfigError(err.detail)) {
+                    thinkingPrefCache.set(shortId, 'none');
+                    res = await sendProbe(undefined);
+                    err = undefined;
+                }
+            }
+        }
         if (res.ok) {
             clearModelCooldown(shortId);
-            persistModelOutcome(apiKey, shortId, 'ok');
-            incrementDailyUsage(apiKey, shortId);
+            recordModelSuccess(apiKey, shortId);
             return {
                 status: 'ok',
                 message: 'OK'
             };
         }
-        var err = await readApiError(res);
-        if (err.isNoQuota) {
+        var finalErr = err ?? await readApiError(res);
+        if (finalErr.isNoQuota) {
             persistModelOutcome(apiKey, shortId, 'no_quota');
             return {
                 status: 'no_quota',
-                message: err.detail
+                message: finalErr.detail
             };
         }
-        if (res.status === 429 || err.isOverloaded) {
-            applyQuotaErrorState(apiKey, shortId, err);
+        if (res.status === 429 || finalErr.isOverloaded) {
+            applyQuotaErrorState(apiKey, shortId, finalErr);
             return {
                 status: 'rate_limited',
-                message: err.detail
+                message: finalErr.detail
             };
         }
         setModelCooldown(shortId, ERROR_COOLDOWN_MS);
         return {
             status: 'error',
-            message: err.detail
+            message: finalErr.detail
         };
     } catch (error) {
         return {
@@ -2001,6 +2079,51 @@ async function translateBatchWithAutoQuota(items, options) {
         translations,
         usedModel: lastUsedModel
     };
+}var MARKDOWN_SENSITIVE_RE = /[*`]|^(?:>|#{1,3}\s|[-+]\s|\d+\.\s)/;
+function formatInlineTranslation(param) {
+    var original = param.original, translated = param.translated, usedModel = param.usedModel, targetLang = param.targetLang, inlineStyle = param.inlineStyle, showModelTag = param.showModelTag;
+    var tag = showModelTag ? `(${usedModel} -> ${targetLang})` : '';
+    if (inlineStyle === 'replace') {
+        var cleaned = translated.trim();
+        if (!cleaned) return original;
+        return tag ? `${cleaned}\n-# ${tag}` : cleaned;
+    }
+    var rawLines = translated.split('\n');
+    var formattedLines = [];
+    var inCodeBlock = false;
+    var lastLineWasCode = false;
+    for (var rawLine of rawLines){
+        var trimmed = rawLine.trim();
+        if (trimmed.startsWith('```')) {
+            var isSingleLineFence = !inCodeBlock && trimmed.slice(3).includes('```');
+            formattedLines.push(rawLine);
+            lastLineWasCode = true;
+            if (!isSingleLineFence) {
+                inCodeBlock = !inCodeBlock;
+            }
+            continue;
+        }
+        if (inCodeBlock) {
+            formattedLines.push(rawLine);
+            lastLineWasCode = true;
+            continue;
+        }
+        if (!trimmed) continue;
+        // Preserve inline markdown/lists/quotes cleanly inside Discord subtext instead of breaking *...*.
+        formattedLines.push(MARKDOWN_SENSITIVE_RE.test(trimmed) ? `-# ${trimmed}` : `-# *${trimmed}*`);
+        lastLineWasCode = false;
+    }
+    if (!formattedLines.length) {
+        return tag ? `${original}\n-# ${tag}` : original;
+    }
+    if (tag) {
+        if (lastLineWasCode) {
+            formattedLines.push(`-# ${tag}`);
+        } else {
+            formattedLines[formattedLines.length - 1] += ` ${tag}`;
+        }
+    }
+    return `${original}\n${formattedLines.join('\n')}`;
 }var REDRAW_TIMEOUT_MS = 1000;
 var MAX_INLINE_TRANSLATIONS = 400;
 function getMessageStore() {
@@ -2072,18 +2195,14 @@ function isShownInline(messageId) {
     return translations.has(messageId);
 }
 function formatInline(original, result) {
-    var tag = settings.showModelTag ? `(${result.usedModel} -> ${result.targetLang})` : '';
-    if (settings.inlineStyle === 'replace') {
-        var translated = result.translated.trim();
-        if (!translated) return original;
-        return tag ? `${translated}\n-# ${tag}` : translated;
-    }
-    var lines = result.translated.split('\n').map((line)=>line.trim()).filter(Boolean).map((line)=>`-# *${line}*`);
-    if (!lines.length) return tag ? `${original}\n-# ${tag}` : original;
-    if (tag) {
-        lines[lines.length - 1] += ` ${tag}`;
-    }
-    return `${original}\n${lines.join('\n')}`;
+    return formatInlineTranslation({
+        original,
+        translated: result.translated,
+        usedModel: result.usedModel,
+        targetLang: result.targetLang,
+        inlineStyle: settings.inlineStyle === 'replace' ? 'replace' : 'below',
+        showModelTag: Boolean(settings.showModelTag)
+    });
 }
 function showInlinePending(channelId, messageId, original, label) {
     setTranslation(messageId, {
@@ -2633,7 +2752,7 @@ function stopAutoTranslate() {
     attemptedHistory.clear();
     batchRunning = false;
 }var id = "ayanami.gemini-translate";
-var version = "1.9.1";
+var version = "1.9.2";
 var manifest = {
 	id: id,
 	version: version};function compareSemver(a, b) {
@@ -3716,7 +3835,8 @@ function patchActionSheets() {
         if (rows.some((row)=>row?.key === 'gemini-translate-row' || row?.key === 'gemini-open-sheet-row' || row?.key === 'gemini-translate-edit-row' || row?.key === 'gemini-auto-translate-row' || row?.key === 'gemini-outgoing-chat-row')) {
             return result;
         }
-        var ActionSheetRow = unbound.metro.components.BottomSheets.ActionSheetRow;
+        var ActionSheetRow = unbound.metro.components.BottomSheets?.ActionSheetRow;
+        if (!ActionSheetRow) return result;
         var target = currentMessage;
         var sheetKey = currentSheetKey;
         var extracted = extractMessageText(target);
@@ -3841,12 +3961,17 @@ function patchActionSheets() {
         }
         return result;
     }
-    cleanupActionSheets = patchLazySheets(unbound.patcher, ActionSheets, (key, props)=>{
+    var unpatchLazy = patchLazySheets(unbound.patcher, ActionSheets, (key, props)=>{
         if (!key.endsWith('MessageLongPressActionSheet')) return;
-        if (props.message) currentMessage = props.message;
+        currentMessage = props.message;
         currentSheetKey = key;
         return addTranslateRow;
     });
+    cleanupActionSheets = ()=>{
+        currentMessage = undefined;
+        currentSheetKey = undefined;
+        unpatchLazy();
+    };
 }var cleanupCommands;
 function autocompleteLanguage(query) {
     var q = query.trim().toLowerCase();
@@ -4016,8 +4141,8 @@ function registerCommands() {
                         var models = getCachedModels();
                         var disabledSet = new Set(settings.disabledModels ?? []);
                         var noQuotaSet = new Set(getPersistedNoQuotaModels(apiKey));
-                        var activeModels = models.filter((m)=>!disabledSet.has(m.shortId) && !noQuotaSet.has(m.shortId));
                         var usage = getDailyUsageSnapshot(apiKey);
+                        var topModel = pickActiveTopModel(models, disabledSet, noQuotaSet, usage.exhausted);
                         var resetIn = formatDurationMs(getMsUntilPacificMidnight());
                         return {
                             ephemeral: true,
@@ -4043,7 +4168,7 @@ function registerCommands() {
                                         },
                                         {
                                             name: messages.CMD_STATUS_MODEL,
-                                            value: activeModels[0]?.shortId ?? '—',
+                                            value: topModel?.shortId ?? '—',
                                             inline: true
                                         },
                                         {
@@ -4630,14 +4755,14 @@ function patchOutgoingMessages() {
         })
     ]));
 }function SettingsHero(param) {
-    var tab = param.tab, currentVersion = param.currentVersion, hasKey = param.hasKey, models = param.models, enabledModels = param.enabledModels, dailyUsageToday = param.dailyUsageToday, resetInLabel = param.resetInLabel, updateInfo = param.updateInfo, syncing = param.syncing, updating = param.updating, languageIcon = param.languageIcon, onSelectTab = param.onSelectTab, onSyncPress = param.onSyncPress, onUpdatePress = param.onUpdatePress;
+    var tab = param.tab, currentVersion = param.currentVersion, hasKey = param.hasKey, models = param.models, enabledModels = param.enabledModels, topModel = param.topModel, dailyUsageToday = param.dailyUsageToday, resetInLabel = param.resetInLabel, updateInfo = param.updateInfo, syncing = param.syncing, scanning = param.scanning, updating = param.updating, languageIcon = param.languageIcon, onSelectTab = param.onSelectTab, onSyncPress = param.onSyncPress, onUpdatePress = param.onUpdatePress;
     useMessages();
     var enabledCount = enabledModels.length;
     var statusColor = !hasKey || !models.length ? 'text-feedback-warning' : enabledCount === 0 ? 'text-feedback-critical' : 'text-feedback-positive';
     var statusText = !hasKey ? messages.HERO_NO_KEY : !models.length ? messages.HERO_NO_MODELS : enabledCount === 0 ? messages.HERO_ALL_DISABLED : format('HERO_READY', {
         enabled: enabledCount,
         total: models.length,
-        top: enabledModels[0].shortId
+        top: (topModel ?? enabledModels[0]).shortId
     });
     return /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Stack, {
         spacing: 12
@@ -4714,7 +4839,7 @@ function patchOutgoingMessages() {
         size: "sm",
         text: messages.HERO_SYNC_BTN,
         loading: syncing,
-        disabled: syncing,
+        disabled: syncing || scanning,
         onPress: onSyncPress,
         style: {
             flex: 1
@@ -4898,7 +5023,7 @@ function patchOutgoingMessages() {
         var isDaily = dailyUsage.exhausted.has(model.shortId);
         var isVerified = workingSet.has(model.shortId);
         var used = dailyUsage.counts[model.shortId] ?? 0;
-        var usageBadge = formatUsageBadge(model.shortId, used);
+        var usageBadge = formatUsageBadge(model.shortId, used, messages.USAGE_TODAY_UNIT);
         var statusTag = null;
         if (isNoQuota) {
             statusTag = messages.MODEL_STATUS_NO_QUOTA;
@@ -5103,6 +5228,7 @@ function SettingsPanel() {
     var dailyUsage = getDailyUsageSnapshot(cleanedKey);
     var resetInLabel = formatDurationMs(getMsUntilPacificMidnight());
     var enabledModels = models.filter((model)=>!disabledSet.has(model.shortId) && !noQuotaSet.has(model.shortId));
+    var topModel = pickActiveTopModel(models, disabledSet, noQuotaSet, dailyUsage.exhausted);
     var hasKey = Boolean(cleanedKey);
     var icons = {
         language: unbound.assets.getIdByName('LanguageIcon'),
@@ -5381,10 +5507,12 @@ function SettingsPanel() {
         hasKey: hasKey,
         models: models,
         enabledModels: enabledModels,
+        topModel: topModel,
         dailyUsageToday: dailyUsage.totalToday,
         resetInLabel: resetInLabel,
         updateInfo: updateInfo,
         syncing: syncing,
+        scanning: scanning,
         updating: updating,
         languageIcon: icons.language,
         onSelectTab: handleSelectTab,
