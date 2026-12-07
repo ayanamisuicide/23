@@ -259,11 +259,127 @@ defined.reset;// Matches Discord markdown code blocks, inline code, custom emoji
 var PROTECTED_TOKEN_RE = /```[\s\S]*?```|`[^`\n]+`|<a?:[\w~]+:\d{15,22}>|<(?:@!?|@&|#|t:|\/[\w -]+:)\d{1,22}(?::[tTdDfFR])?>|https?:\/\/[^\s<>()]+/g;
 var LETTER_RE = /[A-Za-z\u00c0-\u024f\u0370-\u03ff\u0400-\u04ff\u0590-\u05ff\u0600-\u06ff\u0e00-\u0e7f\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g;
 var CYRILLIC_RE = /[\u0400-\u04ff]/g;
+var CYRILLIC_WORD_RE = /[\u0400-\u04ff]+/g;
+var NON_RUSSIAN_CYRILLIC_RE = /[єіїґўђјљњћџѓќѕЄІЇҐЎЂЈЉЊЋЏЃЌЅ]/;
+var NON_UKRAINIAN_CYRILLIC_RE = /[ёъыэўђјљњћџѓќѕЁЪЫЭЎЂЈЉЊЋЏЃЌЅ]/;
+var UKRAINIAN_SPECIFIC_RE = /[єіїґЄІЇҐ]/;
 var JAPANESE_KANA_RE = /[\u3040-\u30ff]/g;
 var CJK_RE = /[\u3040-\u30ff\u3400-\u9fff]/g;
 var HANGUL_RE = /[\uac00-\ud7af]/g;
 var ASCII_LATIN_RE = /[A-Za-z]/g;
 var ENGLISH_WORD_RE = /\b(?:the|and|that|have|for|not|with|you|this|but|his|from|they|are|was|were|will|what|when|your|just|like|know|about|would|there|their|can|don't|it's|i'm|you're)\b/gi;
+// Distinct Ukrainian (without unique letters), Bulgarian, and Serbian words that are not standard Russian.
+var NON_RUSSIAN_CYRILLIC_WORDS = new Set([
+    'що',
+    'щось',
+    'дуже',
+    'його',
+    'вона',
+    'вони',
+    'треба',
+    'зараз',
+    'дякую',
+    'який',
+    'яка',
+    'був',
+    'була',
+    'було',
+    'також',
+    'трохи',
+    'мабуть',
+    'звичайно',
+    'чому',
+    'куди',
+    'можна',
+    'як',
+    'справи',
+    'робиш',
+    'робити',
+    'бачу',
+    'съм',
+    'ще',
+    'това',
+    'какво',
+    'защото',
+    'няма',
+    'къде',
+    'всичко',
+    'моля',
+    'искам',
+    'мога',
+    'трябва',
+    'вече',
+    'когато',
+    'шта',
+    'нисам',
+    'ово',
+    'зашто',
+    'хтео',
+    'молим',
+    'немам',
+    'овде'
+]);
+var UKRAINIAN_MARKER_WORDS = new Set([
+    'що',
+    'щось',
+    'дуже',
+    'його',
+    'вона',
+    'вони',
+    'треба',
+    'зараз',
+    'дякую',
+    'який',
+    'яка',
+    'був',
+    'була',
+    'було',
+    'також',
+    'трохи',
+    'мабуть',
+    'звичайно',
+    'чому',
+    'куди',
+    'можна',
+    'як',
+    'справи',
+    'робиш',
+    'робити',
+    'бачу'
+]);
+var RUSSIAN_ONLY_WORDS = new Set([
+    'привет',
+    'как',
+    'дела',
+    'сегодня',
+    'спасибо',
+    'пожалуйста',
+    'что',
+    'очень',
+    'сейчас',
+    'хорошо',
+    'нужно',
+    'нет',
+    'здесь',
+    'почему',
+    'когда',
+    'чтобы',
+    'который',
+    'которая',
+    'которые',
+    'его',
+    'она',
+    'они',
+    'тебя',
+    'меня',
+    'можно',
+    'если',
+    'тоже',
+    'только',
+    'ничего',
+    'всегда',
+    'потому'
+]);
 function protectDiscordTokens(text) {
     var tokens = [];
     var masked = text.replace(PROTECTED_TOKEN_RE, (match)=>{
@@ -298,9 +414,20 @@ function hasTranslatableText(text) {
     var letters = plain.match(LETTER_RE);
     if (!letters || letters.length < 3) return false;
     var lang = targetLang.trim().toLowerCase();
-    if (lang.includes('russian') || lang.includes('рус') || lang.includes('ukrainian') || lang.includes('укр')) {
+    if (lang.includes('russian') || lang.includes('рус')) {
         var cyrillic = plain.match(CYRILLIC_RE)?.length ?? 0;
-        return cyrillic / letters.length >= 0.8;
+        if (cyrillic / letters.length < 0.8) return false;
+        if (NON_RUSSIAN_CYRILLIC_RE.test(plain)) return false;
+        var words = plain.toLowerCase().match(CYRILLIC_WORD_RE) ?? [];
+        return !words.some((word)=>NON_RUSSIAN_CYRILLIC_WORDS.has(word));
+    }
+    if (lang.includes('ukrainian') || lang.includes('укр')) {
+        var cyrillic1 = plain.match(CYRILLIC_RE)?.length ?? 0;
+        if (cyrillic1 / letters.length < 0.8) return false;
+        if (NON_UKRAINIAN_CYRILLIC_RE.test(plain)) return false;
+        var words1 = plain.toLowerCase().match(CYRILLIC_WORD_RE) ?? [];
+        if (words1.some((word)=>RUSSIAN_ONLY_WORDS.has(word))) return false;
+        return UKRAINIAN_SPECIFIC_RE.test(plain) || words1.some((word)=>UKRAINIAN_MARKER_WORDS.has(word));
     }
     if (lang.includes('japanese') || lang.includes('япон')) {
         var kana = plain.match(JAPANESE_KANA_RE)?.length ?? 0;
@@ -738,6 +865,26 @@ function parseBatchJson(raw) {
         }
     }
     return Object.keys(mapped).length > 0 ? mapped : null;
+}
+function collectBatchMatches(chunk, parsed) {
+    var matched = [];
+    var missing = [];
+    for(var i = 0; i < chunk.length; i++){
+        var item = chunk[i];
+        var rawTranslated = parsed[String(i)];
+        if (rawTranslated) {
+            matched.push({
+                item,
+                rawTranslated
+            });
+        } else {
+            missing.push(item);
+        }
+    }
+    return {
+        matched,
+        missing
+    };
 }
 function chunkBatchItems(items) {
     var maxItems = arguments.length > 1 && arguments[1] !== void 0 ? arguments[1] : BATCH_MAX_ITEMS, maxChars = arguments.length > 2 && arguments[2] !== void 0 ? arguments[2] : BATCH_MAX_CHARS;
@@ -1737,16 +1884,31 @@ async function translateBatchWithAutoQuota(items, options) {
     }
     var apiBase = getApiBase();
     var timeoutMs = settings.fastMode ? BATCH_FAST_TIMEOUT_MS : BATCH_NORMAL_TIMEOUT_MS;
-    var chunks = chunkBatchItems(uncached);
+    var pendingChunks = chunkBatchItems(uncached).map((items)=>({
+            items,
+            isRetry: false
+        }));
     var lastUsedModel;
-    for (var chunk of chunks){
+    while(pendingChunks.length > 0){
+        var current = pendingChunks.shift();
+        if (!current) break;
+        var chunk = current.items, isRetry = current.isRetry;
         var prompt = buildBatchTranslationPrompt({
             customPrompt,
             targetLang,
             chunk,
             rawGlossary
         });
-        var pool = await getAvailableModelPool(apiKey);
+        var pool = void 0;
+        try {
+            pool = await getAvailableModelPool(apiKey);
+        } catch (error) {
+            if (isRetry && translations.size > 0 && !(error instanceof FatalApiError)) {
+                logger.warn(`Partial batch retry skipped ${chunk.length} item(s): ${error instanceof Error ? error.message : String(error)}`);
+                continue;
+            }
+            throw error;
+        }
         var startedAt = Date.now();
         var lastError = 'Batch translation failed';
         var networkFailures = 0;
@@ -1774,11 +1936,10 @@ async function translateBatchWithAutoQuota(items, options) {
                     continue;
                 }
                 var latencyMs = Math.max(1, Date.now() - startedAt);
+                var _collectBatchMatches = collectBatchMatches(chunk, parsed), matched = _collectBatchMatches.matched, missing = _collectBatchMatches.missing;
                 var chunkMap = new Map();
-                for(var i = 0; i < chunk.length; i++){
-                    var rawTranslated = parsed[String(i)];
-                    if (!rawTranslated) continue;
-                    var item1 = chunk[i];
+                for (var ref of matched){
+                    var item1 = ref.item, rawTranslated = ref.rawTranslated;
                     var translated = restoreDiscordTokens(rawTranslated, item1.tokens);
                     var entry = {
                         translated,
@@ -1801,6 +1962,12 @@ async function translateBatchWithAutoQuota(items, options) {
                 lastUsedModel = model.shortId;
                 recordBatchTranslationStat(model.shortId, latencyMs, chunkMap.size, 0);
                 options?.onChunkTranslated?.(chunkMap);
+                if (!isRetry && missing.length > 0) {
+                    pendingChunks.unshift({
+                        items: missing,
+                        isRetry: true
+                    });
+                }
                 chunkDone = true;
                 break;
             } catch (error) {
@@ -1815,11 +1982,18 @@ async function translateBatchWithAutoQuota(items, options) {
                 lastError = error instanceof Error ? error.message : String(error);
                 networkFailures += 1;
                 if (networkFailures >= 2) {
+                    if (isRetry && translations.size > 0) {
+                        break;
+                    }
                     throw new Error(`Network error: ${lastError}`);
                 }
             }
         }
         if (!chunkDone) {
+            if (isRetry && translations.size > 0) {
+                logger.warn(`Partial batch retry skipped ${chunk.length} item(s): ${lastError}`);
+                continue;
+            }
             throw new Error(`Batch translation failed. Last error: ${lastError}`);
         }
     }
@@ -2458,7 +2632,11 @@ function stopAutoTranslate() {
     inFlight.clear();
     attemptedHistory.clear();
     batchRunning = false;
-}function compareSemver(a, b) {
+}var id = "ayanami.gemini-translate";
+var version = "1.9.1";
+var manifest = {
+	id: id,
+	version: version};function compareSemver(a, b) {
     var parse = (version)=>version.trim().replace(/^v/i, '').split('-')[0].split('.').map((part)=>Number.parseInt(part, 10) || 0);
     var left = parse(a);
     var right = parse(b);
@@ -2470,8 +2648,8 @@ function stopAutoTranslate() {
     return 0;
 }var DIST_BASE_URL = 'https://raw.githubusercontent.com/ayanamisuicide/23/dist';
 var MANIFEST_URL = `${DIST_BASE_URL}/manifest.json`;
-var FALLBACK_ID = 'ayanami.gemini-translate';
-var FALLBACK_VERSION = '1.9.1';
+var FALLBACK_ID = manifest.id;
+var FALLBACK_VERSION = manifest.version;
 var LAST_CHECK_KEY = '_lastUpdateCheckAt';
 var REMOTE_VERSION_KEY = '_remoteVersion';
 var AUTO_CHECK_INTERVAL_MS = 30 * 60 * 1000;
@@ -2866,6 +3044,8 @@ async function translateAndEditMessage(channelId, messageId, originalText, targe
     var _useState3 = _sliced_to_array(React.useState(null), 2), error = _useState3[0], setError = _useState3[1];
     var _useState4 = _sliced_to_array(React.useState(initialTargetLang), 2), selectedLang = _useState4[0], setSelectedLang = _useState4[1];
     var _useState5 = _sliced_to_array(React.useState(0), 2), retryCount = _useState5[0], setRetryCount = _useState5[1];
+    var _useState6 = _sliced_to_array(React.useState(false), 2), submitting = _useState6[0], setSubmitting = _useState6[1];
+    var submittedRef = React.useRef(false);
     React.useEffect(()=>{
         var cancelled = false;
         setLoading(true);
@@ -2896,20 +3076,26 @@ async function translateAndEditMessage(channelId, messageId, originalText, targe
     var languageIcon = unbound.assets.getIdByName('LanguageIcon');
     var activeResult = !loading && !error ? result : null;
     var activeLang = selectedLang.trim().toLowerCase();
-    var canSubmit = !loading && !error && draft.trim().length > 0;
+    var canSubmit = !loading && !submitting && !error && draft.trim().length > 0;
     var isEditMode = mode === 'edit';
     function handleSelectLang(langValue) {
-        if (loading || activeLang === langValue.toLowerCase()) return;
+        if (loading || submitting || activeLang === langValue.toLowerCase()) return;
         setRetryCount(0);
         setSelectedLang(langValue);
     }
     function handleConfirm() {
+        if (submittedRef.current) return;
         var finalText = draft.trim();
         if (!finalText) return;
+        submittedRef.current = true;
+        setSubmitting(true);
         onClose();
         onConfirmSend(finalText);
     }
     function handleSendOriginal() {
+        if (submittedRef.current) return;
+        submittedRef.current = true;
+        setSubmitting(true);
         onClose();
         onSendOriginal?.();
     }
@@ -3001,7 +3187,7 @@ async function translateAndEditMessage(channelId, messageId, originalText, targe
     }, messages.OUTGOING_EDITABLE_HINT), /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.TextArea, {
         value: draft,
         onChangeText: setDraft,
-        editable: !loading,
+        editable: !loading && !submitting,
         placeholder: messages.OUTGOING_PREVIEW_TITLE
     }), /*#__PURE__*/ React.createElement(ReactNative.View, {
         style: {
@@ -3033,7 +3219,7 @@ async function translateAndEditMessage(channelId, messageId, originalText, targe
             variant: isCurrent ? 'primary' : 'secondary',
             size: "sm",
             text: lang.label,
-            disabled: loading,
+            disabled: loading || submitting,
             onPress: ()=>handleSelectLang(lang.value),
             style: {
                 flexGrow: 1,
@@ -3059,7 +3245,7 @@ async function translateAndEditMessage(channelId, messageId, originalText, targe
         variant: "secondary",
         size: "md",
         text: messages.RETRY,
-        disabled: loading,
+        disabled: loading || submitting,
         onPress: ()=>setRetryCount((n)=>n + 1),
         style: {
             flex: 1
@@ -3068,6 +3254,7 @@ async function translateAndEditMessage(channelId, messageId, originalText, targe
         variant: "tertiary",
         size: "sm",
         text: messages.OUTGOING_SEND_ORIGINAL,
+        disabled: submitting,
         onPress: handleSendOriginal,
         style: {
             marginTop: 8
