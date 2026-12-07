@@ -1,0 +1,48 @@
+<svg width="480" height="58" viewBox="0 0 480 58" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <style>
+      @keyframes pulseIos {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.35; }
+      }
+      @keyframes chevronFloat {
+        0%, 100% { transform: translateY(0px); }
+        50% { transform: translateY(2px); }
+      }
+      .ios-dot { animation: pulseIos 2.2s ease-in-out infinite; }
+      .ios-chev { animation: chevronFloat 1.8s ease-in-out infinite; }
+    </style>
+    <linearGradient id="iosBg" x1="0" y1="0" x2="480" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#14192B"/>
+      <stop offset="100%" stop-color="#111421"/>
+    </linearGradient>
+    <linearGradient id="iosIcon" x1="12" y1="10" x2="48" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#5865F2"/>
+    </linearGradient>
+    <linearGradient id="iosBorder" x1="0" y1="0" x2="480" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.55"/>
+      <stop offset="50%" stop-color="#5865F2" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.12"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="0.75" y="0.75" width="478.5" height="56.5" rx="13.25" fill="url(#iosBg)" stroke="url(#iosBorder)" stroke-width="1.5"/>
+
+  <!-- Left icon box -->
+  <rect x="12" y="10" width="38" height="38" rx="10" fill="url(#iosIcon)"/>
+  <rect x="24.5" y="18" width="13" height="22" rx="3" stroke="#FFFFFF" stroke-width="1.9"/>
+  <circle cx="31" cy="36" r="1.2" fill="#FFFFFF"/>
+
+  <!-- Title & subtitle -->
+  <text x="64" y="26.5" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14.5" font-weight="700">Discord iOS — Unbound</text>
+  <text x="64" y="43.5" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5">Ссылка manifest.json · Локальная сборка</text>
+
+  <!-- Right action pill -->
+  <rect x="358" y="16" width="108" height="26" rx="13" fill="#38BDF8" fill-opacity="0.14" stroke="#38BDF8" stroke-opacity="0.4"/>
+  <circle class="ios-dot" cx="373" cy="29" r="3.5" fill="#38BDF8"/>
+  <text x="383" y="33" fill="#E0F2FE" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600">Варианты</text>
+  <g class="ios-chev">
+    <path d="M447 26.5L451 30.5L455 26.5" stroke="#7DD3FC" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

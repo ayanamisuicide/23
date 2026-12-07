@@ -1,0 +1,48 @@
+<svg width="480" height="58" viewBox="0 0 480 58" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <style>
+      @keyframes pulsePc {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.35; }
+      }
+      @keyframes chevronFloatPc {
+        0%, 100% { transform: translateY(0px); }
+        50% { transform: translateY(2px); }
+      }
+      .pc-dot { animation: pulsePc 2.2s ease-in-out infinite; }
+      .pc-chev { animation: chevronFloatPc 1.8s ease-in-out infinite; }
+    </style>
+    <linearGradient id="pcBg" x1="0" y1="0" x2="480" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#131E1C"/>
+      <stop offset="100%" stop-color="#111421"/>
+    </linearGradient>
+    <linearGradient id="pcIcon" x1="12" y1="10" x2="48" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#23A55A"/>
+      <stop offset="100%" stop-color="#5865F2"/>
+    </linearGradient>
+    <linearGradient id="pcBorder" x1="0" y1="0" x2="480" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#23A55A" stop-opacity="0.58"/>
+      <stop offset="50%" stop-color="#5865F2" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.12"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="0.75" y="0.75" width="478.5" height="56.5" rx="13.25" fill="url(#pcBg)" stroke="url(#pcBorder)" stroke-width="1.5"/>
+
+  <!-- Left icon box -->
+  <rect x="12" y="10" width="38" height="38" rx="10" fill="url(#pcIcon)"/>
+  <rect x="20.5" y="19" width="21" height="14" rx="2.5" stroke="#FFFFFF" stroke-width="1.9"/>
+  <path d="M26 37H36" stroke="#FFFFFF" stroke-width="1.9" stroke-linecap="round"/>
+
+  <!-- Title & subtitle -->
+  <text x="64" y="26.5" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14.5" font-weight="700">Discord PC — Vencord</text>
+  <text x="64" y="43.5" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5">Userplugin git clone · Обновление · Тесты</text>
+
+  <!-- Right action pill -->
+  <rect x="358" y="16" width="108" height="26" rx="13" fill="#23A55A" fill-opacity="0.16" stroke="#23A55A" stroke-opacity="0.45"/>
+  <circle class="pc-dot" cx="373" cy="29" r="3.5" fill="#4ADE80"/>
+  <text x="383" y="33" fill="#DCFCE7" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600">Варианты</text>
+  <g class="pc-chev">
+    <path d="M447 26.5L451 30.5L455 26.5" stroke="#4ADE80" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>
