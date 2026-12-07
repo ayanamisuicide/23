@@ -1,0 +1,36 @@
+import { defineSettings, setting } from '@unbound-app/settings/schema';
+
+export default defineSettings({
+	apiKey: setting.string({
+		displayAs: 'secret',
+		default: '',
+		hidden: true,
+	}),
+	targetLang: setting.string({
+		default: 'Russian',
+		hidden: true,
+	}),
+	display: setting.choice({
+		default: 'inline',
+		hidden: true,
+		options: {
+			inline: 'DISPLAY_INLINE',
+			sheet: 'DISPLAY_SHEET',
+			toast: 'DISPLAY_TOAST',
+		},
+	}),
+	excludedKeywords: setting.string({
+		default: 'hydrogen, embedding, imagen, veo, tts, audio, robotics, computer-use, aqa',
+		hidden: true,
+	}),
+	autoRefreshModels: setting.boolean({
+		default: true,
+		hidden: true,
+	}),
+	customPrompt: setting.string({
+		displayAs: 'multiline',
+		default:
+			'Translate the message accurately preserving tone, slang, and formatting. Return ONLY the translated text without quotes or explanations.',
+		hidden: true,
+	}),
+});
