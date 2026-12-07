@@ -35,7 +35,7 @@ describe('gemini-models', () => {
 		assert.equal(extractVersion('gemini-flash-latest'), null);
 	});
 
-	it('ranks text models (Pro > Flash > Lite > Gemma) and excludes non-text variants', () => {
+	it('prioritizes fast Flash-latest & Flash > Flash-Lite > Pro > Gemma and excludes non-text/thinking variants', () => {
 		const raw = [
 			{
 				name: 'models/gemma-3-27b-it',
@@ -48,8 +48,18 @@ describe('gemini-models', () => {
 				supportedGenerationMethods: ['generateContent'],
 			},
 			{
+				name: 'models/gemini-flash-lite-latest',
+				displayName: 'Gemini Flash-Lite Latest',
+				supportedGenerationMethods: ['generateContent'],
+			},
+			{
 				name: 'models/gemini-2.5-flash-image-preview',
 				displayName: 'Image model',
+				supportedGenerationMethods: ['generateContent'],
+			},
+			{
+				name: 'models/gemini-2.0-flash-thinking-exp-01-21',
+				displayName: 'Slow thinking exp',
 				supportedGenerationMethods: ['generateContent'],
 			},
 			{
@@ -63,6 +73,11 @@ describe('gemini-models', () => {
 				supportedGenerationMethods: ['generateContent'],
 			},
 			{
+				name: 'models/gemini-flash-latest',
+				displayName: 'Gemini Flash Latest',
+				supportedGenerationMethods: ['generateContent'],
+			},
+			{
 				name: 'models/embedding-001',
 				displayName: 'Embedding',
 				supportedGenerationMethods: ['embedContent'],
@@ -73,15 +88,22 @@ describe('gemini-models', () => {
 
 		assert.deepEqual(
 			ranked.map((m) => m.shortId),
-			['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemma-3-27b-it'],
+			[
+				'gemini-flash-latest',
+				'gemini-2.5-flash',
+				'gemini-flash-lite-latest',
+				'gemini-2.5-flash-lite',
+				'gemini-2.5-pro',
+				'gemma-3-27b-it',
+			],
 		);
 		assert.deepEqual(
 			ranked.map((m) => m.tier),
-			['pro', 'flash', 'lite', 'gemma'],
+			['flash', 'flash', 'lite', 'lite', 'pro', 'gemma'],
 		);
 	});
 
-	it('ranks stable release above preview of the same version', () => {
+	it('prunes noisy dated preview snapshots when stable release exists', () => {
 		const ranked = rankModels([
 			{
 				name: 'models/gemini-2.5-flash-preview-05-20',
@@ -95,9 +117,8 @@ describe('gemini-models', () => {
 			},
 		]);
 
-		assert.equal(ranked.length, 2);
+		assert.equal(ranked.length, 1);
 		assert.equal(ranked[0].shortId, 'gemini-2.5-flash');
-		assert.equal(ranked[1].shortId, 'gemini-2.5-flash-preview-05-20');
 	});
 
 	it('builds fast-mode thinking config appropriately per version', () => {
@@ -105,15 +126,17 @@ describe('gemini-models', () => {
 		assert.equal(buildThinkingConfig('gemma-3-27b-it', true), undefined);
 		assert.deepEqual(buildThinkingConfig('gemini-2.5-flash', true), { thinkingBudget: 0 });
 		assert.deepEqual(buildThinkingConfig('gemini-2.5-pro', true), { thinkingBudget: 128 });
-		assert.deepEqual(buildThinkingConfig('gemini-3.5-flash', true), { thinkingLevel: 'LOW' });
+		assert.deepEqual(buildThinkingConfig('gemini-3.5-flash', true), {
+			thinkingLevel: 'MINIMAL',
+		});
 		assert.deepEqual(buildThinkingConfig('gemini-3.5-flash-lite', true), {
 			thinkingLevel: 'MINIMAL',
 		});
 		assert.deepEqual(buildThinkingConfig('gemini-flash-latest', true), {
-			thinkingLevel: 'LOW',
+			thinkingBudget: 0,
 		});
 		assert.deepEqual(buildThinkingConfig('gemini-flash-lite-latest', true), {
-			thinkingLevel: 'MINIMAL',
+			thinkingBudget: 0,
 		});
 	});
 });

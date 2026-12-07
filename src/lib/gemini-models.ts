@@ -22,7 +22,9 @@ export type RawModel = {
 };
 
 const EXCLUDED_MODEL_RE =
-	/(?:^|-)(?:tts|image|imagen|veo|lyria|embedding|aqa|robotics|transcribe|audio|live|computer-use|deep-research|hydrogen)(?:-|$)/i;
+	/(?:^|-)(?:tts|image|imagen|veo|lyria|embedding|aqa|robotics|transcribe|audio|live|computer-use|deep-research|hydrogen|thinking)(?:-|$)/i;
+
+const DATED_PREVIEW_RE = /-(?:preview|exp)-\d{2}-\d{2,4}$/i;
 
 export function cleanApiKey(raw: string): string {
 	return raw.trim().replace(/^["']+|["']+$/g, '');
@@ -58,32 +60,38 @@ export function extractVersion(shortId: string): number | null {
 	return Number.parseFloat(`${match[1]}.${match[2] ?? '0'}`);
 }
 
+// Fast chat translation order: Flash (latest + newest) > Flash-Lite (latest + newest) > Pro > Gemma.
 export function getModelRank(shortId: string): number {
 	const lower = shortId.toLowerCase();
+
+	if (lower === 'gemini-flash-latest') return 65_000;
+	if (lower === 'gemini-flash-lite-latest') return 55_000;
+	if (lower === 'gemini-pro-latest') return 35_000;
+
 	const isPreview = /(?:^|-)(?:preview|exp|experimental)(?:-|$)/.test(lower);
 	const isLatestAlias = /-latest$/.test(lower);
-	const stabilityBonus = (isPreview ? -2 : 0) + (isLatestAlias ? -3 : 0);
+	const isDated = /-(?:\d{2}-\d{2}|\d{2}-\d{4}|\d{3})$/.test(lower);
+	const stabilityBonus = (isPreview ? -8 : 0) + (isDated ? -4 : 0) + (isLatestAlias ? -2 : 0);
 
 	if (lower.startsWith('gemini-')) {
 		const verMatch = /^gemini-(\d+(?:\.\d+)?)/.exec(lower);
 		const version = verMatch ? Number.parseFloat(verMatch[1]) : 0;
-		const isLite = /(?:^|-)lite(?:-|$)/.test(lower);
+		const isLite = /(?:^|-)lite(?:-|$)|flash-8b/.test(lower);
 		const isFlash = /(?:^|-)flash(?:-|$)/.test(lower);
 		const isPro = /(?:^|-)(?:pro|ultra)(?:-|$)/.test(lower);
-		const isGen4Top = version >= 4 && !isFlash && !isLite;
-
-		if (isGen4Top || isPro) {
-			const tierBonus = /(?:ultra|argon|carbon|neon)/.test(lower) ? 30 : isPro ? 25 : 20;
-
-			return 50_000 + Math.round(version * 100) + tierBonus + stabilityBonus;
-		}
 
 		if (isFlash && !isLite) {
-			return 40_000 + Math.round(version * 100) + stabilityBonus;
+			return 60_000 + Math.round(version * 100) + stabilityBonus;
 		}
 
 		if (isLite) {
-			return 30_000 + Math.round(version * 100) + stabilityBonus;
+			return 50_000 + Math.round(version * 100) + stabilityBonus;
+		}
+
+		if (isPro || version >= 4) {
+			const tierBonus = /(?:ultra|argon|carbon|neon)/.test(lower) ? 30 : isPro ? 20 : 10;
+
+			return 30_000 + Math.round(version * 100) + tierBonus + stabilityBonus;
 		}
 
 		return 25_000 + Math.round(version * 100) + stabilityBonus;
@@ -118,7 +126,21 @@ export function rankModels(models: readonly Omit<ModelInfo, 'tier'>[]): ModelInf
 		});
 	}
 
-	return unique.sort(
+	// Drop noisy dated preview snapshots when a stable base model of the same family already exists.
+	const stableSet = new Set(
+		unique
+			.filter((m) => !DATED_PREVIEW_RE.test(m.shortId))
+			.map((m) => m.shortId.toLowerCase()),
+	);
+	const pruned = unique.filter((m) => {
+		if (!DATED_PREVIEW_RE.test(m.shortId)) return true;
+
+		const baseId = m.shortId.toLowerCase().replace(DATED_PREVIEW_RE, '');
+
+		return !stableSet.has(baseId);
+	});
+
+	return pruned.sort(
 		(a, b) =>
 			getModelRank(b.shortId) - getModelRank(a.shortId) ||
 			b.shortId.localeCompare(a.shortId, undefined, { numeric: true }),
@@ -151,15 +173,16 @@ export function buildThinkingConfig(
 	const id = shortId.toLowerCase();
 
 	if (id.startsWith('gemma-')) return undefined;
-	if (id === 'gemini-flash-latest') return { thinkingLevel: 'LOW' };
-	if (id === 'gemini-flash-lite-latest') return { thinkingLevel: 'MINIMAL' };
+	if (id === 'gemini-flash-latest' || id === 'gemini-flash-lite-latest') {
+		return { thinkingBudget: 0 };
+	}
 
 	const version = extractVersion(id);
 
 	if (version === null) return undefined;
 
 	if (version >= 3) {
-		return { thinkingLevel: id.includes('lite') ? 'MINIMAL' : 'LOW' };
+		return { thinkingLevel: 'MINIMAL' };
 	}
 
 	if (version >= 2.5) {

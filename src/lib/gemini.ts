@@ -40,7 +40,6 @@ import {
 	getDailyUsageSnapshot,
 	getMsUntilPacificMidnight,
 	getPersistedNoQuotaModels,
-	getPersistedWorkingModels,
 	incrementDailyUsage,
 	markModelDailyExhausted,
 	persistModelOutcome,
@@ -125,6 +124,38 @@ const OVERLOADED_COOLDOWN_MS = 60 * 1000;
 const ERROR_COOLDOWN_MS = 10 * 60 * 1000;
 const TIMEOUT_COOLDOWN_MS = 60 * 1000;
 const SCAN_CONCURRENCY = 2;
+
+type ThinkingPreference = 'budget0' | 'levelMinimal' | 'none';
+const thinkingPrefCache = new Map<string, ThinkingPreference>();
+
+function resolveThinkingConfigForModel(shortId: string): Record<string, unknown> | undefined {
+	if (!settings.fastMode) return undefined;
+
+	const pref = thinkingPrefCache.get(shortId);
+
+	if (pref === 'none') return undefined;
+	if (pref === 'budget0') return { thinkingBudget: 0 };
+	if (pref === 'levelMinimal') return { thinkingLevel: 'MINIMAL' };
+
+	return buildThinkingConfig(shortId, true);
+}
+
+function getAlternativeThinkingConfig(
+	shortId: string,
+	current: Record<string, unknown> | undefined,
+): { pref: ThinkingPreference; config?: Record<string, unknown> } | null {
+	if (!current) return null;
+
+	if ('thinkingBudget' in current) {
+		return { pref: 'levelMinimal', config: { thinkingLevel: 'MINIMAL' } };
+	}
+
+	if ('thinkingLevel' in current) {
+		return { pref: 'budget0', config: { thinkingBudget: 0 } };
+	}
+
+	return { pref: 'none' };
+}
 
 class FatalApiError extends Error {
 	constructor(message: string) {
@@ -402,7 +433,6 @@ async function getAvailableModelPool(apiKey: string): Promise<ModelInfo[]> {
 
 	const disabledSet = new Set(settings.disabledModels ?? []);
 	const noQuotaSet = new Set(getPersistedNoQuotaModels(apiKey));
-	const workingSet = new Set(getPersistedWorkingModels(apiKey));
 	const dailyExhausted = getDailyUsageSnapshot(apiKey).exhausted;
 
 	// Hydrate daily exhausted cooldowns until Pacific midnight if not already set.
@@ -416,6 +446,8 @@ async function getAvailableModelPool(apiKey: string): Promise<ModelInfo[]> {
 		}
 	}
 
+	// Keep strict speed/quality rank order (Flash-latest > Flash > Flash-Lite > Pro > Gemma)
+	// while excluding disabled and confirmed zero-quota models.
 	const enabled = pool.filter(
 		(model) => !disabledSet.has(model.shortId) && !noQuotaSet.has(model.shortId),
 	);
@@ -430,20 +462,11 @@ async function getAvailableModelPool(apiKey: string): Promise<ModelInfo[]> {
 		throw new Error(messages.ALL_MODELS_NO_QUOTA);
 	}
 
-	// Put verified working models first (in rank order), then unchecked models as backup.
-	const ordered =
-		workingSet.size > 0
-			? [
-					...enabled.filter((m) => workingSet.has(m.shortId)),
-					...enabled.filter((m) => !workingSet.has(m.shortId)),
-				]
-			: enabled;
-
 	const now = Date.now();
-	const ready = ordered.filter((model) => !isModelOnCooldown(model.shortId, now));
+	const ready = enabled.filter((model) => !isModelOnCooldown(model.shortId, now));
 
 	if (!ready.length) {
-		const earliest = [...ordered].sort(
+		const earliest = [...enabled].sort(
 			(a, b) => getModelCooldownUntil(a.shortId) - getModelCooldownUntil(b.shortId),
 		)[0];
 
@@ -530,7 +553,7 @@ async function callModelForText(params: {
 	timeoutMs?: number;
 }): Promise<ModelCallResult> {
 	const { apiBase, apiKey, shortId, prompt, responseMimeType, timeoutMs } = params;
-	const thinkingConfig = buildThinkingConfig(shortId, Boolean(settings.fastMode));
+	const thinkingConfig = resolveThinkingConfigForModel(shortId);
 
 	let res = await requestGenerateContent(apiBase, apiKey, shortId, prompt, {
 		thinkingConfig,
@@ -548,13 +571,50 @@ async function callModelForText(params: {
 
 	if (!res.ok) {
 		let err = await readApiError(res);
+
+		// If thinkingConfig format (thinkingBudget vs thinkingLevel) was rejected, switch to the
+		// opposite fast format first and cache it so we never fall back to slow default thinking.
+		if (res.status === 400 && thinkingConfig && isThinkingConfigError(err.detail)) {
+			const alt = getAlternativeThinkingConfig(shortId, thinkingConfig);
+
+			if (alt?.config) {
+				res = await requestGenerateContent(apiBase, apiKey, shortId, prompt, {
+					thinkingConfig: alt.config,
+					responseMimeType,
+					timeoutMs,
+				});
+
+				if (res.ok) {
+					thinkingPrefCache.set(shortId, alt.pref);
+				} else if (
+					res.status === 429 ||
+					res.status === 502 ||
+					res.status === 503 ||
+					res.status === 504
+				) {
+					const retryErr = await readApiError(res);
+
+					applyQuotaErrorState(apiKey, shortId, retryErr);
+
+					return { ok: false, error: `${shortId}: ${retryErr.detail}` };
+				} else {
+					err = await readApiError(res);
+				}
+			}
+		}
+
 		const shouldRetryPlain =
+			!res.ok &&
 			res.status === 400 &&
 			(responseMimeType
 				? isGenerationConfigFallbackError(err.detail)
 				: Boolean(thinkingConfig) && isThinkingConfigError(err.detail));
 
 		if (shouldRetryPlain) {
+			if (thinkingConfig && isThinkingConfigError(err.detail)) {
+				thinkingPrefCache.set(shortId, 'none');
+			}
+
 			res = await requestGenerateContent(apiBase, apiKey, shortId, prompt, { timeoutMs });
 
 			if (
