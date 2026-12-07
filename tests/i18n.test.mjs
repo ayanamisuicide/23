@@ -14,7 +14,10 @@ function collectSourceFiles(dir) {
 
 		if (entry.isDirectory()) {
 			result.push(...collectSourceFiles(fullPath));
-		} else if (entry.name.endsWith('.ts') || entry.name.endsWith('.tsx')) {
+		} else if (
+			!entry.name.endsWith('.d.ts') &&
+			(entry.name.endsWith('.ts') || entry.name.endsWith('.tsx'))
+		) {
 			result.push(fullPath);
 		}
 	}
