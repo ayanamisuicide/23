@@ -220,15 +220,65 @@ var MODELS_KEY = '_cachedModels';
 var MODELS_UPDATED_KEY = '_cachedModelsAt';
 var MAX_MODEL_PAGES = 5;
 var REQUEST_TIMEOUT_MS = 10000;
-var TIER_WEIGHT = {
-    ultra: 90,
-    pro: 60,
-    thinking: 45,
-    flash: 30,
-    lite: 15,
-    nano: 5,
-    other: 0
-};
+var BLOCKED_VARIANT_TOKENS = [
+    'image',
+    'imagen',
+    'tts',
+    'audio',
+    'live',
+    'veo',
+    'embedding',
+    'robotics',
+    'computer-use',
+    'aqa',
+    'hydrogen'
+];
+// Ordered strictly from strongest to weakest as requested.
+var ALLOWED_MODEL_SLOTS = [
+    {
+        key: '3.8-flash',
+        match: (id)=>!id.includes('lite') && /^gemini-3\.8-flash(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id)
+    },
+    {
+        key: 'flash-latest',
+        preferLatest: true,
+        match: (id)=>id === 'gemini-flash-latest'
+    },
+    {
+        key: '3.7-latest',
+        preferLatest: true,
+        match: (id)=>!id.includes('lite') && !id.includes('pro') && (/^gemini-3\.7-(?:flash-)?(?:latest|preview|exp)(?:-[\w-]+)?$/.test(id) || id === 'gemini-3.7-flash')
+    },
+    {
+        key: 'flash-lite-latest',
+        preferLatest: true,
+        match: (id)=>id === 'gemini-flash-lite-latest'
+    },
+    {
+        key: '3.6-flash',
+        match: (id)=>!id.includes('lite') && /^gemini-3\.6-flash(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id)
+    },
+    {
+        key: '3.5-flash',
+        match: (id)=>!id.includes('lite') && /^gemini-3\.5-flash(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id)
+    },
+    {
+        key: '3.5-flash-lite',
+        match: (id)=>/^gemini-3\.5-flash-lite(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id)
+    },
+    {
+        key: '3.1-flash-lite',
+        match: (id)=>/^gemini-3\.1-flash-lite(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id)
+    },
+    {
+        key: '2.5-flash',
+        match: (id)=>!id.includes('lite') && /^gemini-2\.5-flash(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id)
+    },
+    {
+        key: '2.5-flash-lite',
+        match: (id)=>/^gemini-2\.5-flash-lite(?:-(?:latest|preview|exp|\d+)(?:-[\w-]+)?)?$/.test(id)
+    }
+];
 var cooldownMap = {};
 function getBucket() {
     return unbound.storage.getBucket();
@@ -249,6 +299,10 @@ function getModelTier(shortId) {
     if (id.includes('flash')) return 'flash';
     if (id.includes('nano') || id.includes('mini')) return 'nano';
     return 'other';
+}
+function isCleanTextModel(shortId) {
+    var id = shortId.toLowerCase();
+    return !BLOCKED_VARIANT_TOKENS.some((token)=>id.includes(token));
 }
 function extractVersion(shortId) {
     var match = shortId.toLowerCase().match(/gemini-(\d+)(?:\.(\d+))?/);
@@ -271,39 +325,46 @@ function extractSnapshotBonus(shortId) {
     }
     return 0;
 }
-function scoreModel(shortId, maxVersion) {
+function scoreCandidateInSlot(shortId) {
+    var preferLatest = arguments.length > 1 && arguments[1] !== void 0 ? arguments[1] : false;
     var id = shortId.toLowerCase();
-    var parsedVersion = extractVersion(id);
-    var isLatest = id.includes('latest');
-    var version = parsedVersion ?? (isLatest ? maxVersion : 1.0);
-    var tier = getModelTier(id);
     var isPreview = id.includes('preview');
     var isExp = id.includes('exp');
+    var isLatest = id.includes('latest');
     var hasDateOrRev = /-(?:\d{2}-\d{2}|\d{2}-\d{4}|\d{4}|\d{3})$/.test(id);
-    var releaseScore = 0;
-    if (isExp) releaseScore = -4;
-    else if (isPreview) releaseScore = -2;
-    else if (!hasDateOrRev && !isLatest) releaseScore = 4;
-    else if (isLatest) releaseScore = 2;
-    else releaseScore = 1;
-    return version * 100 + TIER_WEIGHT[tier] + releaseScore + extractSnapshotBonus(id);
+    var score = 0;
+    if (preferLatest && isLatest) score = 20;
+    else if (!isPreview && !isExp && !hasDateOrRev && !isLatest) score = 15;
+    else if (isLatest) score = 12;
+    else if (!isPreview && !isExp) score = 10;
+    else if (isPreview) score = 5;
+    else score = 1;
+    return score + extractSnapshotBonus(id);
 }
 function rankModels(models) {
-    var maxVersion = 2.5;
-    for (var model of models){
-        var version = extractVersion(model.shortId);
-        if (version !== null && version > maxVersion) {
-            maxVersion = version;
-        }
-    }
-    return models.map((model)=>({
-            ...model,
-            tier: getModelTier(model.shortId)
-        })).sort((a, b)=>{
-        var diff = scoreModel(b.shortId, maxVersion) - scoreModel(a.shortId, maxVersion);
-        if (Math.abs(diff) > 1e-9) return diff;
-        return a.shortId.localeCompare(b.shortId);
-    });
+    var _loop = function(slot) {
+        var candidates = clean.filter((model)=>{
+            var id = model.shortId.toLowerCase();
+            return !usedIds.has(id) && slot.match(id);
+        });
+        if (!candidates.length) return "continue";
+        candidates.sort((a, b)=>{
+            var diff = scoreCandidateInSlot(b.shortId, slot.preferLatest) - scoreCandidateInSlot(a.shortId, slot.preferLatest);
+            if (Math.abs(diff) > 1e-9) return diff;
+            return a.shortId.localeCompare(b.shortId);
+        });
+        var best = candidates[0];
+        usedIds.add(best.shortId.toLowerCase());
+        picked.push({
+            ...best,
+            tier: getModelTier(best.shortId)
+        });
+    };
+    var clean = models.filter((model)=>isCleanTextModel(model.shortId));
+    var picked = [];
+    var usedIds = new Set();
+    for (var slot of ALLOWED_MODEL_SLOTS)_loop(slot);
+    return picked;
 }
 function getModelCooldownSeconds(shortId) {
     var until = cooldownMap[shortId];
@@ -380,13 +441,21 @@ function isAbortError(error) {
 }
 function buildThinkingConfig(shortId) {
     if (!settings.fastMode) return undefined;
-    var version = extractVersion(shortId);
-    if (version === null) return undefined;
-    if (version >= 3) return {
+    var id = shortId.toLowerCase();
+    var version = extractVersion(id);
+    if (id === 'gemini-flash-latest') return {
         thinkingLevel: 'LOW'
     };
+    if (id === 'gemini-flash-lite-latest') return {
+        thinkingLevel: 'MINIMAL'
+    };
+    if (version === null) return undefined;
+    if (version >= 3) {
+        return {
+            thinkingLevel: id.includes('lite') ? 'MINIMAL' : 'LOW'
+        };
+    }
     if (version >= 2.5) {
-        var id = shortId.toLowerCase();
         if (id.includes('pro')) return {
             thinkingBudget: 128
         };
@@ -423,14 +492,10 @@ async function fetchAndFilterModels(rawApiKey, options) {
         if (!data.nextPageToken) break;
         pageToken = data.nextPageToken;
     }
-    var excluded = settings.excludedKeywords.split(',').map((kw)=>kw.trim().toLowerCase()).filter(Boolean);
     var seen = new Set();
     var filtered = rawModels.filter((m)=>{
         if (!m.supportedGenerationMethods?.includes('generateContent')) return false;
-        var idLower = (m.name ?? '').toLowerCase();
-        var displayLower = (m.displayName ?? '').toLowerCase();
-        if (!idLower.includes('gemini')) return false;
-        return !excluded.some((kw)=>idLower.includes(kw) || displayLower.includes(kw));
+        return (m.name ?? '').toLowerCase().includes('gemini');
     }).map((m)=>{
         var name = m.name ?? '';
         var shortId = name.replace(/^models\//, '');
@@ -981,7 +1046,6 @@ function SettingsPanel() {
     var apiBaseUrl = useSetting('apiBaseUrl');
     var targetLang = useSetting('targetLang');
     var display = useSetting('display');
-    var excludedKeywords = useSetting('excludedKeywords');
     var disabledModels = useSetting('disabledModels');
     var autoRefreshModels = useSetting('autoRefreshModels');
     var fastMode = useSetting('fastMode');
@@ -1102,11 +1166,6 @@ function SettingsPanel() {
         subLabel: messages.AUTO_REFRESH_SUB,
         value: autoRefreshModels,
         onValueChange: (value)=>settings.autoRefreshModels = value
-    }), /*#__PURE__*/ React.createElement(unbound.ui.InputRow, {
-        label: messages.EXCLUDED_KEYWORDS,
-        placeholder: messages.EXCLUDED_PLACEHOLDER,
-        value: excludedKeywords,
-        onChange: (value)=>settings.excludedKeywords = value
     })), /*#__PURE__*/ React.createElement(unbound.ui.Section, {
         title: modelListTitle
     }, models.length === 0 ? /*#__PURE__*/ React.createElement(unbound.ui.Row, {
