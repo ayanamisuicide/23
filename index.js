@@ -513,7 +513,8 @@ function resetAllCooldowns() {
     for (var key of Object.keys(cooldownMap)){
         delete cooldownMap[key];
     }
-}var EXCLUDED_MODEL_RE = /(?:^|-)(?:tts|image|imagen|veo|lyria|embedding|aqa|robotics|transcribe|audio|live|computer-use|deep-research|hydrogen)(?:-|$)/i;
+}var EXCLUDED_MODEL_RE = /(?:^|-)(?:tts|image|imagen|veo|lyria|embedding|aqa|robotics|transcribe|audio|live|computer-use|deep-research|hydrogen|thinking)(?:-|$)/i;
+var DATED_PREVIEW_RE = /-(?:preview|exp)-\d{2}-\d{2,4}$/i;
 function cleanApiKey(raw) {
     return raw.trim().replace(/^["']+|["']+$/g, '');
 }
@@ -538,27 +539,31 @@ function extractVersion(shortId) {
     if (!match) return null;
     return Number.parseFloat(`${match[1]}.${match[2] ?? '0'}`);
 }
+// Fast chat translation order: Flash (latest + newest) > Flash-Lite (latest + newest) > Pro > Gemma.
 function getModelRank(shortId) {
     var lower = shortId.toLowerCase();
+    if (lower === 'gemini-flash-latest') return 65000;
+    if (lower === 'gemini-flash-lite-latest') return 55000;
+    if (lower === 'gemini-pro-latest') return 35000;
     var isPreview = /(?:^|-)(?:preview|exp|experimental)(?:-|$)/.test(lower);
     var isLatestAlias = /-latest$/.test(lower);
-    var stabilityBonus = (isPreview ? -2 : 0) + (isLatestAlias ? -3 : 0);
+    var isDated = /-(?:\d{2}-\d{2}|\d{2}-\d{4}|\d{3})$/.test(lower);
+    var stabilityBonus = (isPreview ? -8 : 0) + (isDated ? -4 : 0) + (isLatestAlias ? -2 : 0);
     if (lower.startsWith('gemini-')) {
         var verMatch = /^gemini-(\d+(?:\.\d+)?)/.exec(lower);
         var version = verMatch ? Number.parseFloat(verMatch[1]) : 0;
-        var isLite = /(?:^|-)lite(?:-|$)/.test(lower);
+        var isLite = /(?:^|-)lite(?:-|$)|flash-8b/.test(lower);
         var isFlash = /(?:^|-)flash(?:-|$)/.test(lower);
         var isPro = /(?:^|-)(?:pro|ultra)(?:-|$)/.test(lower);
-        var isGen4Top = version >= 4 && !isFlash && !isLite;
-        if (isGen4Top || isPro) {
-            var tierBonus = /(?:ultra|argon|carbon|neon)/.test(lower) ? 30 : isPro ? 25 : 20;
-            return 50000 + Math.round(version * 100) + tierBonus + stabilityBonus;
-        }
         if (isFlash && !isLite) {
-            return 40000 + Math.round(version * 100) + stabilityBonus;
+            return 60000 + Math.round(version * 100) + stabilityBonus;
         }
         if (isLite) {
-            return 30000 + Math.round(version * 100) + stabilityBonus;
+            return 50000 + Math.round(version * 100) + stabilityBonus;
+        }
+        if (isPro || version >= 4) {
+            var tierBonus = /(?:ultra|argon|carbon|neon)/.test(lower) ? 30 : isPro ? 20 : 10;
+            return 30000 + Math.round(version * 100) + tierBonus + stabilityBonus;
         }
         return 25000 + Math.round(version * 100) + stabilityBonus;
     }
@@ -584,7 +589,14 @@ function rankModels(models) {
             tier: getModelTier(shortId)
         });
     }
-    return unique.sort((a, b)=>getModelRank(b.shortId) - getModelRank(a.shortId) || b.shortId.localeCompare(a.shortId, undefined, {
+    // Drop noisy dated preview snapshots when a stable base model of the same family already exists.
+    var stableSet = new Set(unique.filter((m)=>!DATED_PREVIEW_RE.test(m.shortId)).map((m)=>m.shortId.toLowerCase()));
+    var pruned = unique.filter((m)=>{
+        if (!DATED_PREVIEW_RE.test(m.shortId)) return true;
+        var baseId = m.shortId.toLowerCase().replace(DATED_PREVIEW_RE, '');
+        return !stableSet.has(baseId);
+    });
+    return pruned.sort((a, b)=>getModelRank(b.shortId) - getModelRank(a.shortId) || b.shortId.localeCompare(a.shortId, undefined, {
             numeric: true
         }));
 }
@@ -601,20 +613,18 @@ function filterRawGeminiModels(rawModels) {
     return rankModels(mapped);
 }
 function buildThinkingConfig(shortId, fastMode) {
-    if (!fastMode) return undefined;
     var id = shortId.toLowerCase();
     if (id.startsWith('gemma-')) return undefined;
-    if (id === 'gemini-flash-latest') return {
-        thinkingLevel: 'LOW'
-    };
-    if (id === 'gemini-flash-lite-latest') return {
-        thinkingLevel: 'MINIMAL'
-    };
+    if (id === 'gemini-flash-latest' || id === 'gemini-flash-lite-latest') {
+        return {
+            thinkingBudget: 0
+        };
+    }
     var version = extractVersion(id);
     if (version === null) return undefined;
     if (version >= 3) {
         return {
-            thinkingLevel: id.includes('lite') ? 'MINIMAL' : 'LOW'
+            thinkingLevel: 'MINIMAL'
         };
     }
     if (version >= 2.5) {
@@ -1113,6 +1123,41 @@ var OVERLOADED_COOLDOWN_MS = 60 * 1000;
 var ERROR_COOLDOWN_MS = 10 * 60 * 1000;
 var TIMEOUT_COOLDOWN_MS = 60 * 1000;
 var SCAN_CONCURRENCY = 2;
+var thinkingPrefCache = new Map();
+function resolveThinkingConfigForModel(shortId) {
+    if (!settings.fastMode) return undefined;
+    var pref = thinkingPrefCache.get(shortId);
+    if (pref === 'none') return undefined;
+    if (pref === 'budget0') return {
+        thinkingBudget: 0
+    };
+    if (pref === 'levelMinimal') return {
+        thinkingLevel: 'MINIMAL'
+    };
+    return buildThinkingConfig(shortId);
+}
+function getAlternativeThinkingConfig(shortId, current) {
+    if (!current) return null;
+    if ('thinkingBudget' in current) {
+        return {
+            pref: 'levelMinimal',
+            config: {
+                thinkingLevel: 'MINIMAL'
+            }
+        };
+    }
+    if ('thinkingLevel' in current) {
+        return {
+            pref: 'budget0',
+            config: {
+                thinkingBudget: 0
+            }
+        };
+    }
+    return {
+        pref: 'none'
+    };
+}
 class FatalApiError extends Error {
     constructor(message){
         super(message);
@@ -1261,7 +1306,6 @@ async function getAvailableModelPool(apiKey) {
     }
     var disabledSet = new Set(settings.disabledModels ?? []);
     var noQuotaSet = new Set(getPersistedNoQuotaModels(apiKey));
-    var workingSet = new Set(getPersistedWorkingModels(apiKey));
     var dailyExhausted = getDailyUsageSnapshot(apiKey).exhausted;
     // Hydrate daily exhausted cooldowns until Pacific midnight if not already set.
     if (dailyExhausted.size > 0) {
@@ -1272,6 +1316,8 @@ async function getAvailableModelPool(apiKey) {
             }
         }
     }
+    // Keep strict speed/quality rank order (Flash-latest > Flash > Flash-Lite > Pro > Gemma)
+    // while excluding disabled and confirmed zero-quota models.
     var enabled = pool.filter((model)=>!disabledSet.has(model.shortId) && !noQuotaSet.has(model.shortId));
     if (!enabled.length) {
         var anyNotDisabled = pool.some((model)=>!disabledSet.has(model.shortId));
@@ -1280,16 +1326,11 @@ async function getAvailableModelPool(apiKey) {
         }
         throw new Error(messages.ALL_MODELS_NO_QUOTA);
     }
-    // Put verified working models first (in rank order), then unchecked models as backup.
-    var ordered = workingSet.size > 0 ? [
-        ...enabled.filter((m)=>workingSet.has(m.shortId)),
-        ...enabled.filter((m)=>!workingSet.has(m.shortId))
-    ] : enabled;
     var now = Date.now();
-    var ready = ordered.filter((model)=>!isModelOnCooldown(model.shortId, now));
+    var ready = enabled.filter((model)=>!isModelOnCooldown(model.shortId, now));
     if (!ready.length) {
         var earliest = [
-            ...ordered
+            ...enabled
         ].sort((a, b)=>getModelCooldownUntil(a.shortId) - getModelCooldownUntil(b.shortId))[0];
         clearModelCooldown(earliest.shortId);
         return [
@@ -1351,7 +1392,7 @@ function applyQuotaErrorState(apiKey, shortId, err) {
 }
 async function callModelForText(params) {
     var apiBase = params.apiBase, apiKey = params.apiKey, shortId = params.shortId, prompt = params.prompt, responseMimeType = params.responseMimeType, timeoutMs = params.timeoutMs;
-    var thinkingConfig = buildThinkingConfig(shortId, Boolean(settings.fastMode));
+    var thinkingConfig = resolveThinkingConfigForModel(shortId);
     var res = await requestGenerateContent(apiBase, apiKey, shortId, prompt, {
         thinkingConfig,
         responseMimeType,
@@ -1367,17 +1408,44 @@ async function callModelForText(params) {
     }
     if (!res.ok) {
         var err1 = await readApiError(res);
-        var shouldRetryPlain = res.status === 400 && (responseMimeType ? isGenerationConfigFallbackError(err1.detail) : Boolean(thinkingConfig) && isThinkingConfigError(err1.detail));
+        // If thinkingConfig format (thinkingBudget vs thinkingLevel) was rejected, switch to the
+        // opposite fast format first and cache it so we never fall back to slow default thinking.
+        if (res.status === 400 && thinkingConfig && isThinkingConfigError(err1.detail)) {
+            var alt = getAlternativeThinkingConfig(shortId, thinkingConfig);
+            if (alt?.config) {
+                res = await requestGenerateContent(apiBase, apiKey, shortId, prompt, {
+                    thinkingConfig: alt.config,
+                    responseMimeType,
+                    timeoutMs
+                });
+                if (res.ok) {
+                    thinkingPrefCache.set(shortId, alt.pref);
+                } else if (res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504) {
+                    var retryErr = await readApiError(res);
+                    applyQuotaErrorState(apiKey, shortId, retryErr);
+                    return {
+                        ok: false,
+                        error: `${shortId}: ${retryErr.detail}`
+                    };
+                } else {
+                    err1 = await readApiError(res);
+                }
+            }
+        }
+        var shouldRetryPlain = !res.ok && res.status === 400 && (responseMimeType ? isGenerationConfigFallbackError(err1.detail) : Boolean(thinkingConfig) && isThinkingConfigError(err1.detail));
         if (shouldRetryPlain) {
+            if (thinkingConfig && isThinkingConfigError(err1.detail)) {
+                thinkingPrefCache.set(shortId, 'none');
+            }
             res = await requestGenerateContent(apiBase, apiKey, shortId, prompt, {
                 timeoutMs
             });
             if (res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504) {
-                var retryErr = await readApiError(res);
-                applyQuotaErrorState(apiKey, shortId, retryErr);
+                var retryErr1 = await readApiError(res);
+                applyQuotaErrorState(apiKey, shortId, retryErr1);
                 return {
                     ok: false,
-                    error: `${shortId}: ${retryErr.detail}`
+                    error: `${shortId}: ${retryErr1.detail}`
                 };
             }
             if (!res.ok) {
@@ -2403,7 +2471,7 @@ function stopAutoTranslate() {
 }var DIST_BASE_URL = 'https://raw.githubusercontent.com/ayanamisuicide/23/dist';
 var MANIFEST_URL = `${DIST_BASE_URL}/manifest.json`;
 var FALLBACK_ID = 'ayanami.gemini-translate';
-var FALLBACK_VERSION = '1.9.0';
+var FALLBACK_VERSION = '1.9.1';
 var LAST_CHECK_KEY = '_lastUpdateCheckAt';
 var REMOTE_VERSION_KEY = '_remoteVersion';
 var AUTO_CHECK_INTERVAL_MS = 30 * 60 * 1000;
