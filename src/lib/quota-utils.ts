@@ -92,14 +92,14 @@ export function formatDurationMs(ms: number): string {
 	return `${totalSec}s`;
 }
 
-export function formatUsageBadge(modelId: string, used: number): string {
+export function formatUsageBadge(modelId: string, used: number, todayLabel = 'today'): string {
 	const est = estimateFreeRpd(modelId);
 
 	if (est !== undefined && used <= est) {
 		return `${used}/~${formatCompactCount(est)}`;
 	}
 
-	return used > 0 ? `${used} today` : '';
+	return used > 0 ? `${used} ${todayLabel}` : '';
 }
 
 export function parseRetryDelayMs(raw: string): number | undefined {

@@ -20,6 +20,7 @@ import {
 	fetchAndFilterModels,
 	getCachedModels,
 	getCacheSize,
+	pickActiveTopModel,
 	resetTemporaryCooldowns,
 	runSpeedTest,
 	scanWorkingModels,
@@ -80,6 +81,7 @@ export function SettingsPanel() {
 	const enabledModels = models.filter(
 		(model) => !disabledSet.has(model.shortId) && !noQuotaSet.has(model.shortId),
 	);
+	const topModel = pickActiveTopModel(models, disabledSet, noQuotaSet, dailyUsage.exhausted);
 	const hasKey = Boolean(cleanedKey);
 
 	const icons: SettingsIcons = {
@@ -376,10 +378,12 @@ export function SettingsPanel() {
 				hasKey={hasKey}
 				models={models}
 				enabledModels={enabledModels}
+				topModel={topModel}
 				dailyUsageToday={dailyUsage.totalToday}
 				resetInLabel={resetInLabel}
 				updateInfo={updateInfo}
 				syncing={syncing}
+				scanning={scanning}
 				updating={updating}
 				languageIcon={icons.language}
 				onSelectTab={handleSelectTab}

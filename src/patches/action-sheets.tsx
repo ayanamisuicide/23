@@ -147,7 +147,9 @@ export function patchActionSheets(): void {
 			return result;
 		}
 
-		const ActionSheetRow = BottomSheets.ActionSheetRow;
+		const ActionSheetRow = BottomSheets?.ActionSheetRow;
+
+		if (!ActionSheetRow) return result;
 		const target = currentMessage;
 		const sheetKey = currentSheetKey;
 		const extracted = extractMessageText(target);
@@ -320,16 +322,22 @@ export function patchActionSheets(): void {
 		return result;
 	}
 
-	cleanupActionSheets = patchLazySheets<SheetProps>(
+	const unpatchLazy = patchLazySheets<SheetProps>(
 		patcher,
 		ActionSheets as unknown as ActionSheetHost<SheetProps>,
 		(key, props) => {
 			if (!key.endsWith('MessageLongPressActionSheet')) return;
 
-			if (props.message) currentMessage = props.message;
+			currentMessage = props.message;
 			currentSheetKey = key;
 
 			return addTranslateRow;
 		},
 	);
+
+	cleanupActionSheets = () => {
+		currentMessage = undefined;
+		currentSheetKey = undefined;
+		unpatchLazy();
+	};
 }

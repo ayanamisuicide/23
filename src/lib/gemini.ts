@@ -41,9 +41,9 @@ import {
 	getDailyUsageSnapshot,
 	getMsUntilPacificMidnight,
 	getPersistedNoQuotaModels,
-	incrementDailyUsage,
 	markModelDailyExhausted,
 	persistModelOutcome,
+	recordModelSuccess,
 } from '~/lib/quota';
 import { recordBatchTranslationStat, recordTranslationStat } from '~/lib/stats';
 import {
@@ -128,6 +128,7 @@ const SCAN_CONCURRENCY = 2;
 
 type ThinkingPreference = 'budget0' | 'levelMinimal' | 'none';
 const thinkingPrefCache = new Map<string, ThinkingPreference>();
+let inFlightModelRefresh: Promise<ModelInfo[]> | null = null;
 
 function resolveThinkingConfigForModel(shortId: string): Record<string, unknown> | undefined {
 	if (!settings.fastMode) return undefined;
@@ -175,8 +176,62 @@ type GoogleErrorBody = {
 };
 
 type GenerateContentResponse = {
-	candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[];
+	candidates?: {
+		finishReason?: string;
+		content?: { parts?: { text?: string; thought?: boolean }[] };
+	}[];
+	promptFeedback?: {
+		blockReason?: string;
+	};
 };
+
+const SAFETY_BLOCK_REASONS = new Set([
+	'SAFETY',
+	'PROHIBITED_CONTENT',
+	'BLOCKLIST',
+	'SPII',
+	'RECITATION',
+]);
+
+function extractSafetyBlockReason(data: GenerateContentResponse): string | null {
+	const promptBlock = data.promptFeedback?.blockReason;
+
+	if (promptBlock && promptBlock !== 'BLOCK_REASON_UNSPECIFIED') {
+		return promptBlock;
+	}
+
+	const finishReason = data.candidates?.[0]?.finishReason;
+
+	if (finishReason && SAFETY_BLOCK_REASONS.has(finishReason)) {
+		return finishReason;
+	}
+
+	return null;
+}
+
+export function pickActiveTopModel(
+	models: readonly ModelInfo[],
+	disabledSet: ReadonlySet<string>,
+	noQuotaSet: ReadonlySet<string>,
+	dailyExhausted: ReadonlySet<string>,
+	now = Date.now(),
+): ModelInfo | undefined {
+	const active = models.filter(
+		(model) => !disabledSet.has(model.shortId) && !noQuotaSet.has(model.shortId),
+	);
+
+	if (!active.length) return undefined;
+
+	const ready = active.find(
+		(model) => !dailyExhausted.has(model.shortId) && !isModelOnCooldown(model.shortId, now),
+	);
+
+	if (ready) return ready;
+
+	return [...active].sort(
+		(a, b) => getModelCooldownUntil(a.shortId) - getModelCooldownUntil(b.shortId),
+	)[0];
+}
 
 type GenerateContentOptions = {
 	thinkingConfig?: Record<string, unknown>;
@@ -424,8 +479,12 @@ async function getAvailableModelPool(apiKey: string): Promise<ModelInfo[]> {
 
 	if (!pool.length) {
 		pool = await fetchAndFilterModels(apiKey);
-	} else if (settings.autoRefreshModels && stale) {
-		void fetchAndFilterModels(apiKey).catch(() => undefined);
+	} else if (settings.autoRefreshModels && stale && !inFlightModelRefresh) {
+		inFlightModelRefresh = fetchAndFilterModels(apiKey)
+			.catch(() => [])
+			.finally(() => {
+				inFlightModelRefresh = null;
+			});
 	}
 
 	if (!pool.length) {
@@ -651,22 +710,53 @@ async function callModelForText(params: {
 	const text = extractResponseText(data);
 
 	if (!text) {
-		return { ok: false, error: `${shortId}: empty response` };
+		const blockReason = extractSafetyBlockReason(data);
+
+		if (blockReason) {
+			throw new FatalApiError(`Blocked by Gemini safety filter (${blockReason})`);
+		}
+
+		const finishReason = data.candidates?.[0]?.finishReason;
+
+		return {
+			ok: false,
+			error: finishReason
+				? `${shortId}: empty response (${finishReason})`
+				: `${shortId}: empty response`,
+		};
 	}
 
-	persistModelOutcome(apiKey, shortId, 'ok');
-	incrementDailyUsage(apiKey, shortId);
+	recordModelSuccess(apiKey, shortId);
 
 	return { ok: true, text };
+}
+
+function buildProbeGenerationConfig(
+	thinkingConfig?: Record<string, unknown>,
+): Record<string, unknown> {
+	if (!thinkingConfig) {
+		return { maxOutputTokens: 16, temperature: 0 };
+	}
+
+	const budget =
+		typeof thinkingConfig.thinkingBudget === 'number' ? thinkingConfig.thinkingBudget : 0;
+	const maxOutputTokens =
+		budget > 0 ? budget + 16 : 'thinkingLevel' in thinkingConfig ? 64 : 16;
+
+	return {
+		maxOutputTokens,
+		temperature: 0,
+		thinkingConfig,
+	};
 }
 
 export async function testModel(rawApiKey: string, shortId: string): Promise<ModelProbeResult> {
 	const apiKey = cleanApiKey(rawApiKey);
 	const apiBase = getApiBase();
-
-	try {
-		const res = await fetchWithTimeout(
-			`${apiBase}/models/${encodeURIComponent(shortId)}:generateContent`,
+	const endpoint = `${apiBase}/models/${encodeURIComponent(shortId)}:generateContent`;
+	const sendProbe = (thinkingConfig?: Record<string, unknown>) =>
+		fetchWithTimeout(
+			endpoint,
 			{
 				method: 'POST',
 				headers: {
@@ -675,37 +765,66 @@ export async function testModel(rawApiKey: string, shortId: string): Promise<Mod
 				},
 				body: JSON.stringify({
 					contents: [{ parts: [{ text: 'OK' }] }],
-					generationConfig: { maxOutputTokens: 4, temperature: 0 },
+					generationConfig: buildProbeGenerationConfig(thinkingConfig),
 				}),
 			},
 			12_000,
 		);
 
+	try {
+		const thinkingConfig = resolveThinkingConfigForModel(shortId);
+		let res = await sendProbe(thinkingConfig);
+		let err: ParsedApiError | undefined;
+
+		if (!res.ok && res.status === 400 && thinkingConfig) {
+			err = await readApiError(res);
+
+			if (isThinkingConfigError(err.detail)) {
+				const alt = getAlternativeThinkingConfig(shortId, thinkingConfig);
+
+				if (alt?.config) {
+					res = await sendProbe(alt.config);
+					err = undefined;
+
+					if (res.ok) {
+						thinkingPrefCache.set(shortId, alt.pref);
+					} else if (res.status === 400) {
+						err = await readApiError(res);
+					}
+				}
+
+				if (!res.ok && res.status === 400 && err && isThinkingConfigError(err.detail)) {
+					thinkingPrefCache.set(shortId, 'none');
+					res = await sendProbe(undefined);
+					err = undefined;
+				}
+			}
+		}
+
 		if (res.ok) {
 			clearModelCooldown(shortId);
-			persistModelOutcome(apiKey, shortId, 'ok');
-			incrementDailyUsage(apiKey, shortId);
+			recordModelSuccess(apiKey, shortId);
 
 			return { status: 'ok', message: 'OK' };
 		}
 
-		const err = await readApiError(res);
+		const finalErr = err ?? (await readApiError(res));
 
-		if (err.isNoQuota) {
+		if (finalErr.isNoQuota) {
 			persistModelOutcome(apiKey, shortId, 'no_quota');
 
-			return { status: 'no_quota', message: err.detail };
+			return { status: 'no_quota', message: finalErr.detail };
 		}
 
-		if (res.status === 429 || err.isOverloaded) {
-			applyQuotaErrorState(apiKey, shortId, err);
+		if (res.status === 429 || finalErr.isOverloaded) {
+			applyQuotaErrorState(apiKey, shortId, finalErr);
 
-			return { status: 'rate_limited', message: err.detail };
+			return { status: 'rate_limited', message: finalErr.detail };
 		}
 
 		setModelCooldown(shortId, ERROR_COOLDOWN_MS);
 
-		return { status: 'error', message: err.detail };
+		return { status: 'error', message: finalErr.detail };
 	} catch (error) {
 		return {
 			status: 'error',

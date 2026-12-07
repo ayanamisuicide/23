@@ -180,6 +180,23 @@ export function incrementDailyUsage(apiKey: string, modelId: string): void {
 	writeQuotaState(state);
 }
 
+export function recordModelSuccess(apiKey: string, modelId: string): void {
+	const state = ensureStateForKey(apiKey);
+	const normalized = modelId.trim().replace(/^models\//, '');
+
+	if (!state || !normalized) return;
+
+	const working = new Set(state.workingModels);
+	const noQuota = new Set(state.noQuotaModels);
+
+	working.add(normalized);
+	noQuota.delete(normalized);
+	state.workingModels = [...working];
+	state.noQuotaModels = [...noQuota];
+	state.dailyCounts[normalized] = (state.dailyCounts[normalized] ?? 0) + 1;
+	writeQuotaState(state);
+}
+
 export function markModelDailyExhausted(apiKey: string, modelId: string): void {
 	const state = ensureStateForKey(apiKey);
 	const normalized = modelId.trim().replace(/^models\//, '');

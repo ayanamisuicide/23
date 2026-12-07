@@ -9,7 +9,7 @@ import {
 	toggleChannelAutoTranslate,
 	translateChannelHistory,
 } from '~/lib/auto-translate';
-import { cleanApiKey, getCachedModels } from '~/lib/gemini';
+import { cleanApiKey, getCachedModels, pickActiveTopModel } from '~/lib/gemini';
 import {
 	isChannelOutgoingTranslated,
 	sendRawChannelMessage,
@@ -217,10 +217,13 @@ export function registerCommands(): void {
 						const models = getCachedModels();
 						const disabledSet = new Set(settings.disabledModels ?? []);
 						const noQuotaSet = new Set(getPersistedNoQuotaModels(apiKey));
-						const activeModels = models.filter(
-							(m) => !disabledSet.has(m.shortId) && !noQuotaSet.has(m.shortId),
-						);
 						const usage = getDailyUsageSnapshot(apiKey);
+						const topModel = pickActiveTopModel(
+							models,
+							disabledSet,
+							noQuotaSet,
+							usage.exhausted,
+						);
 						const resetIn = formatDurationMs(getMsUntilPacificMidnight());
 
 						return {
@@ -247,7 +250,7 @@ export function registerCommands(): void {
 										},
 										{
 											name: messages.CMD_STATUS_MODEL,
-											value: activeModels[0]?.shortId ?? '—',
+											value: topModel?.shortId ?? '—',
 											inline: true,
 										},
 										{

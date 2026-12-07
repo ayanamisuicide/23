@@ -211,7 +211,11 @@ export function ModelsTab({
 						const isDaily = dailyUsage.exhausted.has(model.shortId);
 						const isVerified = workingSet.has(model.shortId);
 						const used = dailyUsage.counts[model.shortId] ?? 0;
-						const usageBadge = formatUsageBadge(model.shortId, used);
+						const usageBadge = formatUsageBadge(
+							model.shortId,
+							used,
+							messages.USAGE_TODAY_UNIT,
+						);
 
 						let statusTag: string | null = null;
 

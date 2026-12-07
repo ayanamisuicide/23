@@ -2,6 +2,7 @@ import { flux } from '@unbound-app/api';
 import { settings } from '@unbound-app/settings';
 
 import type { TranslationResult } from '~/lib/gemini';
+import { formatInlineTranslation } from '~/lib/inline-format';
 
 const REDRAW_TIMEOUT_MS = 1000;
 const MAX_INLINE_TRANSLATIONS = 400;
@@ -111,29 +112,14 @@ export function isShownInline(messageId: string): boolean {
 }
 
 function formatInline(original: string, result: TranslationResult): string {
-	const tag = settings.showModelTag ? `(${result.usedModel} -> ${result.targetLang})` : '';
-
-	if (settings.inlineStyle === 'replace') {
-		const translated = result.translated.trim();
-
-		if (!translated) return original;
-
-		return tag ? `${translated}\n-# ${tag}` : translated;
-	}
-
-	const lines = result.translated
-		.split('\n')
-		.map((line) => line.trim())
-		.filter(Boolean)
-		.map((line) => `-# *${line}*`);
-
-	if (!lines.length) return tag ? `${original}\n-# ${tag}` : original;
-
-	if (tag) {
-		lines[lines.length - 1] += ` ${tag}`;
-	}
-
-	return `${original}\n${lines.join('\n')}`;
+	return formatInlineTranslation({
+		original,
+		translated: result.translated,
+		usedModel: result.usedModel,
+		targetLang: result.targetLang,
+		inlineStyle: settings.inlineStyle === 'replace' ? 'replace' : 'below',
+		showModelTag: Boolean(settings.showModelTag),
+	});
 }
 
 export function showInlinePending(

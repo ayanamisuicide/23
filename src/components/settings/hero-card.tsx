@@ -12,10 +12,12 @@ type SettingsHeroProps = {
 	hasKey: boolean;
 	models: readonly ModelInfo[];
 	enabledModels: readonly ModelInfo[];
+	topModel?: ModelInfo;
 	dailyUsageToday: number;
 	resetInLabel: string;
 	updateInfo: UpdateInfo | null;
 	syncing: boolean;
+	scanning: boolean;
 	updating: boolean;
 	languageIcon: IconAsset;
 	onSelectTab: (tab: SettingsTab) => void;
@@ -29,10 +31,12 @@ export function SettingsHero({
 	hasKey,
 	models,
 	enabledModels,
+	topModel,
 	dailyUsageToday,
 	resetInLabel,
 	updateInfo,
 	syncing,
+	scanning,
 	updating,
 	languageIcon,
 	onSelectTab,
@@ -57,7 +61,7 @@ export function SettingsHero({
 				: format('HERO_READY', {
 						enabled: enabledCount,
 						total: models.length,
-						top: enabledModels[0].shortId,
+						top: (topModel ?? enabledModels[0]).shortId,
 					});
 
 	return (
@@ -132,7 +136,7 @@ export function SettingsHero({
 							size='sm'
 							text={messages.HERO_SYNC_BTN}
 							loading={syncing}
-							disabled={syncing}
+							disabled={syncing || scanning}
 							onPress={onSyncPress}
 							style={{ flex: 1 }}
 						/>

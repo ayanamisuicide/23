@@ -52,6 +52,7 @@ describe('quota helpers', () => {
 
 		assert.equal(formatUsageBadge('gemini-2.5-flash', 4), '4/~20');
 		assert.equal(formatUsageBadge('gemini-2.5-pro', 3), '3 today');
+		assert.equal(formatUsageBadge('gemini-2.5-pro', 3, 'за сегодня'), '3 за сегодня');
 		assert.equal(formatUsageBadge('gemini-2.5-pro', 0), '');
 
 		const dayKey = getPacificDayKey(new Date('2026-12-07T18:00:00Z'));
