@@ -1,10 +1,14 @@
 import { storage } from '@unbound-app/api';
+import { messages } from '@unbound-app/i18n';
 import { settings } from '@unbound-app/settings';
+
+export type ModelTier = 'ultra' | 'pro' | 'thinking' | 'flash' | 'lite' | 'nano' | 'other';
 
 export type ModelInfo = {
 	name: string;
 	shortId: string;
 	displayName: string;
+	tier: ModelTier;
 };
 
 export type TranslationResult = {
@@ -13,15 +17,145 @@ export type TranslationResult = {
 	targetLang: string;
 };
 
-const API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+export const DEFAULT_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const MODELS_KEY = '_cachedModels';
 const MODELS_UPDATED_KEY = '_cachedModelsAt';
+const MAX_MODEL_PAGES = 5;
+const REQUEST_TIMEOUT_MS = 10_000;
+
+const TIER_WEIGHT: Record<ModelTier, number> = {
+	ultra: 90,
+	pro: 60,
+	thinking: 45,
+	flash: 30,
+	lite: 15,
+	nano: 5,
+	other: 0,
+};
 
 const cooldownMap: Record<string, number> = {};
 
 function getBucket() {
 	return storage.getBucket();
+}
+
+export function cleanApiKey(raw: string): string {
+	return raw.trim().replace(/^["']+|["']+$/g, '');
+}
+
+export function getApiBase(): string {
+	const custom = settings.apiBaseUrl.trim().replace(/\/+$/, '');
+
+	return custom || DEFAULT_API_BASE;
+}
+
+export function getModelTier(shortId: string): ModelTier {
+	const id = shortId.toLowerCase();
+
+	if (id.includes('ultra')) return 'ultra';
+	if (id.includes('pro')) return 'pro';
+	if (id.includes('thinking')) return 'thinking';
+	if (id.includes('flash-lite') || id.includes('flash-8b') || id.includes('-lite')) return 'lite';
+	if (id.includes('flash')) return 'flash';
+	if (id.includes('nano') || id.includes('mini')) return 'nano';
+
+	return 'other';
+}
+
+function extractVersion(shortId: string): number | null {
+	const match = shortId.toLowerCase().match(/gemini-(\d+)(?:\.(\d+))?/);
+
+	if (!match) return null;
+
+	return Number.parseFloat(`${match[1]}.${match[2] ?? '0'}`);
+}
+
+function extractSnapshotBonus(shortId: string): number {
+	const id = shortId.toLowerCase();
+	const monthYear = id.match(/-(\d{2})-(\d{4})$/);
+
+	if (monthYear) {
+		return (Number(monthYear[2]) * 100 + Number(monthYear[1])) / 1_000_000;
+	}
+
+	const monthDay = id.match(/-(\d{2})-(\d{2})$/);
+
+	if (monthDay) {
+		return (Number(monthDay[1]) * 100 + Number(monthDay[2])) / 100_000;
+	}
+
+	const rev = id.match(/-(\d{3})$/);
+
+	if (rev) {
+		return Number(rev[1]) / 10_000;
+	}
+
+	return 0;
+}
+
+function scoreModel(shortId: string, maxVersion: number): number {
+	const id = shortId.toLowerCase();
+	const parsedVersion = extractVersion(id);
+	const isLatest = id.includes('latest');
+	const version = parsedVersion ?? (isLatest ? maxVersion : 1.0);
+	const tier = getModelTier(id);
+
+	const isPreview = id.includes('preview');
+	const isExp = id.includes('exp');
+	const hasDateOrRev = /-(?:\d{2}-\d{2}|\d{2}-\d{4}|\d{4}|\d{3})$/.test(id);
+
+	let releaseScore = 0;
+
+	if (isExp) releaseScore = -4;
+	else if (isPreview) releaseScore = -2;
+	else if (!hasDateOrRev && !isLatest) releaseScore = 4;
+	else if (isLatest) releaseScore = 2;
+	else releaseScore = 1;
+
+	return version * 100 + TIER_WEIGHT[tier] + releaseScore + extractSnapshotBonus(id);
+}
+
+export function rankModels(models: readonly Omit<ModelInfo, 'tier'>[]): ModelInfo[] {
+	let maxVersion = 2.5;
+
+	for (const model of models) {
+		const version = extractVersion(model.shortId);
+
+		if (version !== null && version > maxVersion) {
+			maxVersion = version;
+		}
+	}
+
+	return models
+		.map((model) => ({
+			...model,
+			tier: getModelTier(model.shortId),
+		}))
+		.sort((a, b) => {
+			const diff = scoreModel(b.shortId, maxVersion) - scoreModel(a.shortId, maxVersion);
+
+			if (Math.abs(diff) > 1e-9) return diff;
+
+			return a.shortId.localeCompare(b.shortId);
+		});
+}
+
+export function getModelCooldownSeconds(shortId: string): number {
+	const until = cooldownMap[shortId];
+
+	if (!until) return 0;
+
+	const remainingMs = until - Date.now();
+
+	if (remainingMs <= 0) {
+		delete cooldownMap[shortId];
+
+		return 0;
+	}
+
+	return Math.ceil(remainingMs / 1000);
 }
 
 export function getCachedModels(): ModelInfo[] {
@@ -30,7 +164,23 @@ export function getCachedModels(): ModelInfo[] {
 	try {
 		const parsed: unknown = JSON.parse(raw);
 
-		return Array.isArray(parsed) ? (parsed as ModelInfo[]) : [];
+		if (!Array.isArray(parsed)) return [];
+
+		const valid = parsed.filter(
+			(item): item is Omit<ModelInfo, 'tier'> =>
+				typeof item === 'object' &&
+				item !== null &&
+				typeof (item as ModelInfo).shortId === 'string' &&
+				typeof (item as ModelInfo).name === 'string',
+		);
+
+		return rankModels(
+			valid.map((item) => ({
+				name: item.name,
+				shortId: item.shortId,
+				displayName: item.displayName || item.shortId,
+			})),
+		);
 	} catch {
 		return [];
 	}
@@ -43,43 +193,157 @@ function saveCachedModels(models: ModelInfo[]): void {
 	bucket.set(MODELS_UPDATED_KEY, Date.now());
 }
 
-function scoreModel(id: string): number {
-	let score = 0;
+type GoogleErrorBody = {
+	error?: {
+		code?: number;
+		message?: string;
+		status?: string;
+		details?: { reason?: string }[];
+	};
+};
 
-	if (id.includes('flash-lite')) score += 30;
-	else if (id.includes('flash')) score += 40;
-	else if (id.includes('pro')) score += 20;
+async function readApiError(res: Response): Promise<{ detail: string; fatal: boolean }> {
+	const raw = (await res.text()).trim();
+	let message = '';
+	let status = '';
+	let reason = '';
 
-	if (id.includes('2.5') || id.includes('3.') || id.includes('4.')) score += 15;
-	if (id.includes('latest')) score += 5;
-	if (id.includes('exp') || id.includes('preview')) score -= 3;
+	if (raw) {
+		try {
+			const parsed = JSON.parse(raw) as GoogleErrorBody;
 
-	return score;
-}
-
-export async function fetchAndFilterModels(apiKey: string): Promise<ModelInfo[]> {
-	const res = await fetch(`${API_BASE}/models?pageSize=100`, {
-		headers: { 'x-goog-api-key': apiKey },
-	});
-
-	if (!res.ok) {
-		throw new Error(`Failed to fetch models (HTTP ${res.status})`);
+			message = parsed.error?.message?.trim() ?? '';
+			status = parsed.error?.status?.trim() ?? '';
+			reason = parsed.error?.details?.find((d) => typeof d.reason === 'string')?.reason ?? '';
+		} catch {
+			message = raw.slice(0, 140);
+		}
 	}
 
-	const data = (await res.json()) as {
-		models?: {
-			name?: string;
-			displayName?: string;
-			supportedGenerationMethods?: string[];
-		}[];
-	};
+	const tag = reason || status;
+	const prefix = tag ? `HTTP ${res.status} ${tag}` : `HTTP ${res.status}`;
+	const detail = message ? `${prefix}: ${message}` : prefix;
+	const lowered = detail.toLowerCase();
+	const fatal =
+		res.status === 401 ||
+		res.status === 403 ||
+		lowered.includes('api_key_invalid') ||
+		lowered.includes('api key not valid') ||
+		lowered.includes('user location is not supported') ||
+		lowered.includes('permission_denied');
+
+	return { detail, fatal };
+}
+
+type RawModel = {
+	name?: string;
+	displayName?: string;
+	supportedGenerationMethods?: string[];
+};
+
+async function fetchWithTimeout(
+	url: string,
+	init: RequestInit,
+	timeoutMs: number,
+): Promise<Response> {
+	if (typeof AbortController === 'undefined') {
+		return fetch(url, init);
+	}
+
+	const controller = new AbortController();
+	const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+	try {
+		return await fetch(url, { ...init, signal: controller.signal });
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+function isAbortError(error: unknown): boolean {
+	return error instanceof Error && (error.name === 'AbortError' || error.message.toLowerCase().includes('abort'));
+}
+
+function buildThinkingConfig(shortId: string): Record<string, unknown> | undefined {
+	if (!settings.fastMode) return undefined;
+
+	const version = extractVersion(shortId);
+
+	if (version === null) return undefined;
+	if (version >= 3) return { thinkingLevel: 'LOW' };
+
+	if (version >= 2.5) {
+		const id = shortId.toLowerCase();
+
+		if (id.includes('pro')) return { thinkingBudget: 128 };
+		if (id.includes('flash')) return { thinkingBudget: 0 };
+	}
+
+	return undefined;
+}
+
+function isThinkingConfigError(detail: string): boolean {
+	const lowered = detail.toLowerCase();
+
+	return (
+		lowered.includes('thinking') &&
+		(lowered.includes('budget') ||
+			lowered.includes('level') ||
+			lowered.includes('config') ||
+			lowered.includes('not supported') ||
+			lowered.includes('invalid'))
+	);
+}
+
+export async function fetchAndFilterModels(
+	rawApiKey: string,
+	options?: { resetCooldowns?: boolean },
+): Promise<ModelInfo[]> {
+	const apiKey = cleanApiKey(rawApiKey);
+	const apiBase = getApiBase();
+	const rawModels: RawModel[] = [];
+	let pageToken: string | undefined;
+
+	for (let page = 0; page < MAX_MODEL_PAGES; page++) {
+		const query = pageToken
+			? `pageSize=100&pageToken=${encodeURIComponent(pageToken)}`
+			: 'pageSize=100';
+
+		const res = await fetchWithTimeout(
+			`${apiBase}/models?${query}`,
+			{
+				headers: { 'x-goog-api-key': apiKey },
+			},
+			15_000,
+		);
+
+		if (!res.ok) {
+			const { detail } = await readApiError(res);
+
+			throw new Error(`Failed to fetch models (${detail})`);
+		}
+
+		const data = (await res.json()) as {
+			models?: RawModel[];
+			nextPageToken?: string;
+		};
+
+		if (Array.isArray(data.models)) {
+			rawModels.push(...data.models);
+		}
+
+		if (!data.nextPageToken) break;
+
+		pageToken = data.nextPageToken;
+	}
 
 	const excluded = settings.excludedKeywords
 		.split(',')
 		.map((kw) => kw.trim().toLowerCase())
 		.filter(Boolean);
 
-	const filtered: ModelInfo[] = (data.models ?? [])
+	const seen = new Set<string>();
+	const filtered = rawModels
 		.filter((m) => {
 			if (!m.supportedGenerationMethods?.includes('generateContent')) return false;
 
@@ -100,11 +364,25 @@ export async function fetchAndFilterModels(apiKey: string): Promise<ModelInfo[]>
 				displayName: m.displayName || shortId,
 			};
 		})
-		.sort((a, b) => scoreModel(b.shortId) - scoreModel(a.shortId));
+		.filter((m) => {
+			if (!m.shortId || seen.has(m.shortId)) return false;
 
-	saveCachedModels(filtered);
+			seen.add(m.shortId);
 
-	return filtered;
+			return true;
+		});
+
+	const ranked = rankModels(filtered);
+
+	if (options?.resetCooldowns) {
+		for (const key of Object.keys(cooldownMap)) {
+			delete cooldownMap[key];
+		}
+	}
+
+	saveCachedModels(ranked);
+
+	return ranked;
 }
 
 async function getAvailableModelPool(apiKey: string): Promise<ModelInfo[]> {
@@ -112,25 +390,30 @@ async function getAvailableModelPool(apiKey: string): Promise<ModelInfo[]> {
 	const updatedAt = getBucket().get<number>(MODELS_UPDATED_KEY, 0);
 	const stale = Date.now() - updatedAt > CACHE_TTL_MS;
 
-	if (!pool.length || (settings.autoRefreshModels && stale)) {
-		try {
-			pool = await fetchAndFilterModels(apiKey);
-		} catch (error) {
-			if (!pool.length) throw error;
-		}
+	if (!pool.length) {
+		pool = await fetchAndFilterModels(apiKey);
+	} else if (settings.autoRefreshModels && stale) {
+		void fetchAndFilterModels(apiKey).catch(() => undefined);
 	}
 
 	if (!pool.length) {
 		throw new Error('No suitable Gemini models left after filtering.');
 	}
 
+	const disabledSet = new Set(settings.disabledModels ?? []);
+	const enabled = pool.filter((model) => !disabledSet.has(model.shortId));
+
+	if (!enabled.length) {
+		throw new Error(messages.ALL_MODELS_DISABLED);
+	}
+
 	const now = Date.now();
-	const ready = pool.filter(
+	const ready = enabled.filter(
 		(model) => !cooldownMap[model.shortId] || cooldownMap[model.shortId] <= now,
 	);
 
 	if (!ready.length) {
-		const earliest = [...pool].sort(
+		const earliest = [...enabled].sort(
 			(a, b) => (cooldownMap[a.shortId] || 0) - (cooldownMap[b.shortId] || 0),
 		)[0];
 
@@ -142,13 +425,46 @@ async function getAvailableModelPool(apiKey: string): Promise<ModelInfo[]> {
 	return ready;
 }
 
+async function requestGenerateContent(
+	apiBase: string,
+	apiKey: string,
+	shortId: string,
+	prompt: string,
+	thinkingConfig?: Record<string, unknown>,
+): Promise<Response> {
+	const generationConfig: Record<string, unknown> = { temperature: 0.15 };
+
+	if (thinkingConfig) {
+		generationConfig.thinkingConfig = thinkingConfig;
+	}
+
+	const timeoutMs = settings.fastMode ? REQUEST_TIMEOUT_MS : 30_000;
+
+	return fetchWithTimeout(
+		`${apiBase}/models/${shortId}:generateContent`,
+		{
+			method: 'POST',
+			headers: {
+				'Content-Type': 'application/json',
+				'x-goog-api-key': apiKey,
+			},
+			body: JSON.stringify({
+				contents: [{ parts: [{ text: prompt }] }],
+				generationConfig,
+			}),
+		},
+		timeoutMs,
+	);
+}
+
 export async function translateWithAutoQuota(text: string): Promise<TranslationResult> {
-	const apiKey = settings.apiKey.trim();
+	const apiKey = cleanApiKey(settings.apiKey);
 
 	if (!apiKey) {
 		throw new Error('Gemini API Key is not set in plugin settings.');
 	}
 
+	const apiBase = getApiBase();
 	const targetLang = settings.targetLang.trim() || 'Russian';
 	const prompt = `${settings.customPrompt}\nTarget language: ${targetLang}\n\nText:\n${text}`;
 	const pool = await getAvailableModelPool(apiKey);
@@ -158,21 +474,8 @@ export async function translateWithAutoQuota(text: string): Promise<TranslationR
 
 	for (const model of pool) {
 		try {
-			const res = await fetch(`${API_BASE}/models/${model.shortId}:generateContent`, {
-				method: 'POST',
-				headers: {
-					'Content-Type': 'application/json',
-					'x-goog-api-key': apiKey,
-				},
-				body: JSON.stringify({
-					contents: [{ parts: [{ text: prompt }] }],
-					generationConfig: { temperature: 0.15 },
-				}),
-			});
-
-			if (res.status === 401 || res.status === 403) {
-				throw new Error(`Invalid API key or no access (HTTP ${res.status})`);
-			}
+			const thinkingConfig = buildThinkingConfig(model.shortId);
+			let res = await requestGenerateContent(apiBase, apiKey, model.shortId, prompt, thinkingConfig);
 
 			if (res.status === 429 || res.status === 503) {
 				const errBody = (await res.text()).toLowerCase();
@@ -184,18 +487,33 @@ export async function translateWithAutoQuota(text: string): Promise<TranslationR
 			}
 
 			if (!res.ok) {
-				const errText = await res.text();
+				let { detail, fatal } = await readApiError(res);
 
-				cooldownMap[model.shortId] = Date.now() + 10 * 60 * 1000;
-				lastError = `${model.shortId}: HTTP ${res.status} (${errText.slice(0, 80)})`;
-				continue;
+				if (res.status === 400 && thinkingConfig && isThinkingConfigError(detail)) {
+					res = await requestGenerateContent(apiBase, apiKey, model.shortId, prompt);
+
+					if (!res.ok) {
+						({ detail, fatal } = await readApiError(res));
+					}
+				}
+
+				if (!res.ok) {
+					if (fatal) {
+						throw new Error(detail);
+					}
+
+					cooldownMap[model.shortId] = Date.now() + 10 * 60 * 1000;
+					lastError = `${model.shortId}: ${detail}`;
+					continue;
+				}
 			}
 
 			const data = (await res.json()) as {
-				candidates?: { content?: { parts?: { text?: string }[] } }[];
+				candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[];
 			};
 			const parts = data.candidates?.[0]?.content?.parts ?? [];
 			const translated = parts
+				.filter((part) => !part.thought)
 				.map((part) => part.text ?? '')
 				.join('')
 				.trim();
@@ -207,8 +525,14 @@ export async function translateWithAutoQuota(text: string): Promise<TranslationR
 
 			return { translated, usedModel: model.shortId, targetLang };
 		} catch (error) {
-			if (error instanceof Error && error.message.startsWith('Invalid API key')) {
+			if (error instanceof Error && error.message.startsWith('HTTP ')) {
 				throw error;
+			}
+
+			if (isAbortError(error)) {
+				cooldownMap[model.shortId] = Date.now() + 60 * 1000;
+				lastError = `${model.shortId}: timeout`;
+				continue;
 			}
 
 			lastError = error instanceof Error ? error.message : String(error);
@@ -220,5 +544,5 @@ export async function translateWithAutoQuota(text: string): Promise<TranslationR
 		}
 	}
 
-	throw new Error(`All available models failed or hit quota. Last error: ${lastError}`);
+	throw new Error(`All enabled models failed or hit quota. Last error: ${lastError}`);
 }

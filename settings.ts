@@ -6,6 +6,11 @@ export default defineSettings({
 		default: '',
 		hidden: true,
 	}),
+	apiBaseUrl: setting.string({
+		displayAs: 'url',
+		default: '',
+		hidden: true,
+	}),
 	targetLang: setting.string({
 		default: 'Russian',
 		hidden: true,
@@ -20,10 +25,19 @@ export default defineSettings({
 		},
 	}),
 	excludedKeywords: setting.string({
-		default: 'hydrogen, embedding, imagen, veo, tts, audio, robotics, computer-use, aqa',
+		default: 'hydrogen, embedding, imagen, image, veo, tts, audio, robotics, computer-use, aqa',
+		hidden: true,
+	}),
+	disabledModels: setting.array({
+		of: setting.string(),
+		default: [],
 		hidden: true,
 	}),
 	autoRefreshModels: setting.boolean({
+		default: true,
+		hidden: true,
+	}),
+	fastMode: setting.boolean({
 		default: true,
 		hidden: true,
 	}),
