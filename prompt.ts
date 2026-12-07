@@ -1,0 +1,308 @@
+/*
+ * Vencord, a Discord client mod
+ * Copyright (c) 2026 Vendicated and contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+export const MAX_TRANSLATION_CACHE = 150;
+export const BATCH_MAX_ITEMS = 15;
+export const BATCH_MAX_CHARS = 4200;
+
+export const QUICK_LANGUAGES = [
+    { value: "Русский", label: "Русский" },
+    { value: "English", label: "English" },
+    { value: "Українська", label: "Українська" },
+    { value: "Deutsch", label: "Deutsch" },
+    { value: "Español", label: "Español" },
+    { value: "日本語", label: "日本語" }
+] as const;
+
+export const SHORT_LANGUAGES = [
+    { value: "Русский", label: "RU" },
+    { value: "English", label: "EN" },
+    { value: "Українська", label: "UK" },
+    { value: "Deutsch", label: "DE" },
+    { value: "Español", label: "ES" },
+    { value: "日本語", label: "JP" }
+] as const;
+
+export const DEFAULT_CUSTOM_PROMPT =
+    "Translate the Discord chat message accurately preserving tone, slang, humor, and formatting. Adapt naturally for a native speaker. Return ONLY the translated text without quotes, prefixes, or explanations.";
+
+export const PROMPT_PRESETS = [
+    {
+        key: "standard",
+        label: "Стандартный",
+        prompt: DEFAULT_CUSTOM_PROMPT
+    },
+    {
+        key: "casual",
+        label: "Живой / сленг",
+        prompt:
+            "Translate the message into natural, casual everyday language keeping Discord slang, irony, lowercase vibe, and emojis. Return ONLY the translated text."
+    },
+    {
+        key: "formal",
+        label: "Деловой",
+        prompt:
+            "Translate the message cleanly in a clear, polite, and natural style preserving formatting. Return ONLY the translated text."
+    },
+    {
+        key: "concise",
+        label: "Краткий",
+        prompt:
+            "Translate the message concisely and clearly, keeping the exact meaning without filler. Return ONLY the translated text."
+    }
+] as const;
+
+export interface CachedTranslationEntry {
+    translated: string;
+    usedModel: string;
+    targetLang: string;
+}
+
+export interface PreparedBatchItem {
+    id: string;
+    text: string;
+    cacheKey: string;
+    masked: string;
+    tokens: string[];
+}
+
+const translationCache = new Map<string, CachedTranslationEntry>();
+const cacheListeners = new Set<() => void>();
+
+function notifyCacheState() {
+    for (const cb of cacheListeners) {
+        cb();
+    }
+}
+
+export function subscribeCacheState(cb: () => void): () => void {
+    cacheListeners.add(cb);
+    return () => {
+        cacheListeners.delete(cb);
+    };
+}
+
+export function getCacheSize(): number {
+    return translationCache.size;
+}
+
+export function clearTranslationCache(): void {
+    if (translationCache.size === 0) return;
+    translationCache.clear();
+    notifyCacheState();
+}
+
+export function getCachedTranslation(key: string): CachedTranslationEntry | undefined {
+    const hit = translationCache.get(key);
+    if (!hit) return undefined;
+
+    translationCache.delete(key);
+    translationCache.set(key, hit);
+    return hit;
+}
+
+export function setCachedTranslation(
+    key: string,
+    value: CachedTranslationEntry,
+    maxEntries = MAX_TRANSLATION_CACHE
+): void {
+    if (translationCache.has(key)) {
+        translationCache.delete(key);
+    } else if (translationCache.size >= maxEntries) {
+        const oldestKey = translationCache.keys().next().value;
+        if (oldestKey !== undefined) {
+            translationCache.delete(oldestKey);
+        }
+    }
+
+    translationCache.set(key, value);
+    notifyCacheState();
+}
+
+export function buildGlossaryRules(rawGlossary: string, sourceText: string): string {
+    if (!rawGlossary.trim()) return "";
+
+    const textLower = sourceText.toLowerCase();
+    const rules: string[] = [];
+
+    for (const line of rawGlossary.split(/\r?\n/)) {
+        const entry = line.trim();
+        if (!entry || entry.startsWith("#") || entry.startsWith("//")) continue;
+
+        const mapMatch = /^(.+?)\s*(?:=|->|=>)\s*(.+)$/.exec(entry);
+        if (mapMatch) {
+            const source = mapMatch[1].trim();
+            const target = mapMatch[2].trim();
+            if (source && target && textLower.includes(source.toLowerCase())) {
+                rules.push(`- Translate "${source}" as "${target}"`);
+            }
+        } else if (textLower.includes(entry.toLowerCase())) {
+            rules.push(`- Keep "${entry}" untranslated`);
+        }
+
+        if (rules.length >= 12) break;
+    }
+
+    return rules.length > 0 ? `\nGlossary rules:\n${rules.join("\n")}` : "";
+}
+
+export function buildTranslationCacheKey(
+    targetLang: string,
+    customPrompt: string,
+    glossaryBlock: string,
+    contextBlock: string,
+    text: string
+): string {
+    return `${targetLang}\0${customPrompt}\0${glossaryBlock}\0${contextBlock}\0${text}`;
+}
+
+export function buildSingleTranslationPrompt(params: {
+    customPrompt: string;
+    targetLang: string;
+    masked: string;
+    hasPlaceholders: boolean;
+    glossaryBlock: string;
+    contextLines?: readonly string[];
+}): { prompt: string; contextBlock: string; } {
+    const contextLines = params.contextLines?.length ? params.contextLines.slice(-3) : [];
+    const contextBlock = contextLines.length > 0
+        ? `\nPrevious chat messages (CONTEXT ONLY — DO NOT translate them, use only to understand slang/references):\n${contextLines.join("\n")}`
+        : "";
+    const placeholderRule = params.hasPlaceholders
+        ? "\nKeep placeholders like [[T0]], [[T1]] strictly unchanged."
+        : "";
+    const contextRule = contextBlock
+        ? "\nReturn ONLY the translation of the Target Text below."
+        : "";
+    const basePrompt = params.customPrompt.trim() || DEFAULT_CUSTOM_PROMPT;
+    const prompt = `${basePrompt}${placeholderRule}${params.glossaryBlock}${contextBlock}${contextRule}\nTarget language: ${params.targetLang}\n\nTarget Text:\n${params.masked}`;
+
+    return { prompt, contextBlock };
+}
+
+export function buildBatchTranslationPrompt(params: {
+    customPrompt: string;
+    targetLang: string;
+    chunk: readonly PreparedBatchItem[];
+    rawGlossary: string;
+}): string {
+    const payload: Record<string, string> = {};
+    let hasPlaceholders = false;
+
+    for (let i = 0; i < params.chunk.length; i++) {
+        payload[String(i)] = params.chunk[i].masked;
+        if (params.chunk[i].tokens.length > 0) hasPlaceholders = true;
+    }
+
+    const glossaryBlock = buildGlossaryRules(
+        params.rawGlossary,
+        params.chunk.map(item => item.text).join("\n")
+    );
+    const placeholderRule = hasPlaceholders
+        ? "Keep placeholders like [[T0]], [[T1]] strictly unchanged."
+        : "";
+    const basePrompt = params.customPrompt.trim() || DEFAULT_CUSTOM_PROMPT;
+
+    return [
+        basePrompt,
+        `Translate EVERY value in the JSON object below into ${params.targetLang}.`,
+        "Messages are ordered chronologically; use neighboring messages as context for slang or short replies, but translate each key independently.",
+        'Return ONLY a valid JSON object with the exact same numeric string keys ("0", "1", ...) mapped to the translated strings. No markdown or extra text.',
+        placeholderRule,
+        glossaryBlock.trim(),
+        "",
+        JSON.stringify(payload)
+    ]
+        .filter(Boolean)
+        .join("\n");
+}
+
+export function parseBatchJson(raw: string): Record<string, string> | null {
+    let cleaned = raw.trim();
+
+    if (cleaned.startsWith("```")) {
+        cleaned = cleaned
+            .replace(/^```(?:json)?\s*/i, "")
+            .replace(/\s*```$/, "")
+            .trim();
+    }
+
+    const tryParse = (candidate: string): unknown => {
+        try {
+            return JSON.parse(candidate);
+        } catch {
+            return null;
+        }
+    };
+
+    let parsed = tryParse(cleaned);
+
+    if (!parsed) {
+        const firstBrace = cleaned.indexOf("{");
+        const lastBrace = cleaned.lastIndexOf("}");
+        if (firstBrace !== -1 && lastBrace > firstBrace) {
+            parsed = tryParse(cleaned.slice(firstBrace, lastBrace + 1));
+        }
+    }
+
+    if (!parsed) {
+        const firstBracket = cleaned.indexOf("[");
+        const lastBracket = cleaned.lastIndexOf("]");
+        if (firstBracket !== -1 && lastBracket > firstBracket) {
+            parsed = tryParse(cleaned.slice(firstBracket, lastBracket + 1));
+        }
+    }
+
+    if (!parsed || typeof parsed !== "object") return null;
+
+    const mapped: Record<string, string> = {};
+
+    if (Array.isArray(parsed)) {
+        for (let i = 0; i < parsed.length; i++) {
+            const val = parsed[i];
+            if (typeof val === "string" && val.trim()) {
+                mapped[String(i)] = val.trim();
+            }
+        }
+    } else {
+        for (const [key, val] of Object.entries(parsed as Record<string, unknown>)) {
+            if (typeof val === "string" && val.trim()) {
+                mapped[key] = val.trim();
+            }
+        }
+    }
+
+    return Object.keys(mapped).length > 0 ? mapped : null;
+}
+
+export function chunkBatchItems(
+    items: readonly PreparedBatchItem[],
+    maxItems = BATCH_MAX_ITEMS,
+    maxChars = BATCH_MAX_CHARS
+): PreparedBatchItem[][] {
+    const chunks: PreparedBatchItem[][] = [];
+    let current: PreparedBatchItem[] = [];
+    let currentChars = 0;
+
+    for (const item of items) {
+        const itemChars = item.masked.length + 12;
+
+        if (
+            current.length > 0
+            && (current.length >= maxItems || currentChars + itemChars > maxChars)
+        ) {
+            chunks.push(current);
+            current = [];
+            currentChars = 0;
+        }
+
+        current.push(item);
+        currentChars += itemChars;
+    }
+
+    if (current.length > 0) chunks.push(current);
+    return chunks;
+}

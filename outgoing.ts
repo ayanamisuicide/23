@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+import type { Message } from "@vencord/discord-types";
+
 const PROTECTED_TOKEN_RE =
     /```[\s\S]*?```|`[^`\n]+`|<a?:[\w~]+:\d{15,22}>|<(?:@!?|@&|#|t:|\/[\w -]+:)\d{1,22}(?::[tTdDfFR])?>|https?:\/\/[^\s<>()]+/g;
 
@@ -42,10 +44,19 @@ const PREFIX_LANG_MAP: Readonly<Record<string, string>> = {
 const RAW_PREFIX_RE = /^!(?:raw)?\s+([\s\S]+)$/i;
 const LANG_PREFIX_RE = /^!([a-z]{2,4})\s+([\s\S]+)$/i;
 
+const MAX_EMBEDS = 3;
+const MAX_FIELDS_PER_EMBED = 8;
+const MAX_EMBED_CHARS = 3200;
+
 export interface ProtectedText {
     masked: string;
     tokens: string[];
     hasTranslatable: boolean;
+}
+
+export interface ExtractedMessage {
+    text: string;
+    isEmbedOnly: boolean;
 }
 
 export interface OutgoingParseOptions {
@@ -100,10 +111,10 @@ export function isAlreadyInTargetScript(text: string, targetLang: string): boole
     const lang = targetLang.trim().toLowerCase();
 
     if (
-        lang.includes("russian") ||
-        lang.includes("рус") ||
-        lang.includes("ukrainian") ||
-        lang.includes("укр")
+        lang.includes("russian")
+        || lang.includes("рус")
+        || lang.includes("ukrainian")
+        || lang.includes("укр")
     ) {
         const cyrillic = plain.match(CYRILLIC_RE)?.length ?? 0;
         return cyrillic / letters.length >= 0.8;
@@ -129,6 +140,96 @@ export function isAlreadyInTargetScript(text: string, targetLang: string): boole
     }
 
     return false;
+}
+
+export function resolveTargetLanguage(
+    text: string,
+    opts: {
+        targetLang: string;
+        secondaryLang: string;
+        smartTwoWay: boolean;
+        explicitTargetLang?: string;
+        disableTwoWay?: boolean;
+    }
+): string {
+    const explicit = opts.explicitTargetLang?.trim();
+    if (explicit) return explicit;
+
+    const primary = opts.targetLang.trim() || "русский";
+    const secondary = opts.secondaryLang.trim();
+
+    if (
+        !opts.disableTwoWay
+        && opts.smartTwoWay
+        && secondary
+        && secondary.toLowerCase() !== primary.toLowerCase()
+        && isAlreadyInTargetScript(text, primary)
+    ) {
+        return secondary;
+    }
+
+    return primary;
+}
+
+export function extractEmbedText(embeds?: readonly any[]): string {
+    if (!Array.isArray(embeds) || embeds.length === 0) return "";
+
+    const blocks: string[] = [];
+
+    for (const embed of embeds.slice(0, MAX_EMBEDS)) {
+        if (!embed || typeof embed !== "object") continue;
+
+        const lines: string[] = [];
+        const title = String(embed.rawTitle ?? embed.title ?? "").trim();
+        const description = String(embed.rawDescription ?? embed.description ?? "").trim();
+
+        if (title) lines.push(title);
+        if (description) lines.push(description);
+
+        if (Array.isArray(embed.fields)) {
+            for (const field of embed.fields.slice(0, MAX_FIELDS_PER_EMBED)) {
+                const name = String(field?.rawName ?? field?.name ?? "").trim();
+                const value = String(field?.rawValue ?? field?.value ?? "").trim();
+
+                if (name && value) lines.push(`${name}: ${value}`);
+                else if (value) lines.push(value);
+                else if (name) lines.push(name);
+            }
+        }
+
+        const footer = String(embed.footer?.text ?? "").trim();
+        if (footer && lines.length === 0) {
+            lines.push(footer);
+        }
+
+        if (lines.length > 0) {
+            blocks.push(lines.join("\n"));
+        }
+    }
+
+    const joined = blocks.join("\n\n").trim();
+    return joined.length > MAX_EMBED_CHARS ? `${joined.slice(0, MAX_EMBED_CHARS)}…` : joined;
+}
+
+export function extractMessageText(message?: Partial<Message> | null): ExtractedMessage {
+    if (!message) return { text: "", isEmbedOnly: false };
+
+    const rawContent = (
+        message.content
+        || message.messageSnapshots?.[0]?.message?.content
+        || ""
+    ).trim();
+
+    if (rawContent && hasTranslatableText(rawContent)) {
+        return { text: rawContent, isEmbedOnly: false };
+    }
+
+    const embedText = extractEmbedText(message.embeds);
+    if (embedText && hasTranslatableText(embedText)) {
+        return { text: embedText, isEmbedOnly: true };
+    }
+
+    return { text: "", isEmbedOnly: false };
 }
 
 export function parseOutgoingMessage(

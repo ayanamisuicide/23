@@ -13,6 +13,23 @@ export interface NativeHttpResult {
     body: string;
 }
 
+function resolveApiBase(apiBaseUrl?: string): string {
+    const trimmed = (apiBaseUrl ?? "").trim().replace(/\/+$/, "");
+    if (trimmed && /^https?:\/\//i.test(trimmed)) {
+        return trimmed;
+    }
+
+    return GEMINI_API_BASE;
+}
+
+function resolveTimeoutMs(timeoutMs: number | undefined, fallbackMs: number): number {
+    if (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs)) {
+        return fallbackMs;
+    }
+
+    return Math.min(60_000, Math.max(5_000, Math.round(timeoutMs)));
+}
+
 function formatNetworkError(err: unknown): string {
     if (err instanceof Error) {
         if (err.name === "AbortError") {
@@ -68,14 +85,21 @@ async function fetchWithRetry(url: string, init: RequestInit, timeoutMs: number,
     return { status: -1, body: "Неизвестная ошибка сети" };
 }
 
-export async function listModels(_: IpcMainInvokeEvent, apiKey: string, pageToken?: string): Promise<NativeHttpResult> {
+export async function listModels(
+    _: IpcMainInvokeEvent,
+    apiKey: string,
+    pageToken?: string,
+    apiBaseUrl?: string
+): Promise<NativeHttpResult> {
     const params = new URLSearchParams({ pageSize: "1000" });
     if (pageToken) {
         params.set("pageToken", pageToken);
     }
 
+    const base = resolveApiBase(apiBaseUrl);
+
     return fetchWithRetry(
-        `${GEMINI_API_BASE}/models?${params.toString()}`,
+        `${base}/models?${params.toString()}`,
         {
             method: "GET",
             headers: { "x-goog-api-key": apiKey }
@@ -85,11 +109,20 @@ export async function listModels(_: IpcMainInvokeEvent, apiKey: string, pageToke
     );
 }
 
-export async function generateContent(_: IpcMainInvokeEvent, apiKey: string, model: string, payload: string): Promise<NativeHttpResult> {
+export async function generateContent(
+    _: IpcMainInvokeEvent,
+    apiKey: string,
+    model: string,
+    payload: string,
+    apiBaseUrl?: string,
+    timeoutMs?: number
+): Promise<NativeHttpResult> {
     const encodedModel = encodeURIComponent(model);
+    const base = resolveApiBase(apiBaseUrl);
+    const effectiveTimeout = resolveTimeoutMs(timeoutMs, 30_000);
 
     return fetchWithRetry(
-        `${GEMINI_API_BASE}/models/${encodedModel}:generateContent`,
+        `${base}/models/${encodedModel}:generateContent`,
         {
             method: "POST",
             headers: {
@@ -98,7 +131,7 @@ export async function generateContent(_: IpcMainInvokeEvent, apiKey: string, mod
             },
             body: payload
         },
-        30_000,
-        1
+        effectiveTimeout,
+        effectiveTimeout <= 12_000 ? 0 : 1
     );
 }

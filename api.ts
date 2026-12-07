@@ -7,11 +7,12 @@
 import { PluginNative } from "@utils/types";
 
 import type { NativeHttpResult } from "./native";
-import { protectDiscordTokens, restoreDiscordTokens } from "./outgoing";
 
-const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta";
+export const DEFAULT_GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta";
 const MAX_MODEL_PAGES = 10;
 const EXCLUDED_MODEL_RE = /(?:^|-)(?:tts|image|imagen|veo|lyria|embedding|aqa|robotics|transcribe|audio|live|computer-use|deep-research|hydrogen)(?:-|$)/i;
+
+export type ModelTier = "pro" | "flash" | "lite" | "gemma" | "other";
 
 export interface GeminiModel {
     id: string;
@@ -29,8 +30,8 @@ export interface GeminiApiError {
     isDailyLimit?: boolean;
 }
 
-export type TranslateResult =
-    | { ok: true; text: string; }
+export type GenerateTextResult =
+    | { ok: true; text: string; latencyMs: number; }
     | { ok: false; error: GeminiApiError; };
 
 export type ModelCheckStatus = "ok" | "no_quota" | "rate_limited" | "error";
@@ -49,6 +50,19 @@ const modelCooldowns = new Map<string, Map<string, number>>();
 const stateListeners = new Set<() => void>();
 const emptyChecksMap: ReadonlyMap<string, ModelCheckResult> = new Map();
 
+export function cleanApiKey(raw: string): string {
+    return raw.trim().replace(/^["']+|["']+$/g, "");
+}
+
+export function normalizeApiBaseUrl(raw?: string): string {
+    const trimmed = (raw ?? "").trim().replace(/\/+$/, "");
+    return trimmed && /^https?:\/\//i.test(trimmed) ? trimmed : DEFAULT_GEMINI_API_BASE;
+}
+
+function getCacheScopeKey(apiKey: string, apiBaseUrl?: string): string {
+    return `${cleanApiKey(apiKey)}\0${normalizeApiBaseUrl(apiBaseUrl)}`;
+}
+
 export function notifyModelState() {
     for (const cb of stateListeners) {
         cb();
@@ -66,8 +80,17 @@ export function isTextChatModel(modelId: string): boolean {
     return !EXCLUDED_MODEL_RE.test(modelId);
 }
 
+export function getModelTier(modelId: string): ModelTier {
+    const lower = modelId.toLowerCase();
+    if (lower.startsWith("gemma-")) return "gemma";
+    if (/(?:^|-)lite(?:-|$)|flash-8b/.test(lower)) return "lite";
+    if (/(?:^|-)(?:pro|ultra)(?:-|$)/.test(lower)) return "pro";
+    if (/(?:^|-)flash(?:-|$)/.test(lower)) return "flash";
+    return "other";
+}
+
 export function getKeyFingerprint(apiKey: string): string {
-    const trimmed = apiKey.trim();
+    const trimmed = cleanApiKey(apiKey);
     if (!trimmed) return "";
 
     let hash = 2166136261;
@@ -136,12 +159,35 @@ export function sortModelIdsByPower(ids: string[]): string[] {
     );
 }
 
-export function getCachedModels(apiKey: string): GeminiModel[] | undefined {
-    return modelsCache.get(apiKey.trim());
+export function buildThinkingConfig(modelId: string, fastMode: boolean): Record<string, unknown> | undefined {
+    if (!fastMode) return undefined;
+
+    const id = modelId.toLowerCase();
+    if (id === "gemini-flash-latest") return { thinkingLevel: "LOW" };
+    if (id === "gemini-flash-lite-latest") return { thinkingLevel: "MINIMAL" };
+
+    const verMatch = /gemini-(\d+(?:\.\d+)?)/.exec(id);
+    if (!verMatch) return undefined;
+
+    const version = parseFloat(verMatch[1]);
+    if (version >= 3) {
+        return { thinkingLevel: id.includes("lite") ? "MINIMAL" : "LOW" };
+    }
+
+    if (version >= 2.5) {
+        if (id.includes("pro")) return { thinkingBudget: 128 };
+        if (id.includes("flash")) return { thinkingBudget: 0 };
+    }
+
+    return undefined;
+}
+
+export function getCachedModels(apiKey: string, apiBaseUrl?: string): GeminiModel[] | undefined {
+    return modelsCache.get(getCacheScopeKey(apiKey, apiBaseUrl));
 }
 
 export function getModelChecks(apiKey: string): ReadonlyMap<string, ModelCheckResult> {
-    return modelChecksCache.get(apiKey.trim()) ?? emptyChecksMap;
+    return modelChecksCache.get(cleanApiKey(apiKey)) ?? emptyChecksMap;
 }
 
 function setModelCooldownInternal(trimmedKey: string, normalizedId: string, untilMs: number) {
@@ -162,14 +208,14 @@ function setModelCooldownInternal(trimmedKey: string, normalizedId: string, unti
 }
 
 export function setModelCooldown(apiKey: string, modelId: string, untilMs: number) {
-    const trimmedKey = apiKey.trim();
+    const trimmedKey = cleanApiKey(apiKey);
     const normalizedId = modelId.trim().replace(/^models\//, "");
     setModelCooldownInternal(trimmedKey, normalizedId, untilMs);
     notifyModelState();
 }
 
 export function getModelCooldownRemainingMs(apiKey: string, modelId: string, now = Date.now()): number {
-    const trimmedKey = apiKey.trim();
+    const trimmedKey = cleanApiKey(apiKey);
     const normalizedId = modelId.trim().replace(/^models\//, "");
     const until = modelCooldowns.get(trimmedKey)?.get(normalizedId);
     if (until === undefined) return 0;
@@ -178,13 +224,13 @@ export function getModelCooldownRemainingMs(apiKey: string, modelId: string, now
 }
 
 export function clearTemporaryCooldowns(apiKey: string) {
-    const trimmedKey = apiKey.trim();
+    const trimmedKey = cleanApiKey(apiKey);
     const map = modelCooldowns.get(trimmedKey);
-    if (!map) return;
-
-    for (const [modelId, until] of map.entries()) {
-        if (Number.isFinite(until)) {
-            map.delete(modelId);
+    if (map) {
+        for (const [modelId, until] of map.entries()) {
+            if (Number.isFinite(until)) {
+                map.delete(modelId);
+            }
         }
     }
 
@@ -201,14 +247,14 @@ export function clearTemporaryCooldowns(apiKey: string) {
 }
 
 export function clearAllCooldowns(apiKey: string) {
-    const trimmedKey = apiKey.trim();
+    const trimmedKey = cleanApiKey(apiKey);
     modelCooldowns.delete(trimmedKey);
     modelChecksCache.delete(trimmedKey);
     notifyModelState();
 }
 
 export function hydrateModelChecks(apiKey: string, workingModels: string[], noQuotaModels: string[]) {
-    const trimmedKey = apiKey.trim();
+    const trimmedKey = cleanApiKey(apiKey);
     if (!trimmedKey) return;
 
     let checks = modelChecksCache.get(trimmedKey);
@@ -234,7 +280,7 @@ export function hydrateModelChecks(apiKey: string, workingModels: string[], noQu
 }
 
 export function recordModelCheck(apiKey: string, modelId: string, result: ModelCheckResult) {
-    const trimmedKey = apiKey.trim();
+    const trimmedKey = cleanApiKey(apiKey);
     const normalizedId = modelId.trim().replace(/^models\//, "");
     if (!trimmedKey || !normalizedId) return;
 
@@ -410,7 +456,7 @@ function parseApiError(status: number, body: string, model?: string): GeminiApiE
             return {
                 kind: "no_quota",
                 status,
-                message: `Нет квоты (limit: 0) для ${model ?? "этой модели"} на текущем тарифе. Выберите другую модель (например, Flash) или проверьте биллинг.`
+                message: `Нет квоты (limit: 0) для ${model ?? "этой модели"} на текущем тарифе.`
             };
         }
 
@@ -463,7 +509,7 @@ function parseApiError(status: number, body: string, model?: string): GeminiApiE
         return {
             kind: "not_found",
             status,
-            message: `Модель ${model ?? ""} не найдена (404). Выберите другую модель в настройках.`
+            message: `Модель ${model ?? ""} не найдена (404).`
         };
     }
 
@@ -476,10 +522,31 @@ function parseApiError(status: number, body: string, model?: string): GeminiApiE
     };
 }
 
-async function requestModelsPage(apiKey: string, pageToken?: string): Promise<NativeHttpResult> {
+async function fetchWebWithTimeout(url: string, init: RequestInit, timeoutMs: number): Promise<NativeHttpResult> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+        const res = await fetch(url, { ...init, signal: controller.signal });
+        return { status: res.status, body: await res.text() };
+    } catch (err) {
+        if (err instanceof Error && err.name === "AbortError") {
+            return { status: -1, body: "Превышено время ожидания ответа (таймаут)" };
+        }
+        return { status: -1, body: err instanceof Error ? err.message : String(err) };
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+async function requestModelsPage(
+    apiKey: string,
+    pageToken?: string,
+    apiBaseUrl?: string
+): Promise<NativeHttpResult> {
     const native = getNative();
     if (native) {
-        return native.listModels(apiKey, pageToken);
+        return native.listModels(apiKey, pageToken, apiBaseUrl);
     }
 
     const params = new URLSearchParams({ pageSize: "1000" });
@@ -487,53 +554,62 @@ async function requestModelsPage(apiKey: string, pageToken?: string): Promise<Na
         params.set("pageToken", pageToken);
     }
 
-    try {
-        const res = await fetch(`${GEMINI_API_BASE}/models?${params.toString()}`, {
+    const base = normalizeApiBaseUrl(apiBaseUrl);
+    return fetchWebWithTimeout(
+        `${base}/models?${params.toString()}`,
+        {
             method: "GET",
             headers: { "x-goog-api-key": apiKey }
-        });
-
-        return { status: res.status, body: await res.text() };
-    } catch (err) {
-        return { status: -1, body: String(err) };
-    }
+        },
+        15_000
+    );
 }
 
-async function requestGenerateContent(apiKey: string, model: string, payload: string): Promise<NativeHttpResult> {
+async function requestGenerateContent(
+    apiKey: string,
+    model: string,
+    payload: string,
+    apiBaseUrl?: string,
+    timeoutMs = 30_000
+): Promise<NativeHttpResult> {
     const native = getNative();
     if (native) {
-        return native.generateContent(apiKey, model, payload);
+        return native.generateContent(apiKey, model, payload, apiBaseUrl, timeoutMs);
     }
 
-    try {
-        const res = await fetch(`${GEMINI_API_BASE}/models/${encodeURIComponent(model)}:generateContent`, {
+    const base = normalizeApiBaseUrl(apiBaseUrl);
+    return fetchWebWithTimeout(
+        `${base}/models/${encodeURIComponent(model)}:generateContent`,
+        {
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
                 "x-goog-api-key": apiKey
             },
             body: payload
-        });
-
-        return { status: res.status, body: await res.text() };
-    } catch (err) {
-        return { status: -1, body: String(err) };
-    }
+        },
+        timeoutMs
+    );
 }
 
-export async function fetchAvailableModels(apiKey: string, force = false): Promise<GeminiModel[]> {
-    const trimmedKey = apiKey.trim();
+export async function fetchAvailableModels(
+    apiKey: string,
+    force = false,
+    apiBaseUrl?: string
+): Promise<GeminiModel[]> {
+    const trimmedKey = cleanApiKey(apiKey);
     if (!trimmedKey) return [];
 
-    if (!force && modelsCache.has(trimmedKey)) {
-        return modelsCache.get(trimmedKey)!;
+    const scopeKey = getCacheScopeKey(trimmedKey, apiBaseUrl);
+    if (!force && modelsCache.has(scopeKey)) {
+        return modelsCache.get(scopeKey)!;
     }
 
     const collected = new Map<string, GeminiModel>();
     let pageToken: string | undefined;
 
     for (let page = 0; page < MAX_MODEL_PAGES; page++) {
-        const { status, body } = await requestModelsPage(trimmedKey, pageToken);
+        const { status, body } = await requestModelsPage(trimmedKey, pageToken, apiBaseUrl);
         if (status < 200 || status >= 300) {
             throw new Error(parseApiError(status, body).message);
         }
@@ -572,13 +648,17 @@ export async function fetchAvailableModels(apiKey: string, force = false): Promi
         getModelRank(b.id) - getModelRank(a.id) || b.id.localeCompare(a.id, undefined, { numeric: true })
     );
 
-    modelsCache.set(trimmedKey, sorted);
+    modelsCache.set(scopeKey, sorted);
     notifyModelState();
     return sorted;
 }
 
-export async function testModel(apiKey: string, model: string): Promise<ModelCheckResult> {
-    const trimmedKey = apiKey.trim();
+export async function testModel(
+    apiKey: string,
+    model: string,
+    apiBaseUrl?: string
+): Promise<ModelCheckResult> {
+    const trimmedKey = cleanApiKey(apiKey);
     const normalizedModel = model.trim().replace(/^models\//, "");
 
     const payload = JSON.stringify({
@@ -589,7 +669,7 @@ export async function testModel(apiKey: string, model: string): Promise<ModelChe
         }
     });
 
-    const { status, body } = await requestGenerateContent(trimmedKey, normalizedModel, payload);
+    const { status, body } = await requestGenerateContent(trimmedKey, normalizedModel, payload, apiBaseUrl, 12_000);
     let result: ModelCheckResult;
 
     if (status >= 200 && status < 300) {
@@ -621,34 +701,47 @@ export async function testModel(apiKey: string, model: string): Promise<ModelChe
     return result;
 }
 
-export async function translateText(apiKey: string, model: string, targetLanguage: string, text: string): Promise<TranslateResult> {
-    const trimmedKey = apiKey.trim();
-    const normalizedModel = model.trim().replace(/^models\//, "");
-    const protectedText = protectDiscordTokens(text);
-    if (!protectedText.hasTranslatable) {
-        return { ok: true, text };
+export async function generateGeminiText(params: {
+    apiKey: string;
+    model: string;
+    prompt: string;
+    apiBaseUrl?: string;
+    fastMode?: boolean;
+    responseMimeType?: string;
+    timeoutMs?: number;
+    temperature?: number;
+}): Promise<GenerateTextResult> {
+    const trimmedKey = cleanApiKey(params.apiKey);
+    const normalizedModel = params.model.trim().replace(/^models\//, "");
+    const startedAt = Date.now();
+
+    const generationConfig: Record<string, unknown> = {
+        temperature: params.temperature ?? 0.3
+    };
+
+    const thinkingConfig = buildThinkingConfig(normalizedModel, Boolean(params.fastMode));
+    if (thinkingConfig) {
+        generationConfig.thinkingConfig = thinkingConfig;
     }
 
-    const placeholderRule = protectedText.tokens.length > 0
-        ? "\nПлейсхолдеры вида [[T0]], [[T1]] оставляй строго без изменений."
-        : "";
-
-    const prompt = `Переведи следующее сообщение из чата Discord на ${targetLanguage} язык.
-Сохраняй живой разговорный стиль, игровой/интернет-сленг, иронию и контекст переписки.
-Не переводи дословно как робот, адаптируй смысл так, чтобы он звучал естественно для носителя.${placeholderRule}
-Выдай ТОЛЬКО готовый перевод без кавычек, вступлений и комментариев.
-
-Текст:
-${protectedText.masked}`;
+    if (params.responseMimeType) {
+        generationConfig.responseMimeType = params.responseMimeType;
+    }
 
     const payload = JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-            temperature: 0.3
-        }
+        contents: [{ parts: [{ text: params.prompt }] }],
+        generationConfig
     });
 
-    const { status, body } = await requestGenerateContent(trimmedKey, normalizedModel, payload);
+    const timeoutMs = params.timeoutMs ?? (params.fastMode ? 12_000 : 30_000);
+    const { status, body } = await requestGenerateContent(
+        trimmedKey,
+        normalizedModel,
+        payload,
+        params.apiBaseUrl,
+        timeoutMs
+    );
+
     if (status < 200 || status >= 300) {
         const error = parseApiError(status, body, normalizedModel);
         if (error.kind === "no_quota") {
@@ -666,6 +759,8 @@ ${protectedText.masked}`;
             setModelCooldown(trimmedKey, normalizedModel, Date.now() + delayMs);
         } else if (error.kind === "not_found") {
             setModelCooldown(trimmedKey, normalizedModel, Number.POSITIVE_INFINITY);
+        } else if (error.kind === "network" && /таймаут/i.test(error.message)) {
+            setModelCooldown(trimmedKey, normalizedModel, Date.now() + 60_000);
         }
 
         return { ok: false, error };
@@ -684,7 +779,7 @@ ${protectedText.masked}`;
     }
 
     const parts = data.candidates?.[0]?.content?.parts;
-    const translated = Array.isArray(parts)
+    const text = Array.isArray(parts)
         ? parts
             .filter((part: any) => !part?.thought && typeof part?.text === "string")
             .map((part: any) => part.text)
@@ -692,7 +787,7 @@ ${protectedText.masked}`;
             .trim()
         : "";
 
-    if (!translated) {
+    if (!text) {
         const reason = data.promptFeedback?.blockReason || data.candidates?.[0]?.finishReason;
         return {
             ok: false,
@@ -705,5 +800,9 @@ ${protectedText.masked}`;
     }
 
     recordModelCheck(trimmedKey, normalizedModel, { status: "ok", message: "Модель работает" });
-    return { ok: true, text: restoreDiscordTokens(translated, protectedText.tokens) };
+    return {
+        ok: true,
+        text,
+        latencyMs: Math.max(1, Date.now() - startedAt)
+    };
 }
