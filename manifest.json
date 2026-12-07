@@ -1,12 +1,21 @@
 {
-  "name": "Gemini Translate",
-  "deskription": "Перевод сообщений через Gemini API с автоподбором моделей и ротацией по квоте",
-  "version": "1.1.0",
-  "authors": [
-    {
-      "name": "ayanami",
-      "id": "000000000000000000"
-    }
-  ],
-  "main": "index.js"
+	"id": "ayanami.gemini-translate",
+	"name": "Gemini Translate",
+	"description": "Translate messages via Gemini API with automatic model selection and quota rotation.",
+	"authors": [
+		{
+			"name": "ayanami",
+			"id": "000000000000000000"
+		}
+	],
+	"version": "1.2.0",
+	"unbound": {
+		"min": "1.0.0"
+	},
+	"icon": "LanguageIcon",
+	"main": "index.js",
+	"startAfterFirstFrame": true,
+	"locales": {
+		"ru": "faf3d7e92c5a01b8a6a44bd9717d58839ee2bb0cf020cca2de831cd49a5cbdba"
+	}
 }
