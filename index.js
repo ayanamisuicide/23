@@ -1017,21 +1017,20 @@ function buildDialogueContext(params) {
         lines,
         replyLine
     };
-}function toMessageArray(collection) {
+}function asReadonlyMessageList(collection) {
     if (!collection) return [];
-    if (Array.isArray(collection)) return [
-        ...collection
-    ];
-    if ('_array' in collection && Array.isArray(collection._array)) return [
-        ...collection._array
-    ];
+    if (Array.isArray(collection)) return collection;
+    if ('_array' in collection && Array.isArray(collection._array)) return collection._array;
     if ('toArray' in collection && typeof collection.toArray === 'function') {
         var arr = collection.toArray();
-        return Array.isArray(arr) ? [
-            ...arr
-        ] : [];
+        return Array.isArray(arr) ? arr : [];
     }
     return [];
+}
+function toMessageArray(collection) {
+    return [
+        ...asReadonlyMessageList(collection)
+    ];
 }function getCurrentUserId$1() {
     try {
         return unbound.flux.getStore('User').getCurrentUser()?.id;
@@ -1076,11 +1075,17 @@ function getRecentDialogueContext(channelId, messageId, options) {
     };
     try {
         var store = getMessageStore$1();
-        var list = toMessageArray(store?.getMessages?.(channelId));
+        var list = asReadonlyMessageList(store?.getMessages?.(channelId));
         if (!list.length) return {
             lines: []
         };
-        var index = list.findIndex((item)=>item?.id === messageId);
+        var index = -1;
+        for(var i = list.length - 1; i >= 0; i--){
+            if (list[i]?.id === messageId) {
+                index = i;
+                break;
+            }
+        }
         if (index < 0) return {
             lines: []
         };
@@ -1107,7 +1112,7 @@ function getLatestDialogueContext(channelId, options) {
     };
     try {
         var store = getMessageStore$1();
-        var list = toMessageArray(store?.getMessages?.(channelId));
+        var list = asReadonlyMessageList(store?.getMessages?.(channelId));
         var replyMessage = resolveReplyMessage(store, list, channelId, undefined, options?.replyToMessageId);
         if (!list.length && !replyMessage) return {
             lines: []
@@ -1574,20 +1579,39 @@ var EMPTY_STATE = {
     dailyCounts: {},
     dailyExhausted: []
 };
+var cachedRawQuota;
+var cachedParsedQuota;
+function cloneQuotaState(state) {
+    return {
+        keyFingerprint: state.keyFingerprint,
+        workingModels: [
+            ...state.workingModels
+        ],
+        noQuotaModels: [
+            ...state.noQuotaModels
+        ],
+        dailyDate: state.dailyDate,
+        dailyCounts: {
+            ...state.dailyCounts
+        },
+        dailyExhausted: [
+            ...state.dailyExhausted
+        ]
+    };
+}
 function readQuotaState() {
     try {
         var raw = unbound.storage.getBucket().get(QUOTA_STATE_KEY, '');
         if (!raw) {
-            return {
-                ...EMPTY_STATE,
-                workingModels: [],
-                noQuotaModels: [],
-                dailyCounts: {},
-                dailyExhausted: []
-            };
+            cachedRawQuota = '';
+            cachedParsedQuota = undefined;
+            return cloneQuotaState(EMPTY_STATE);
+        }
+        if (raw === cachedRawQuota && cachedParsedQuota) {
+            return cloneQuotaState(cachedParsedQuota);
         }
         var parsed = JSON.parse(raw);
-        return {
+        var normalized = {
             keyFingerprint: typeof parsed.keyFingerprint === 'string' ? parsed.keyFingerprint : '',
             workingModels: Array.isArray(parsed.workingModels) ? [
                 ...parsed.workingModels
@@ -1603,19 +1627,19 @@ function readQuotaState() {
                 ...parsed.dailyExhausted
             ] : []
         };
+        cachedRawQuota = raw;
+        cachedParsedQuota = normalized;
+        return cloneQuotaState(normalized);
     } catch (unused) {
-        return {
-            ...EMPTY_STATE,
-            workingModels: [],
-            noQuotaModels: [],
-            dailyCounts: {},
-            dailyExhausted: []
-        };
+        return cloneQuotaState(EMPTY_STATE);
     }
 }
 function writeQuotaState(state) {
     try {
-        unbound.storage.getBucket().set(QUOTA_STATE_KEY, JSON.stringify(state));
+        var serialized = JSON.stringify(state);
+        unbound.storage.getBucket().set(QUOTA_STATE_KEY, serialized);
+        cachedRawQuota = serialized;
+        cachedParsedQuota = cloneQuotaState(state);
     } catch (unused) {
     // Ignore storage write failures.
     }
@@ -1641,12 +1665,6 @@ function ensureStateForKey(apiKey) {
         state.dailyExhausted = [];
     }
     return state;
-}
-function getPersistedWorkingModels(apiKey) {
-    var fp = getKeyFingerprint(apiKey);
-    if (!fp) return [];
-    var state = readQuotaState();
-    return state.keyFingerprint === fp ? state.workingModels : [];
 }
 function getPersistedNoQuotaModels(apiKey) {
     var fp = getKeyFingerprint(apiKey);
@@ -1721,6 +1739,46 @@ function getDailyUsageSnapshot(apiKey) {
         counts: state.dailyCounts,
         exhausted: new Set(state.dailyExhausted),
         totalToday
+    };
+}
+function getQuotaOverview(apiKey) {
+    var fp = getKeyFingerprint(apiKey);
+    var today = getPacificDayKey();
+    if (!fp) {
+        return {
+            workingSet: new Set(),
+            noQuotaSet: new Set(),
+            dailyUsage: {
+                counts: {},
+                exhausted: new Set(),
+                totalToday: 0
+            }
+        };
+    }
+    var state = readQuotaState();
+    if (state.keyFingerprint !== fp) {
+        return {
+            workingSet: new Set(),
+            noQuotaSet: new Set(),
+            dailyUsage: {
+                counts: {},
+                exhausted: new Set(),
+                totalToday: 0
+            }
+        };
+    }
+    var isToday = state.dailyDate === today;
+    var counts = isToday ? state.dailyCounts : {};
+    var exhausted = isToday ? new Set(state.dailyExhausted) : new Set();
+    var totalToday = isToday ? Object.values(counts).reduce((sum, n)=>sum + n, 0) : 0;
+    return {
+        workingSet: new Set(state.workingModels),
+        noQuotaSet: new Set(state.noQuotaModels),
+        dailyUsage: {
+            counts,
+            exhausted,
+            totalToday
+        }
     };
 }
 function clearDailyExhausted(apiKey) {
@@ -2649,19 +2707,9 @@ function getHaptics() {
     if (resolved) return hapticsModule;
     resolved = true;
     try {
-        var byTrigger = unbound.metro.findByProps('triggerHaptic', {
-            lazy: false
-        });
-        if (byTrigger) {
-            hapticsModule = byTrigger;
-            return hapticsModule;
-        }
-        var byImpact = unbound.metro.findByProps('impact', 'notification', {
-            lazy: false
-        });
-        if (byImpact) {
-            hapticsModule = byImpact;
-        }
+        var modules = ReactNative.NativeModules;
+        if (!modules) return undefined;
+        hapticsModule = modules.DCDHapticFeedback ?? modules.HapticFeedback ?? modules.RNReactNativeHapticFeedback ?? modules.RNHapticFeedback;
     } catch (unused) {
         hapticsModule = undefined;
     }
@@ -2677,6 +2725,8 @@ function hapticLight() {
             mod.impact('light');
         } else if (typeof mod?.triggerHaptic === 'function') {
             mod.triggerHaptic('selection');
+        } else if (typeof mod?.trigger === 'function') {
+            mod.trigger('selection');
         }
     } catch (unused) {
     // Haptics are strictly optional.
@@ -2692,6 +2742,8 @@ function hapticSuccess() {
             mod.impact('light');
         } else if (typeof mod?.triggerHaptic === 'function') {
             mod.triggerHaptic('notificationSuccess');
+        } else if (typeof mod?.trigger === 'function') {
+            mod.trigger('notificationSuccess');
         }
     } catch (unused) {
     // Haptics are strictly optional.
@@ -2707,6 +2759,8 @@ function hapticError() {
             mod.impact('medium');
         } else if (typeof mod?.triggerHaptic === 'function') {
             mod.triggerHaptic('notificationError');
+        } else if (typeof mod?.trigger === 'function') {
+            mod.trigger('notificationError');
         }
     } catch (unused) {
     // Haptics are strictly optional.
@@ -2792,7 +2846,8 @@ function formatInlineTranslation(param) {
     return `${original}\n${formattedLines.join('\n')}`;
 }var REDRAW_TIMEOUT_MS = 1000;
 var MAX_INLINE_TRANSLATIONS = 400;
-var PENDING_FRAME_INTERVAL_MS = 380;
+var PENDING_FRAME_INTERVAL_MS = 550;
+var MAX_PENDING_ANIM_MS = 20000;
 function getMessageStore() {
     try {
         return unbound.flux.getStore('Message');
@@ -2830,10 +2885,12 @@ function syncPendingAnimation() {
             return;
         }
         pendingFrame = (pendingFrame + 1) % 3;
+        var now = Date.now();
         var anyPending = false;
         for (var ref of translations.entries()){
             var _ref = _sliced_to_array(ref, 2), messageId = _ref[0], entry = _ref[1];
             if (!entry.pending || !entry.pendingLabel) continue;
+            if (entry.pendingSince && now - entry.pendingSince > MAX_PENDING_ANIM_MS) continue;
             anyPending = true;
             entry.shown = formatInlinePending(entry.original, entry.pendingLabel, pendingFrame);
             void redraw(entry.channelId, messageId);
@@ -2919,7 +2976,8 @@ function showInlinePending(channelId, messageId, original, label) {
         original,
         shown: formatInlinePending(original, label, initialFrame),
         pending: true,
-        pendingLabel: label
+        pendingLabel: label,
+        pendingSince: Date.now()
     });
     void redraw(channelId, messageId);
     syncPendingAnimation();
@@ -3492,7 +3550,7 @@ function stopAutoTranslate() {
     attemptedHistory.clear();
     batchRunning = false;
 }var id = "ayanami.gemini-translate";
-var version = "1.10.0";
+var version = "1.10.1";
 var manifest = {
 	id: id,
 	version: version};function compareSemver(a, b) {
@@ -3879,11 +3937,11 @@ function disableAllOutgoingChannels() {
     settings.outgoingChannels = [];
 }
 async function translateOutgoingText(channelId, text, targetLang, options) {
-    var dialogue = options?.messageId ? getRecentDialogueContext(channelId, options.messageId, {
+    var dialogue = options?.dialogue ?? (options?.messageId ? getRecentDialogueContext(channelId, options.messageId, {
         replyToMessageId: options.replyToMessageId
     }) : getLatestDialogueContext(channelId, {
         replyToMessageId: options?.replyToMessageId
-    });
+    }));
     return translateWithAutoQuota(text, {
         targetLang: targetLang.trim() || (settings.outgoingLang ?? '').trim() || 'English',
         disableTwoWay: true,
@@ -3980,6 +4038,7 @@ async function translateAndEditMessage(channelId, messageId, originalText, targe
         void translateOutgoingText(channelId, originalText, selectedLang, {
             messageId,
             replyToMessageId,
+            dialogue: dialogueSnapshot,
             bypassCache: retryCount > 0
         }).then((res)=>{
             if (cancelled) return;
@@ -4019,6 +4078,7 @@ async function translateAndEditMessage(channelId, messageId, originalText, targe
         channelId,
         messageId,
         replyToMessageId,
+        dialogueSnapshot,
         originalText,
         selectedLang,
         retryCount,
@@ -5326,7 +5386,8 @@ function patchOutgoingMessages() {
             };
             try {
                 var result = await translateOutgoingText(channelId, parsed.text, parsed.targetLang, {
-                    replyToMessageId
+                    replyToMessageId,
+                    dialogue: dialoguePreview
                 });
                 stopTimer();
                 hapticSuccess();
@@ -6426,9 +6487,7 @@ function SettingsPanel() {
     var cleanedKey = cleanApiKey(apiKey ?? '');
     var currentVersion = getCurrentVersion();
     var disabledSet = new Set(disabledModels ?? []);
-    var workingSet = new Set(getPersistedWorkingModels(cleanedKey));
-    var noQuotaSet = new Set(getPersistedNoQuotaModels(cleanedKey));
-    var dailyUsage = getDailyUsageSnapshot(cleanedKey);
+    var _getQuotaOverview = getQuotaOverview(cleanedKey), workingSet = _getQuotaOverview.workingSet, noQuotaSet = _getQuotaOverview.noQuotaSet, dailyUsage = _getQuotaOverview.dailyUsage;
     var resetInLabel = formatDurationMs(getMsUntilPacificMidnight());
     var enabledModels = models.filter((model)=>!disabledSet.has(model.shortId) && !noQuotaSet.has(model.shortId));
     var topModel = pickActiveTopModel(models, disabledSet, noQuotaSet, dailyUsage.exhausted);
