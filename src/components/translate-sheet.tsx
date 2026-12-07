@@ -55,7 +55,7 @@ function TranslateSheet({ text, onClose }: TranslateSheetProps) {
 		opacity.setValue(0);
 		translateY.setValue(12);
 
-		void translateWithAutoQuota(text)
+		void translateWithAutoQuota(text, { bypassCache: attempt > 0 })
 			.then((res) => {
 				if (cancelled) return;
 
@@ -130,10 +130,16 @@ function TranslateSheet({ text, onClose }: TranslateSheetProps) {
 						</Discord.Text>
 						<Discord.Text variant='text-xs/normal' color='text-muted'>
 							{result
-								? format('MODEL_BADGE', {
-										model: result.usedModel,
-										lang: result.targetLang,
-									})
+								? result.cached
+									? format('MODEL_BADGE_CACHED', {
+											model: result.usedModel,
+											lang: result.targetLang,
+										})
+									: format('MODEL_BADGE_TIMED', {
+											model: result.usedModel,
+											lang: result.targetLang,
+											sec: (result.latencyMs / 1000).toFixed(1),
+										})
 								: messages.TRANSLATING}
 						</Discord.Text>
 					</View>

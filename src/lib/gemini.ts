@@ -2,6 +2,8 @@ import { storage } from '@unbound-app/api';
 import { messages } from '@unbound-app/i18n';
 import { settings } from '@unbound-app/settings';
 
+import { protectDiscordTokens, restoreDiscordTokens } from '~/lib/text-guard';
+
 export type ModelTier = 'ultra' | 'pro' | 'thinking' | 'flash' | 'lite' | 'nano' | 'other';
 
 export type ModelInfo = {
@@ -15,6 +17,8 @@ export type TranslationResult = {
 	translated: string;
 	usedModel: string;
 	targetLang: string;
+	latencyMs: number;
+	cached?: boolean;
 };
 
 export const DEFAULT_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
@@ -24,6 +28,8 @@ const MODELS_KEY = '_cachedModels';
 const MODELS_UPDATED_KEY = '_cachedModelsAt';
 const MAX_MODEL_PAGES = 5;
 const REQUEST_TIMEOUT_MS = 10_000;
+const MAX_TRANSLATION_CACHE = 120;
+const SPEED_TEST_SAMPLE = 'Hello! Everything works smoothly and fast.';
 
 const BLOCKED_VARIANT_TOKENS = [
 	'image',
@@ -108,6 +114,46 @@ const ALLOWED_MODEL_SLOTS: readonly AllowedSlot[] = [
 ];
 
 const cooldownMap: Record<string, number> = {};
+const translationCache = new Map<string, Omit<TranslationResult, 'latencyMs' | 'cached'>>();
+
+export function getCacheSize(): number {
+	return translationCache.size;
+}
+
+export function clearTranslationCache(): void {
+	translationCache.clear();
+}
+
+function getCachedTranslation(
+	key: string,
+): Omit<TranslationResult, 'latencyMs' | 'cached'> | undefined {
+	const hit = translationCache.get(key);
+
+	if (!hit) return undefined;
+
+	// Refresh LRU recency.
+	translationCache.delete(key);
+	translationCache.set(key, hit);
+
+	return hit;
+}
+
+function setCachedTranslation(
+	key: string,
+	value: Omit<TranslationResult, 'latencyMs' | 'cached'>,
+): void {
+	if (translationCache.has(key)) {
+		translationCache.delete(key);
+	} else if (translationCache.size >= MAX_TRANSLATION_CACHE) {
+		const oldestKey = translationCache.keys().next().value;
+
+		if (oldestKey !== undefined) {
+			translationCache.delete(oldestKey);
+		}
+	}
+
+	translationCache.set(key, value);
+}
 
 function getBucket() {
 	return storage.getBucket();
@@ -540,17 +586,40 @@ async function requestGenerateContent(
 	);
 }
 
-export async function translateWithAutoQuota(text: string): Promise<TranslationResult> {
+export async function translateWithAutoQuota(
+	text: string,
+	options?: { bypassCache?: boolean },
+): Promise<TranslationResult> {
 	const apiKey = cleanApiKey(settings.apiKey);
 
 	if (!apiKey) {
 		throw new Error('Gemini API Key is not set in plugin settings.');
 	}
 
-	const apiBase = getApiBase();
 	const targetLang = settings.targetLang.trim() || 'Russian';
-	const prompt = `${settings.customPrompt}\nTarget language: ${targetLang}\n\nText:\n${text}`;
+	const protectedText = protectDiscordTokens(text);
+
+	if (!protectedText.hasTranslatable) {
+		throw new Error(messages.NOTHING_TO_TRANSLATE);
+	}
+
+	const cacheKey = `${targetLang}\0${settings.customPrompt}\0${text}`;
+
+	if (!options?.bypassCache) {
+		const cached = getCachedTranslation(cacheKey);
+
+		if (cached) {
+			return { ...cached, latencyMs: 0, cached: true };
+		}
+	}
+
+	const apiBase = getApiBase();
+	const placeholderRule = protectedText.tokens.length
+		? '\nKeep placeholders like [[T0]], [[T1]] strictly unchanged.'
+		: '';
+	const prompt = `${settings.customPrompt}${placeholderRule}\nTarget language: ${targetLang}\n\nText:\n${protectedText.masked}`;
 	const pool = await getAvailableModelPool(apiKey);
+	const startedAt = Date.now();
 
 	let lastError = 'Translation failed';
 	let networkFailures = 0;
@@ -601,18 +670,24 @@ export async function translateWithAutoQuota(text: string): Promise<TranslationR
 				candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[];
 			};
 			const parts = data.candidates?.[0]?.content?.parts ?? [];
-			const translated = parts
+			const rawTranslated = parts
 				.filter((part) => !part.thought)
 				.map((part) => part.text ?? '')
 				.join('')
 				.trim();
 
-			if (!translated) {
+			if (!rawTranslated) {
 				lastError = `${model.shortId}: empty response`;
 				continue;
 			}
 
-			return { translated, usedModel: model.shortId, targetLang };
+			const translated = restoreDiscordTokens(rawTranslated, protectedText.tokens);
+			const latencyMs = Math.max(1, Date.now() - startedAt);
+			const entry = { translated, usedModel: model.shortId, targetLang };
+
+			setCachedTranslation(cacheKey, entry);
+
+			return { ...entry, latencyMs, cached: false };
 		} catch (error) {
 			if (error instanceof Error && error.message.startsWith('HTTP ')) {
 				throw error;
@@ -634,4 +709,8 @@ export async function translateWithAutoQuota(text: string): Promise<TranslationR
 	}
 
 	throw new Error(`All enabled models failed or hit quota. Last error: ${lastError}`);
+}
+
+export async function runSpeedTest(): Promise<TranslationResult> {
+	return translateWithAutoQuota(SPEED_TEST_SAMPLE, { bypassCache: true });
 }

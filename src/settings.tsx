@@ -6,12 +6,21 @@ import { useEffect, useState } from 'react';
 import { Image, View } from 'react-native';
 
 import {
+	getChannelLabel,
+	getCurrentChannelId,
+	toggleChannelAutoTranslate,
+} from '~/lib/auto-translate';
+import {
 	cleanApiKey,
+	clearTranslationCache,
 	fetchAndFilterModels,
 	getCachedModels,
+	getCacheSize,
 	getModelCooldownSeconds,
+	runSpeedTest,
 	type ModelInfo,
 	type ModelTier,
+	type TranslationResult,
 } from '~/lib/gemini';
 import {
 	checkAndApplyUpdate,
@@ -96,12 +105,19 @@ export function SettingsPanel() {
 	const autoRefreshModels = useSetting('autoRefreshModels');
 	const fastMode = useSetting('fastMode');
 	const autoUpdate = useSetting('autoUpdate');
+	const autoCopy = useSetting('autoCopy');
+	const showModelTag = useSetting('showModelTag');
+	const autoTranslateChannels = useSetting('autoTranslateChannels');
+	const skipBotMessages = useSetting('skipBotMessages');
 	const customPrompt = useSetting('customPrompt');
 
 	const [tab, setTab] = useState<SettingsTab>('general');
 	const [models, setModels] = useState<ModelInfo[]>(() => getCachedModels());
 	const [syncing, setSyncing] = useState(false);
 	const [updating, setUpdating] = useState(false);
+	const [testing, setTesting] = useState(false);
+	const [speedResult, setSpeedResult] = useState<TranslationResult | null>(null);
+	const [cacheCount, setCacheCount] = useState(() => getCacheSize());
 	const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(() => getCachedUpdateInfo());
 
 	const currentVersion = getCurrentVersion();
@@ -116,6 +132,10 @@ export function SettingsPanel() {
 	const clockIcon = assets.getIdByName('ClockIcon');
 	const refreshIcon = assets.getIdByName('RefreshIcon');
 	const downloadIcon = assets.getIdByName('DownloadIcon');
+	const copyIcon = assets.getIdByName('CopyIcon');
+	const pencilIcon = assets.getIdByName('PencilIcon');
+	const trashIcon = assets.getIdByName('TrashIcon');
+	const robotIcon = assets.getIdByName('RobotIcon');
 
 	useEffect(() => {
 		let cancelled = false;
@@ -156,6 +176,60 @@ export function SettingsPanel() {
 		} finally {
 			setSyncing(false);
 		}
+	}
+
+	async function handleSpeedTest() {
+		if (!cleanApiKey(settings.apiKey)) {
+			toasts.show({ title: messages.SYNC_NO_KEY });
+
+			return;
+		}
+
+		setTesting(true);
+		toasts.show({ title: messages.SPEED_TEST_RUNNING });
+
+		try {
+			const res = await runSpeedTest();
+
+			setSpeedResult(res);
+			setCacheCount(getCacheSize());
+			toasts.show({
+				title: format('SPEED_TEST_RESULT', { model: res.usedModel, ms: res.latencyMs }),
+				content: res.translated,
+			});
+		} catch (error) {
+			toasts.show({
+				title: messages.TRANSLATE_ERROR,
+				content: error instanceof Error ? error.message : String(error),
+			});
+		} finally {
+			setTesting(false);
+		}
+	}
+
+	function handleClearCache() {
+		clearTranslationCache();
+		setCacheCount(0);
+		toasts.show({ title: messages.CACHE_CLEARED });
+	}
+
+	function handleAddCurrentChannel() {
+		const channelId = getCurrentChannelId();
+
+		if (!channelId) {
+			toasts.show({ title: messages.NO_ACTIVE_CHANNEL });
+
+			return;
+		}
+
+		if (autoTranslateChannels.includes(channelId)) {
+			toasts.show({ title: messages.CHANNEL_ALREADY_ADDED });
+
+			return;
+		}
+
+		toggleChannelAutoTranslate(channelId);
+		toasts.show({ title: messages.AUTO_TRANSLATE_ON_TOAST });
 	}
 
 	async function handleUpdatePress() {
@@ -237,6 +311,14 @@ export function SettingsPanel() {
 	const syncSubtitle = models.length
 		? format('SYNC_MODELS_SUMMARY', { enabled: enabledCount, total: models.length })
 		: messages.SYNC_MODELS_EMPTY;
+
+	const speedSubLabel = speedResult
+		? format('SPEED_TEST_TOAST', {
+				model: speedResult.usedModel,
+				ms: speedResult.latencyMs,
+				text: speedResult.translated,
+			})
+		: messages.SPEED_TEST_SUB;
 
 	const modelListTitle = models.length
 		? format('SECTION_MODEL_LIST', { enabled: enabledCount, total: models.length })
@@ -435,6 +517,20 @@ export function SettingsPanel() {
 							]}
 							onChange={(value) => (settings.display = value as typeof display)}
 						/>
+						<ui.SwitchRow
+							icon={copyIcon}
+							label={messages.AUTO_COPY}
+							subLabel={messages.AUTO_COPY_SUB}
+							value={autoCopy}
+							onValueChange={(value) => (settings.autoCopy = value)}
+						/>
+						<ui.SwitchRow
+							icon={pencilIcon}
+							label={messages.SHOW_MODEL_TAG}
+							subLabel={messages.SHOW_MODEL_TAG_SUB}
+							value={showModelTag}
+							onValueChange={(value) => (settings.showModelTag = value)}
+						/>
 					</ui.Section>
 				</Discord.Stack>
 			) : null}
@@ -462,6 +558,28 @@ export function SettingsPanel() {
 							subLabel={syncSubtitle}
 							disabled={syncing}
 							onPress={() => void handleManualSync()}
+						/>
+						<ui.Row
+							icon={wandIcon}
+							label={messages.SPEED_TEST}
+							subLabel={speedSubLabel}
+							trailing={
+								speedResult ? (
+									<Discord.Badge
+										type={{ text: `${speedResult.latencyMs}ms` }}
+										variant='primary'
+									/>
+								) : undefined
+							}
+							disabled={testing}
+							onPress={() => void handleSpeedTest()}
+						/>
+						<ui.Row
+							icon={trashIcon}
+							label={messages.CLEAR_CACHE}
+							subLabel={format('CLEAR_CACHE_SUB', { count: cacheCount })}
+							disabled={cacheCount === 0}
+							onPress={handleClearCache}
 						/>
 					</ui.Section>
 
@@ -533,6 +651,59 @@ export function SettingsPanel() {
 
 			{tab === 'more' ? (
 				<Discord.Stack spacing={20}>
+					<ui.Section title={messages.SECTION_AUTO_TRANSLATE}>
+						{[
+							<ui.SwitchRow
+								key='__skip_bots'
+								icon={robotIcon}
+								label={messages.SKIP_BOTS}
+								subLabel={messages.SKIP_BOTS_SUB}
+								value={skipBotMessages}
+								onValueChange={(value) => (settings.skipBotMessages = value)}
+							/>,
+							<ui.Row
+								key='__add_current'
+								icon={sparklesIcon}
+								label={messages.ADD_CURRENT_CHANNEL}
+								subLabel={messages.ADD_CURRENT_CHANNEL_SUB}
+								onPress={handleAddCurrentChannel}
+							/>,
+							...(autoTranslateChannels.length === 0
+								? [
+										<ui.Row
+											key='__empty'
+											label={messages.AUTO_TRANSLATE_EMPTY}
+											disabled
+										/>,
+									]
+								: [
+										...autoTranslateChannels.map((channelId) => {
+											const info = getChannelLabel(channelId);
+
+											return (
+												<ui.SwitchRow
+													key={channelId}
+													icon={languageIcon}
+													label={info.title}
+													subLabel={info.subtitle}
+													value
+													onValueChange={() =>
+														toggleChannelAutoTranslate(channelId)
+													}
+												/>
+											);
+										}),
+										<ui.Row
+											key='__disable_all_channels'
+											icon={trashIcon}
+											label={messages.DISABLE_ALL_CHANNELS}
+											variant='danger'
+											onPress={() => (settings.autoTranslateChannels = [])}
+										/>,
+									]),
+						]}
+					</ui.Section>
+
 					<Discord.Stack spacing={10}>
 						<Discord.Card
 							variant='secondary'

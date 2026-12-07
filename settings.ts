@@ -45,6 +45,23 @@ export default defineSettings({
 		default: true,
 		hidden: true,
 	}),
+	autoCopy: setting.boolean({
+		default: false,
+		hidden: true,
+	}),
+	showModelTag: setting.boolean({
+		default: true,
+		hidden: true,
+	}),
+	autoTranslateChannels: setting.array({
+		of: setting.string(),
+		default: [],
+		hidden: true,
+	}),
+	skipBotMessages: setting.boolean({
+		default: true,
+		hidden: true,
+	}),
 	customPrompt: setting.string({
 		displayAs: 'multiline',
 		default:

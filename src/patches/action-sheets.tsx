@@ -4,6 +4,7 @@ import { format, messages } from '@unbound-app/i18n';
 import { settings } from '@unbound-app/settings';
 
 import { openTranslateSheet } from '~/components/translate-sheet';
+import { isChannelAutoTranslated, toggleChannelAutoTranslate } from '~/lib/auto-translate';
 import { translateWithAutoQuota } from '~/lib/gemini';
 import { hideInline, isInlineAvailable, isShownInline, showInline } from '~/lib/inline';
 import {
@@ -30,20 +31,27 @@ async function runTranslation(message: TranslatableMessage) {
 		return;
 	}
 
+	const canInline = Boolean(
+		settings.display === 'inline' && message.id && message.channel_id && isInlineAvailable(),
+	);
+
 	toasts.show({ title: messages.TRANSLATING });
 
 	try {
 		const result = await translateWithAutoQuota(message.content);
 
-		await metro.common.Clipboard.setString(result.translated);
+		if (settings.display === 'toast' || settings.autoCopy || !canInline) {
+			await metro.common.Clipboard.setString(result.translated);
+		}
 
-		if (
-			settings.display === 'inline' &&
-			message.id &&
-			message.channel_id &&
-			isInlineAvailable()
-		) {
+		if (canInline && message.id && message.channel_id) {
 			showInline(message.channel_id, message.id, message.content, result);
+
+			if (settings.autoCopy) {
+				toasts.show({ title: messages.COPIED });
+			}
+
+			return;
 		}
 
 		toasts.show({
@@ -73,34 +81,76 @@ export function patchActionSheets(): void {
 	function addTranslateRow(result: unknown) {
 		const rows = findElement(result, isActionSheetRowGroup)?.props?.children;
 
-		if (!currentMessage?.content?.trim() || !Array.isArray(rows)) return result;
-		if (rows.some((row) => row?.key === 'gemini-translate-row')) return result;
+		if (!currentMessage || !Array.isArray(rows)) return result;
+		if (
+			rows.some(
+				(row) =>
+					row?.key === 'gemini-translate-row' ||
+					row?.key === 'gemini-auto-translate-row',
+			)
+		) {
+			return result;
+		}
 
 		const ActionSheetRow = BottomSheets.ActionSheetRow;
 		const target = currentMessage;
+		const hasText = Boolean(target.content?.trim());
 		const translated = Boolean(target.id && isShownInline(target.id));
-		const icon = assets.getIdByName('LanguageIcon');
+		const autoEnabled = Boolean(target.channel_id && isChannelAutoTranslated(target.channel_id));
+		const languageIcon = assets.getIdByName('LanguageIcon');
+		const sparklesIcon = assets.getIdByName('SparklesIcon');
 
-		function onPress() {
-			if (currentSheetKey) ActionSheets.hideActionSheet(currentSheetKey);
+		const inserted = [];
 
-			if (translated && target.id) {
-				hideInline(target.id);
-			} else {
-				void runTranslation(target);
-			}
+		if (hasText) {
+			inserted.push(
+				<ActionSheetRow
+					key='gemini-translate-row'
+					label={translated ? messages.SHOW_ORIGINAL : messages.TRANSLATE}
+					icon={languageIcon ? <ActionSheetRow.Icon source={languageIcon} /> : undefined}
+					onPress={() => {
+						if (currentSheetKey) ActionSheets.hideActionSheet(currentSheetKey);
+
+						if (translated && target.id) {
+							hideInline(target.id);
+						} else {
+							void runTranslation(target);
+						}
+					}}
+				/>,
+			);
 		}
 
-		rows.splice(
-			1,
-			0,
-			<ActionSheetRow
-				key='gemini-translate-row'
-				label={translated ? messages.SHOW_ORIGINAL : messages.TRANSLATE}
-				icon={icon ? <ActionSheetRow.Icon source={icon} /> : undefined}
-				onPress={onPress}
-			/>,
-		);
+		if (target.channel_id) {
+			const channelId = target.channel_id;
+
+			inserted.push(
+				<ActionSheetRow
+					key='gemini-auto-translate-row'
+					label={
+						autoEnabled
+							? messages.AUTO_TRANSLATE_DISABLE_CHAT
+							: messages.AUTO_TRANSLATE_ENABLE_CHAT
+					}
+					icon={sparklesIcon ? <ActionSheetRow.Icon source={sparklesIcon} /> : undefined}
+					onPress={() => {
+						if (currentSheetKey) ActionSheets.hideActionSheet(currentSheetKey);
+
+						const nowEnabled = toggleChannelAutoTranslate(channelId);
+
+						toasts.show({
+							title: nowEnabled
+								? messages.AUTO_TRANSLATE_ON_TOAST
+								: messages.AUTO_TRANSLATE_OFF_TOAST,
+						});
+					}}
+				/>,
+			);
+		}
+
+		if (inserted.length) {
+			rows.splice(1, 0, ...inserted);
+		}
 
 		return result;
 	}

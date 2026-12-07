@@ -1,4 +1,5 @@
 import { flux } from '@unbound-app/api';
+import { settings } from '@unbound-app/settings';
 
 import type { TranslationResult } from '~/lib/gemini';
 
@@ -93,11 +94,13 @@ function formatInline(original: string, result: TranslationResult): string {
 		.filter(Boolean)
 		.map((line) => `-# *${line}*`);
 
-	const tag = `(${result.usedModel} -> ${result.targetLang})`;
+	const tag = settings.showModelTag ? `(${result.usedModel} -> ${result.targetLang})` : '';
 
-	if (!lines.length) return `${original}\n-# ${tag}`;
+	if (!lines.length) return tag ? `${original}\n-# ${tag}` : original;
 
-	lines[lines.length - 1] += ` ${tag}`;
+	if (tag) {
+		lines[lines.length - 1] += ` ${tag}`;
+	}
 
 	return `${original}\n${lines.join('\n')}`;
 }
