@@ -15,6 +15,23 @@ export default defineSettings({
 		default: 'Russian',
 		hidden: true,
 	}),
+	smartTwoWay: setting.boolean({
+		default: true,
+		hidden: true,
+	}),
+	secondaryLang: setting.string({
+		default: 'English',
+		hidden: true,
+	}),
+	contextEnabled: setting.boolean({
+		default: true,
+		hidden: true,
+	}),
+	glossary: setting.string({
+		displayAs: 'multiline',
+		default: '',
+		hidden: true,
+	}),
 	display: setting.choice({
 		default: 'inline',
 		hidden: true,

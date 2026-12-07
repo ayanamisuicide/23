@@ -23,6 +23,11 @@ import {
 	type TranslationResult,
 } from '~/lib/gemini';
 import {
+	getTranslationStats,
+	resetTranslationStats,
+	type TranslationStats,
+} from '~/lib/stats';
+import {
 	checkAndApplyUpdate,
 	checkForUpdate,
 	getCachedUpdateInfo,
@@ -100,6 +105,10 @@ export function SettingsPanel() {
 	const apiKey = useSetting('apiKey');
 	const apiBaseUrl = useSetting('apiBaseUrl');
 	const targetLang = useSetting('targetLang');
+	const smartTwoWay = useSetting('smartTwoWay');
+	const secondaryLang = useSetting('secondaryLang');
+	const contextEnabled = useSetting('contextEnabled');
+	const glossary = useSetting('glossary');
 	const display = useSetting('display');
 	const disabledModels = useSetting('disabledModels');
 	const autoRefreshModels = useSetting('autoRefreshModels');
@@ -118,6 +127,7 @@ export function SettingsPanel() {
 	const [testing, setTesting] = useState(false);
 	const [speedResult, setSpeedResult] = useState<TranslationResult | null>(null);
 	const [cacheCount, setCacheCount] = useState(() => getCacheSize());
+	const [stats, setStats] = useState<TranslationStats>(() => getTranslationStats());
 	const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(() => getCachedUpdateInfo());
 
 	const currentVersion = getCurrentVersion();
@@ -211,6 +221,12 @@ export function SettingsPanel() {
 		clearTranslationCache();
 		setCacheCount(0);
 		toasts.show({ title: messages.CACHE_CLEARED });
+	}
+
+	function handleResetStats() {
+		resetTranslationStats();
+		setStats(getTranslationStats());
+		toasts.show({ title: messages.STATS_RESET_DONE });
 	}
 
 	function handleAddCurrentChannel() {
@@ -330,6 +346,9 @@ export function SettingsPanel() {
 			: format('UPDATE_STATUS_LATEST', { version: updateInfo.currentVersion })
 		: format('UPDATE_STATUS_IDLE', { version: currentVersion });
 
+	const avgSpeedDisplay =
+		stats.avgLatencyMs > 0 ? `${(stats.avgLatencyMs / 1000).toFixed(1)}s` : '—';
+
 	return (
 		<ui.Page>
 			<Discord.Stack spacing={12}>
@@ -436,7 +455,10 @@ export function SettingsPanel() {
 						variant={tab === 'more' ? 'primary' : 'secondary'}
 						size='sm'
 						text={updateInfo?.hasUpdate ? `${messages.TAB_MORE} •` : messages.TAB_MORE}
-						onPress={() => setTab('more')}
+						onPress={() => {
+							setStats(getTranslationStats());
+							setTab('more');
+						}}
 						style={{ flex: 1 }}
 					/>
 				</Discord.Stack>
@@ -501,6 +523,27 @@ export function SettingsPanel() {
 								placeholder={messages.TARGET_LANG_PLACEHOLDER}
 								value={targetLang}
 								onChange={(value) => (settings.targetLang = value)}
+							/>
+							<ui.SwitchRow
+								icon={refreshIcon}
+								label={messages.SMART_TWO_WAY}
+								subLabel={messages.SMART_TWO_WAY_SUB}
+								value={smartTwoWay}
+								onValueChange={(value) => (settings.smartTwoWay = value)}
+							/>
+							<ui.InputRow
+								label={messages.SECONDARY_LANG}
+								placeholder={messages.SECONDARY_LANG_PLACEHOLDER}
+								value={secondaryLang}
+								disabled={!smartTwoWay}
+								onChange={(value) => (settings.secondaryLang = value)}
+							/>
+							<ui.SwitchRow
+								icon={sparklesIcon}
+								label={messages.CONTEXT_ENABLED}
+								subLabel={messages.CONTEXT_ENABLED_SUB}
+								value={contextEnabled}
+								onValueChange={(value) => (settings.contextEnabled = value)}
 							/>
 						</ui.Section>
 					</Discord.Stack>
@@ -651,6 +694,87 @@ export function SettingsPanel() {
 
 			{tab === 'more' ? (
 				<Discord.Stack spacing={20}>
+					<Discord.Card
+						variant='secondary'
+						border='subtle'
+						radius={16}
+						style={{ padding: 14 }}
+					>
+						<Discord.Stack spacing={12}>
+							<Discord.Text
+								variant='text-sm/semibold'
+								color='text-muted'
+							>
+								{messages.SECTION_STATS}
+							</Discord.Text>
+
+							<Discord.Stack direction='horizontal' spacing={8}>
+								<View style={{ flex: 1, alignItems: 'center' }}>
+									<Discord.Text
+										variant='heading-lg/bold'
+										color='mobile-text-heading-primary'
+									>
+										{stats.total}
+									</Discord.Text>
+									<Discord.Text variant='text-xs/normal' color='text-muted'>
+										{messages.STATS_TOTAL}
+									</Discord.Text>
+								</View>
+
+								<View style={{ flex: 1, alignItems: 'center' }}>
+									<Discord.Text
+										variant='heading-lg/bold'
+										color='text-feedback-positive'
+									>
+										{stats.cacheHits}
+									</Discord.Text>
+									<Discord.Text variant='text-xs/normal' color='text-muted'>
+										{messages.STATS_CACHED}
+									</Discord.Text>
+								</View>
+
+								<View style={{ flex: 1, alignItems: 'center' }}>
+									<Discord.Text
+										variant='heading-lg/bold'
+										color='text-brand'
+									>
+										{avgSpeedDisplay}
+									</Discord.Text>
+									<Discord.Text variant='text-xs/normal' color='text-muted'>
+										{messages.STATS_AVG_SPEED}
+									</Discord.Text>
+								</View>
+							</Discord.Stack>
+
+							<Discord.Stack
+								direction='horizontal'
+								align='center'
+								justify='space-between'
+								spacing={8}
+							>
+								<Discord.Text
+									variant='text-xs/normal'
+									color='text-muted'
+									style={{ flex: 1 }}
+								>
+									{stats.topModel
+										? format('STATS_TOP_MODEL', {
+												model: stats.topModel.name,
+												count: stats.topModel.count,
+											})
+										: messages.STATS_EMPTY}
+								</Discord.Text>
+								<Discord.Button
+									variant='secondary'
+									size='sm'
+									text={messages.STATS_RESET}
+									disabled={stats.total === 0}
+									onPress={handleResetStats}
+								/>
+							</Discord.Stack>
+						</Discord.Stack>
+					</Discord.Card>
+
 					<ui.Section title={messages.SECTION_AUTO_TRANSLATE}>
 						{[
 							<ui.SwitchRow
@@ -702,6 +826,16 @@ export function SettingsPanel() {
 										/>,
 									]),
 						]}
+					</ui.Section>
+
+					<ui.Section title={messages.SECTION_GLOSSARY}>
+						<ui.MultilineRow
+							label={messages.GLOSSARY_LABEL}
+							subLabel={messages.GLOSSARY_SUB}
+							placeholder={messages.GLOSSARY_PLACEHOLDER}
+							value={glossary}
+							onChange={(value) => (settings.glossary = value)}
+						/>
 					</ui.Section>
 
 					<Discord.Stack spacing={10}>

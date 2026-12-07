@@ -2,20 +2,31 @@ import { assets, metro, toasts } from '@unbound-app/api';
 import { Discord } from '@unbound-app/api/metro/components';
 import { format, messages } from '@unbound-app/i18n';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Easing, Image, View } from 'react-native';
+import { ActivityIndicator, Animated, Easing, Image, ScrollView, View } from 'react-native';
 
 import { translateWithAutoQuota, type TranslationResult } from '~/lib/gemini';
 
 type TranslateSheetProps = {
 	text: string;
+	contextLines?: string[];
 	onClose: () => void;
 };
 
-function TranslateSheet({ text, onClose }: TranslateSheetProps) {
+const SHEET_LANGUAGES = [
+	{ value: 'Russian', label: 'RU' },
+	{ value: 'English', label: 'EN' },
+	{ value: 'Ukrainian', label: 'UK' },
+	{ value: 'German', label: 'DE' },
+	{ value: 'Spanish', label: 'ES' },
+	{ value: 'Japanese', label: 'JP' },
+] as const;
+
+function TranslateSheet({ text, contextLines, onClose }: TranslateSheetProps) {
 	const [loading, setLoading] = useState(true);
 	const [result, setResult] = useState<TranslationResult | null>(null);
 	const [error, setError] = useState<string | null>(null);
-	const [attempt, setAttempt] = useState(0);
+	const [selectedLang, setSelectedLang] = useState<string | undefined>(undefined);
+	const [retryCount, setRetryCount] = useState(0);
 	const [showOriginal, setShowOriginal] = useState(false);
 
 	const opacity = useRef(new Animated.Value(0)).current;
@@ -55,7 +66,11 @@ function TranslateSheet({ text, onClose }: TranslateSheetProps) {
 		opacity.setValue(0);
 		translateY.setValue(12);
 
-		void translateWithAutoQuota(text, { bypassCache: attempt > 0 })
+		void translateWithAutoQuota(text, {
+			bypassCache: retryCount > 0,
+			targetLang: selectedLang,
+			contextLines,
+		})
 			.then((res) => {
 				if (cancelled) return;
 
@@ -87,9 +102,10 @@ function TranslateSheet({ text, onClose }: TranslateSheetProps) {
 		return () => {
 			cancelled = true;
 		};
-	}, [text, attempt, opacity, translateY]);
+	}, [text, contextLines, selectedLang, retryCount, opacity, translateY]);
 
 	const languageIcon = assets.getIdByName('LanguageIcon');
+	const activeLang = (selectedLang ?? result?.targetLang ?? '').trim().toLowerCase();
 
 	async function handleCopy() {
 		if (!result) return;
@@ -97,6 +113,13 @@ function TranslateSheet({ text, onClose }: TranslateSheetProps) {
 		await metro.common.Clipboard.setString(result.translated);
 		toasts.show({ title: messages.COPIED });
 		onClose();
+	}
+
+	function handleSelectLang(langValue: string) {
+		if (loading || activeLang === langValue.toLowerCase()) return;
+
+		setRetryCount(0);
+		setSelectedLang(langValue);
 	}
 
 	return (
@@ -183,37 +206,57 @@ function TranslateSheet({ text, onClose }: TranslateSheetProps) {
 							</Discord.Text>
 						</Discord.Stack>
 					) : result ? (
-						<Animated.View style={{ opacity, transform: [{ translateY }] }}>
-							<Discord.Text variant='text-md/normal' color='text-default'>
-								{result.translated}
-							</Discord.Text>
+						<ScrollView style={{ maxHeight: 280 }}>
+							<Animated.View style={{ opacity, transform: [{ translateY }] }}>
+								<Discord.Text variant='text-md/normal' color='text-default'>
+									{result.translated}
+								</Discord.Text>
 
-							{showOriginal ? (
-								<View
-									style={{
-										marginTop: 12,
-										paddingTop: 10,
-										borderTopWidth: 1,
-										borderTopColor: 'rgba(128, 132, 142, 0.25)',
-									}}
-								>
-									<Discord.Text
-										variant='text-xs/semibold'
-										color='text-muted'
-										style={{ marginBottom: 4 }}
+								{showOriginal ? (
+									<View
+										style={{
+											marginTop: 12,
+											paddingTop: 10,
+											borderTopWidth: 1,
+											borderTopColor: 'rgba(128, 132, 142, 0.25)',
+										}}
 									>
-										{messages.ORIGINAL_LABEL}
-									</Discord.Text>
-									<Discord.Text variant='text-sm/normal' color='text-muted'>
-										{text}
-									</Discord.Text>
-								</View>
-							) : null}
-						</Animated.View>
+										<Discord.Text
+											variant='text-xs/semibold'
+											color='text-muted'
+											style={{ marginBottom: 4 }}
+										>
+											{messages.ORIGINAL_LABEL}
+										</Discord.Text>
+										<Discord.Text variant='text-sm/normal' color='text-muted'>
+											{text}
+										</Discord.Text>
+									</View>
+								) : null}
+							</Animated.View>
+						</ScrollView>
 					) : null}
 				</Discord.Card>
 
-				<Discord.Stack direction='horizontal' spacing={8} style={{ marginTop: 14 }}>
+				<View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 12 }}>
+					{SHEET_LANGUAGES.map((lang) => {
+						const isCurrent = activeLang === lang.value.toLowerCase();
+
+						return (
+							<Discord.Button
+								key={lang.value}
+								variant={isCurrent ? 'primary' : 'secondary'}
+								size='sm'
+								text={lang.label}
+								disabled={loading}
+								onPress={() => handleSelectLang(lang.value)}
+								style={{ flexGrow: 1, minWidth: 48 }}
+							/>
+						);
+					})}
+				</View>
+
+				<Discord.Stack direction='horizontal' spacing={8} style={{ marginTop: 12 }}>
 					{result ? (
 						<Discord.Button
 							variant='primary'
@@ -228,7 +271,7 @@ function TranslateSheet({ text, onClose }: TranslateSheetProps) {
 						size='md'
 						text={messages.RETRY}
 						disabled={loading}
-						onPress={() => setAttempt((n) => n + 1)}
+						onPress={() => setRetryCount((n) => n + 1)}
 						style={{ flex: 1 }}
 					/>
 				</Discord.Stack>
@@ -247,12 +290,13 @@ function TranslateSheet({ text, onClose }: TranslateSheetProps) {
 	);
 }
 
-export function openTranslateSheet(text: string): void {
+export function openTranslateSheet(text: string, contextLines?: string[]): void {
 	const { ActionSheets } = metro.api;
 	const key = `gemini-translate-sheet-${Date.now()}`;
 
 	ActionSheets.openLazy(Promise.resolve({ default: TranslateSheet }), key, {
 		text,
+		contextLines,
 		onClose: () => ActionSheets.hideActionSheet(key),
 	});
 }

@@ -2,7 +2,12 @@ import { storage } from '@unbound-app/api';
 import { messages } from '@unbound-app/i18n';
 import { settings } from '@unbound-app/settings';
 
-import { protectDiscordTokens, restoreDiscordTokens } from '~/lib/text-guard';
+import { recordTranslationStat } from '~/lib/stats';
+import {
+	isAlreadyInTargetScript,
+	protectDiscordTokens,
+	restoreDiscordTokens,
+} from '~/lib/text-guard';
 
 export type ModelTier = 'ultra' | 'pro' | 'thinking' | 'flash' | 'lite' | 'nano' | 'other';
 
@@ -19,6 +24,14 @@ export type TranslationResult = {
 	targetLang: string;
 	latencyMs: number;
 	cached?: boolean;
+};
+
+export type TranslateOptions = {
+	bypassCache?: boolean;
+	targetLang?: string;
+	disableTwoWay?: boolean;
+	contextLines?: readonly string[];
+	skipStats?: boolean;
 };
 
 export const DEFAULT_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
@@ -586,9 +599,63 @@ async function requestGenerateContent(
 	);
 }
 
+function resolveTargetLang(text: string, options?: TranslateOptions): string {
+	const explicit = options?.targetLang?.trim();
+
+	if (explicit) return explicit;
+
+	const primary = settings.targetLang.trim() || 'Russian';
+
+	if (!options?.disableTwoWay && settings.smartTwoWay) {
+		const secondary = settings.secondaryLang.trim() || 'English';
+
+		if (
+			secondary.toLowerCase() !== primary.toLowerCase() &&
+			isAlreadyInTargetScript(text, primary)
+		) {
+			return secondary;
+		}
+	}
+
+	return primary;
+}
+
+function buildGlossaryRules(text: string): string {
+	const raw = (settings.glossary ?? '').trim();
+
+	if (!raw) return '';
+
+	const textLower = text.toLowerCase();
+	const entries = raw
+		.split(/[\n;]+/)
+		.map((line) => line.trim())
+		.filter(Boolean);
+
+	const rules: string[] = [];
+
+	for (const entry of entries) {
+		const mapMatch = entry.match(/^(.+?)\s*(?:=|->|=>)\s*(.+)$/);
+
+		if (mapMatch) {
+			const source = mapMatch[1].trim();
+			const target = mapMatch[2].trim();
+
+			if (source && target && textLower.includes(source.toLowerCase())) {
+				rules.push(`- Translate "${source}" as "${target}"`);
+			}
+		} else if (textLower.includes(entry.toLowerCase())) {
+			rules.push(`- Keep "${entry}" untranslated`);
+		}
+
+		if (rules.length >= 12) break;
+	}
+
+	return rules.length ? `\nGlossary rules:\n${rules.join('\n')}` : '';
+}
+
 export async function translateWithAutoQuota(
 	text: string,
-	options?: { bypassCache?: boolean },
+	options?: TranslateOptions,
 ): Promise<TranslationResult> {
 	const apiKey = cleanApiKey(settings.apiKey);
 
@@ -596,19 +663,28 @@ export async function translateWithAutoQuota(
 		throw new Error('Gemini API Key is not set in plugin settings.');
 	}
 
-	const targetLang = settings.targetLang.trim() || 'Russian';
 	const protectedText = protectDiscordTokens(text);
 
 	if (!protectedText.hasTranslatable) {
 		throw new Error(messages.NOTHING_TO_TRANSLATE);
 	}
 
-	const cacheKey = `${targetLang}\0${settings.customPrompt}\0${text}`;
+	const targetLang = resolveTargetLang(text, options);
+	const glossaryBlock = buildGlossaryRules(text);
+	const contextLines = options?.contextLines?.length ? options.contextLines.slice(-3) : [];
+	const contextBlock = contextLines.length
+		? `\nPrevious chat messages (CONTEXT ONLY — DO NOT translate them, use only to understand slang/references):\n${contextLines.join('\n')}`
+		: '';
+	const cacheKey = `${targetLang}\0${settings.customPrompt}\0${glossaryBlock}\0${contextBlock}\0${text}`;
 
 	if (!options?.bypassCache) {
 		const cached = getCachedTranslation(cacheKey);
 
 		if (cached) {
+			if (!options?.skipStats) {
+				recordTranslationStat(cached.usedModel, 0, true);
+			}
+
 			return { ...cached, latencyMs: 0, cached: true };
 		}
 	}
@@ -617,7 +693,10 @@ export async function translateWithAutoQuota(
 	const placeholderRule = protectedText.tokens.length
 		? '\nKeep placeholders like [[T0]], [[T1]] strictly unchanged.'
 		: '';
-	const prompt = `${settings.customPrompt}${placeholderRule}\nTarget language: ${targetLang}\n\nText:\n${protectedText.masked}`;
+	const contextRule = contextBlock
+		? '\nReturn ONLY the translation of the Target Text below.'
+		: '';
+	const prompt = `${settings.customPrompt}${placeholderRule}${glossaryBlock}${contextBlock}${contextRule}\nTarget language: ${targetLang}\n\nTarget Text:\n${protectedText.masked}`;
 	const pool = await getAvailableModelPool(apiKey);
 	const startedAt = Date.now();
 
@@ -687,6 +766,10 @@ export async function translateWithAutoQuota(
 
 			setCachedTranslation(cacheKey, entry);
 
+			if (!options?.skipStats) {
+				recordTranslationStat(model.shortId, latencyMs, false);
+			}
+
 			return { ...entry, latencyMs, cached: false };
 		} catch (error) {
 			if (error instanceof Error && error.message.startsWith('HTTP ')) {
@@ -712,5 +795,9 @@ export async function translateWithAutoQuota(
 }
 
 export async function runSpeedTest(): Promise<TranslationResult> {
-	return translateWithAutoQuota(SPEED_TEST_SAMPLE, { bypassCache: true });
+	return translateWithAutoQuota(SPEED_TEST_SAMPLE, {
+		bypassCache: true,
+		disableTwoWay: true,
+		skipStats: true,
+	});
 }

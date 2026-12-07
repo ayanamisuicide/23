@@ -1,6 +1,7 @@
 import { flux } from '@unbound-app/api';
 import { settings } from '@unbound-app/settings';
 
+import { getRecentContext } from '~/lib/context';
 import { cleanApiKey, translateWithAutoQuota } from '~/lib/gemini';
 import { isInlineAvailable, isShownInline, showInline } from '~/lib/inline';
 import { hasTranslatableText, isAlreadyInTargetScript } from '~/lib/text-guard';
@@ -83,7 +84,9 @@ function drainQueue(): void {
 
 		activeCount += 1;
 
-		void translateWithAutoQuota(item.content)
+		const contextLines = getRecentContext(item.channelId, item.messageId);
+
+		void translateWithAutoQuota(item.content, { disableTwoWay: true, contextLines })
 			.then((result) => {
 				if (isInlineAvailable() && isChannelAutoTranslated(item.channelId)) {
 					showInline(item.channelId, item.messageId, item.content, result);

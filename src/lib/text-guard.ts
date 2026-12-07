@@ -9,6 +9,9 @@ const CYRILLIC_RE = /[\u0400-\u04ff]/g;
 const JAPANESE_KANA_RE = /[\u3040-\u30ff]/g;
 const CJK_RE = /[\u3040-\u30ff\u3400-\u9fff]/g;
 const HANGUL_RE = /[\uac00-\ud7af]/g;
+const ASCII_LATIN_RE = /[A-Za-z]/g;
+const ENGLISH_WORD_RE =
+	/\b(?:the|and|that|have|for|not|with|you|this|but|his|from|they|are|was|were|will|what|when|your|just|like|know|about|would|there|their|can|don't|it's|i'm|you're)\b/gi;
 
 export type ProtectedText = {
 	masked: string;
@@ -85,6 +88,16 @@ export function isAlreadyInTargetScript(text: string, targetLang: string): boole
 		const hangul = plain.match(HANGUL_RE)?.length ?? 0;
 
 		return hangul / letters.length >= 0.7;
+	}
+
+	if (lang.includes('english') || lang.includes('англ')) {
+		const ascii = plain.match(ASCII_LATIN_RE)?.length ?? 0;
+
+		if (ascii / letters.length < 0.95) return false;
+
+		const englishHits = plain.match(ENGLISH_WORD_RE)?.length ?? 0;
+
+		return englishHits >= 2 || (englishHits >= 1 && letters.length <= 24);
 	}
 
 	return false;

@@ -1,0 +1,96 @@
+import { storage } from '@unbound-app/api';
+
+const STATS_KEY = '_translationStats';
+
+type StoredStats = {
+	total: number;
+	cacheHits: number;
+	apiCount: number;
+	totalLatencyMs: number;
+	models: Record<string, number>;
+};
+
+export type TranslationStats = StoredStats & {
+	avgLatencyMs: number;
+	topModel: { name: string; count: number } | null;
+};
+
+const EMPTY_STATS: StoredStats = {
+	total: 0,
+	cacheHits: 0,
+	apiCount: 0,
+	totalLatencyMs: 0,
+	models: {},
+};
+
+function readRawStats(): StoredStats {
+	const raw = storage.getBucket().get<string>(STATS_KEY, '');
+
+	if (!raw) return { ...EMPTY_STATS, models: {} };
+
+	try {
+		const parsed = JSON.parse(raw) as Partial<StoredStats>;
+
+		return {
+			total: typeof parsed.total === 'number' ? parsed.total : 0,
+			cacheHits: typeof parsed.cacheHits === 'number' ? parsed.cacheHits : 0,
+			apiCount: typeof parsed.apiCount === 'number' ? parsed.apiCount : 0,
+			totalLatencyMs: typeof parsed.totalLatencyMs === 'number' ? parsed.totalLatencyMs : 0,
+			models:
+				parsed.models && typeof parsed.models === 'object' ? { ...parsed.models } : {},
+		};
+	} catch {
+		return { ...EMPTY_STATS, models: {} };
+	}
+}
+
+function saveRawStats(stats: StoredStats): void {
+	storage.getBucket().set(STATS_KEY, JSON.stringify(stats));
+}
+
+export function getTranslationStats(): TranslationStats {
+	const raw = readRawStats();
+	const avgLatencyMs = raw.apiCount > 0 ? Math.round(raw.totalLatencyMs / raw.apiCount) : 0;
+
+	let topModel: { name: string; count: number } | null = null;
+
+	for (const [name, count] of Object.entries(raw.models)) {
+		if (!topModel || count > topModel.count) {
+			topModel = { name, count };
+		}
+	}
+
+	return {
+		...raw,
+		avgLatencyMs,
+		topModel,
+	};
+}
+
+export function recordTranslationStat(
+	usedModel: string,
+	latencyMs: number,
+	cached: boolean,
+): void {
+	try {
+		const stats = readRawStats();
+
+		stats.total += 1;
+
+		if (cached) {
+			stats.cacheHits += 1;
+		} else {
+			stats.apiCount += 1;
+			stats.totalLatencyMs += Math.max(0, latencyMs);
+			stats.models[usedModel] = (stats.models[usedModel] ?? 0) + 1;
+		}
+
+		saveRawStats(stats);
+	} catch {
+		// Never fail translation if stats persistence errors.
+	}
+}
+
+export function resetTranslationStats(): void {
+	saveRawStats({ ...EMPTY_STATS, models: {} });
+}

@@ -5,8 +5,10 @@ import { settings } from '@unbound-app/settings';
 
 import { openTranslateSheet } from '~/components/translate-sheet';
 import { isChannelAutoTranslated, toggleChannelAutoTranslate } from '~/lib/auto-translate';
+import { getRecentContext } from '~/lib/context';
 import { translateWithAutoQuota } from '~/lib/gemini';
 import { hideInline, isInlineAvailable, isShownInline, showInline } from '~/lib/inline';
+import { extractMessageText, type TranslatableMessage } from '~/lib/message-extract';
 import {
 	findElement,
 	isActionSheetRowGroup,
@@ -14,38 +16,47 @@ import {
 	type ActionSheetHost,
 } from '~/lib/sheet-helpers';
 
-type TranslatableMessage = {
-	id?: string;
-	channel_id?: string;
-	content: string;
-};
-
 type SheetProps = {
 	message?: TranslatableMessage;
 };
 
 async function runTranslation(message: TranslatableMessage) {
-	if (settings.display === 'sheet') {
-		openTranslateSheet(message.content);
+	const extracted = extractMessageText(message);
+
+	if (!extracted.text) {
+		toasts.show({ title: messages.NOTHING_TO_TRANSLATE });
+
+		return;
+	}
+
+	const contextLines = getRecentContext(message.channel_id, message.id);
+
+	// Embed-only announcements are multi-line and read much better in the sheet unless user chose toast.
+	if (settings.display === 'sheet' || (extracted.isEmbedOnly && settings.display !== 'toast')) {
+		openTranslateSheet(extracted.text, contextLines);
 
 		return;
 	}
 
 	const canInline = Boolean(
-		settings.display === 'inline' && message.id && message.channel_id && isInlineAvailable(),
+		!extracted.isEmbedOnly &&
+			settings.display === 'inline' &&
+			message.id &&
+			message.channel_id &&
+			isInlineAvailable(),
 	);
 
 	toasts.show({ title: messages.TRANSLATING });
 
 	try {
-		const result = await translateWithAutoQuota(message.content);
+		const result = await translateWithAutoQuota(extracted.text, { contextLines });
 
 		if (settings.display === 'toast' || settings.autoCopy || !canInline) {
 			await metro.common.Clipboard.setString(result.translated);
 		}
 
 		if (canInline && message.id && message.channel_id) {
-			showInline(message.channel_id, message.id, message.content, result);
+			showInline(message.channel_id, message.id, message.content ?? extracted.text, result);
 
 			if (settings.autoCopy) {
 				toasts.show({ title: messages.COPIED });
@@ -82,6 +93,7 @@ export function patchActionSheets(): void {
 		const rows = findElement(result, isActionSheetRowGroup)?.props?.children;
 
 		if (!currentMessage || !Array.isArray(rows)) return result;
+
 		if (
 			rows.some(
 				(row) =>
@@ -94,7 +106,7 @@ export function patchActionSheets(): void {
 
 		const ActionSheetRow = BottomSheets.ActionSheetRow;
 		const target = currentMessage;
-		const hasText = Boolean(target.content?.trim());
+		const extracted = extractMessageText(target);
 		const translated = Boolean(target.id && isShownInline(target.id));
 		const autoEnabled = Boolean(target.channel_id && isChannelAutoTranslated(target.channel_id));
 		const languageIcon = assets.getIdByName('LanguageIcon');
@@ -102,11 +114,17 @@ export function patchActionSheets(): void {
 
 		const inserted = [];
 
-		if (hasText) {
+		if (extracted.text) {
+			const label = translated
+				? messages.SHOW_ORIGINAL
+				: extracted.isEmbedOnly
+					? messages.TRANSLATE_EMBED
+					: messages.TRANSLATE;
+
 			inserted.push(
 				<ActionSheetRow
 					key='gemini-translate-row'
-					label={translated ? messages.SHOW_ORIGINAL : messages.TRANSLATE}
+					label={label}
 					icon={languageIcon ? <ActionSheetRow.Icon source={languageIcon} /> : undefined}
 					onPress={() => {
 						if (currentSheetKey) ActionSheets.hideActionSheet(currentSheetKey);
