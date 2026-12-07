@@ -48,7 +48,7 @@ function _array_with_holes(arr) {
     if (n === "Arguments" || /^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(n)) return _array_like_to_array(o, minLen);
 }function _sliced_to_array(arr, i) {
     return _array_with_holes(arr) || _iterable_to_array_limit(arr, i) || _unsupported_iterable_to_array(arr, i) || _non_iterable_rest();
-}const locales = unbound.i18n.createLocales({"TRANSLATE":"Translate with Gemini","TRANSLATE_EMBED":"Translate embed with Gemini","SHOW_ORIGINAL":"Show Original","TRANSLATING":"Gemini is translating...","TRANSLATED_TITLE":"Translated ({model})","TRANSLATE_ERROR":"Translation Error","COPIED":"Copied to clipboard","COPY":"Copy translation","RETRY":"Translate again","HIDE_ORIGINAL":"Hide original","ORIGINAL_LABEL":"Original","TAB_GENERAL":"General","TAB_MODELS":"Models ({enabled})","TAB_MODELS_SHORT":"Models","TAB_MORE":"More","HERO_READY":"Ready • {enabled}/{total} models • {top}","HERO_NO_KEY":"Add your Gemini API Key to get started","HERO_NO_MODELS":"Tap «Sync» to load available models","HERO_ALL_DISABLED":"All models are disabled — enable at least one","HERO_SYNC_BTN":"Sync models","HERO_UPDATE_BTN":"Updates","HERO_INSTALL_UPDATE_BTN":"Update → v{version}","UPDATE_BADGE_NEW":"NEW","QUICK_LANG_TITLE":"Quick target language","SECTION_APPEARANCE":"Display & Output","DISPLAY_INLINE_SHORT":"Inline","DISPLAY_SHEET_SHORT":"Sheet","DISPLAY_TOAST_SHORT":"Toast","MODELS_QUICK_ALL":"All","MODELS_QUICK_TOP3":"Top 3","MODELS_QUICK_NONE":"None","SECTION_PROMPT_PRESETS":"Translation style","PROMPT_PRESET_STANDARD":"Standard","PROMPT_PRESET_CASUAL":"Casual & slang","PROMPT_PRESET_FORMAL":"Formal","PROMPT_PRESET_CONCISE":"Concise","SECTION_UPDATES":"Plugin Updates","AUTO_UPDATE":"Auto-update on startup","AUTO_UPDATE_SUB":"Automatically check GitHub and install newer plugin versions","CHECK_UPDATE":"Check for updates","INSTALL_UPDATE":"Install update v{version}","UPDATE_STATUS_IDLE":"Installed v{version} • tap to check GitHub","UPDATE_STATUS_LATEST":"Up to date (v{version})","UPDATE_STATUS_AVAILABLE":"v{version} available — tap to update now","UPDATE_CHECKING":"Checking for updates...","UPDATE_INSTALLING":"Installing Gemini Translate v{version}...","UPDATE_DONE":"Updated to v{version}!","UPDATE_UP_TO_DATE":"Already on the latest version (v{version})","UPDATE_ERROR":"Update check failed","AUTO_COPY":"Auto-copy inline translations","AUTO_COPY_SUB":"Also copy text to clipboard when translating inline in chat","SHOW_MODEL_TAG":"Show model & language tag","SHOW_MODEL_TAG_SUB":"Append (model -> lang) footer under inline translations","SPEED_TEST":"Run speed test","SPEED_TEST_SUB":"Check latency and active model with a short sample","SPEED_TEST_RUNNING":"Testing translation speed...","SPEED_TEST_RESULT":"{model} • {ms} ms","SPEED_TEST_TOAST":"{model} • {ms} ms — {text}","CLEAR_CACHE":"Clear translation cache","CLEAR_CACHE_SUB":"Cached translations: {count}","CACHE_CLEARED":"Translation cache cleared","MODEL_BADGE_CACHED":"Model: {model} • {lang} • cached","MODEL_BADGE_TIMED":"Model: {model} • {lang} • {sec}s","NOTHING_TO_TRANSLATE":"Nothing to translate (only links, mentions, or emojis)","AUTO_TRANSLATE_ENABLE_CHAT":"Auto-translate this chat","AUTO_TRANSLATE_DISABLE_CHAT":"Stop auto-translating chat","AUTO_TRANSLATE_ON_TOAST":"Auto-translate enabled for this chat","AUTO_TRANSLATE_OFF_TOAST":"Auto-translate disabled for this chat","SECTION_AUTO_TRANSLATE":"Auto-Translate Channels","SKIP_BOTS":"Skip bot messages","SKIP_BOTS_SUB":"Avoid wasting quota on bots during channel auto-translate","AUTO_TRANSLATE_HISTORY":"Translate existing messages","AUTO_TRANSLATE_HISTORY_SUB":"Batch-translate recent messages immediately when enabling or opening a chat","AUTO_TRANSLATE_ON_SCROLL":"Translate when scrolling up","AUTO_TRANSLATE_ON_SCROLL_SUB":"Auto-translate older messages in batches as you scroll up","AUTO_TRANSLATE_BATCH_SIZE":"Messages per batch","AUTO_TRANSLATE_BATCH_SIZE_SUB":"How many recent messages to translate in one API request","BATCH_10":"10","BATCH_20":"20","BATCH_30":"30","AUTO_TRANSLATE_BATCH_DONE":"Translated {count} messages ({model})","AUTO_TRANSLATE_PROGRESS_TITLE":"Translating chat ({done}/{total})...","AUTO_TRANSLATE_PICKING_MODEL":"Selecting Gemini model...","AUTO_TRANSLATE_USING_MODEL":"Model: {model}","AUTO_TRANSLATE_RETRY_MODEL":"Switching to {model}...","AUTO_TRANSLATE_BATCH_TIME":"Done in {sec}s","AUTO_TRANSLATE_FROM_CACHE":"Loaded instantly from cache","INLINE_TRANSLATING":"⏳ Translating...","ADD_CURRENT_CHANNEL":"Enable for current chat","ADD_CURRENT_CHANNEL_SUB":"Add the chat currently open in Discord","NO_ACTIVE_CHANNEL":"Open a chat first","CHANNEL_ALREADY_ADDED":"Auto-translate is already enabled for this chat","DISABLE_ALL_CHANNELS":"Disable auto-translate everywhere","AUTO_TRANSLATE_EMPTY":"No chats enabled — long-press any message to toggle","SMART_TWO_WAY":"Smart two-way translation","SMART_TWO_WAY_SUB":"If text is already in target language, translate to secondary language","SECONDARY_LANG":"Secondary language","SECONDARY_LANG_PLACEHOLDER":"English","CONTEXT_ENABLED":"Context-aware translation","CONTEXT_ENABLED_SUB":"Use 2-3 previous messages to understand short slang and references","SECTION_GLOSSARY":"Glossary","GLOSSARY_LABEL":"Terms & rules (one per line)","GLOSSARY_SUB":"Keep untouched (e.g. Ayanami) or map (e.g. buff = бафф)","GLOSSARY_PLACEHOLDER":"Unbound\nAyanami\nbuff = бафф","SECTION_STATS":"Translation Statistics","STATS_TOTAL":"Translated","STATS_CACHED":"From cache","STATS_AVG_SPEED":"Avg speed","STATS_TOP_MODEL":"Most used: {model} ({count})","STATS_EMPTY":"No translations recorded yet","STATS_RESET":"Reset statistics","STATS_RESET_DONE":"Statistics reset","SECTION_AUTH":"API & Language","API_KEY":"Gemini API Key","API_KEY_PLACEHOLDER":"AIzaSy... (from Google AI Studio)","API_BASE_URL":"API Base URL (optional)","API_BASE_URL_SUB":"Leave empty for Google API, or enter your proxy / Worker URL","API_BASE_URL_PLACEHOLDER":"https://generativelanguage.googleapis.com/v1beta","TARGET_LANG":"Target Language","TARGET_LANG_PLACEHOLDER":"Russian","SECTION_DISPLAY":"Display Mode","DISPLAY_INLINE":"In the message","DISPLAY_INLINE_SUB":"Adds translation below the message with Show Original toggle","DISPLAY_SHEET":"Animated sheet","DISPLAY_SHEET_SUB":"Opens a bottom sheet with animation, model badge and copy button","DISPLAY_TOAST":"Toast & clipboard","DISPLAY_TOAST_SUB":"Copies translation and shows a notification","SECTION_MODELS":"Models & Quota Rotation","AUTO_REFRESH":"Auto-refresh model list","AUTO_REFRESH_SUB":"Refresh available models from API every 6 hours","FAST_MODE":"Fast translation (minimal thinking)","FAST_MODE_SUB":"Reduces Gemini 2.5/3 thinking delay and rotates after 10s timeout","SYNC_MODELS":"Sync model pool now","SYNC_MODELS_LOADING":"Refreshing model list...","SYNC_MODELS_EMPTY":"Not loaded yet — tap to fetch","SYNC_MODELS_SUMMARY":"Enabled {enabled} of {total} • strongest to weakest","SYNC_MODELS_DONE":"Found models: {count}","SYNC_NO_KEY":"Enter your Gemini API Key first","SECTION_MODEL_LIST":"Models: strongest to weakest ({enabled}/{total})","SECTION_MODEL_LIST_EMPTY":"Models: strongest to weakest","MODEL_LIST_EMPTY_TITLE":"No models loaded yet","MODEL_LIST_EMPTY_SUB":"Tap here to fetch models from Gemini API","MODEL_COOLDOWN":"cooldown {sec}s","ALL_MODELS_DISABLED":"All models are disabled in plugin settings. Enable at least one model.","TIER_ULTRA":"Ultra","TIER_PRO":"Pro","TIER_THINKING":"Thinking","TIER_FLASH":"Flash","TIER_LITE":"Flash-Lite","TIER_NANO":"Nano","TIER_OTHER":"Standard","SECTION_PROMPT":"Prompt","CUSTOM_PROMPT":"System instruction"});
+}const locales = unbound.i18n.createLocales({"TRANSLATE":"Translate with Gemini","TRANSLATE_EMBED":"Translate embed with Gemini","SHOW_ORIGINAL":"Show Original","TRANSLATING":"Gemini is translating...","TRANSLATED_TITLE":"Translated ({model})","TRANSLATE_ERROR":"Translation Error","COPIED":"Copied to clipboard","COPY":"Copy translation","RETRY":"Translate again","HIDE_ORIGINAL":"Hide original","ORIGINAL_LABEL":"Original","TAB_GENERAL":"General","TAB_MODELS":"Models ({enabled})","TAB_MODELS_SHORT":"Models","TAB_MORE":"More","HERO_READY":"Ready • {enabled}/{total} models • {top}","HERO_NO_KEY":"Add your Gemini API Key to get started","HERO_NO_MODELS":"Tap «Sync» to load available models","HERO_ALL_DISABLED":"All models are disabled — enable at least one","HERO_SYNC_BTN":"Sync models","HERO_UPDATE_BTN":"Updates","HERO_INSTALL_UPDATE_BTN":"Update → v{version}","UPDATE_BADGE_NEW":"NEW","QUICK_LANG_TITLE":"Quick target language","SECTION_APPEARANCE":"Display & Output","DISPLAY_INLINE_SHORT":"Inline","DISPLAY_SHEET_SHORT":"Sheet","DISPLAY_TOAST_SHORT":"Toast","MODELS_QUICK_ALL":"All","MODELS_QUICK_TOP3":"Top 3","MODELS_QUICK_NONE":"None","SECTION_PROMPT_PRESETS":"Translation style","PROMPT_PRESET_STANDARD":"Standard","PROMPT_PRESET_CASUAL":"Casual & slang","PROMPT_PRESET_FORMAL":"Formal","PROMPT_PRESET_CONCISE":"Concise","SECTION_UPDATES":"Plugin Updates","AUTO_UPDATE":"Auto-update on startup","AUTO_UPDATE_SUB":"Automatically check GitHub and install newer plugin versions","CHECK_UPDATE":"Check for updates","INSTALL_UPDATE":"Install update v{version}","UPDATE_STATUS_IDLE":"Installed v{version} • tap to check GitHub","UPDATE_STATUS_LATEST":"Up to date (v{version})","UPDATE_STATUS_AVAILABLE":"v{version} available — tap to update now","UPDATE_CHECKING":"Checking for updates...","UPDATE_INSTALLING":"Installing Gemini Translate v{version}...","UPDATE_DONE":"Updated to v{version}!","UPDATE_UP_TO_DATE":"Already on the latest version (v{version})","UPDATE_ERROR":"Update check failed","AUTO_COPY":"Auto-copy inline translations","AUTO_COPY_SUB":"Also copy text to clipboard when translating inline in chat","SHOW_MODEL_TAG":"Show model & language tag","SHOW_MODEL_TAG_SUB":"Append (model -> lang) footer under inline translations","SPEED_TEST":"Run speed test","SPEED_TEST_SUB":"Check latency and active model with a short sample","SPEED_TEST_RUNNING":"Testing translation speed...","SPEED_TEST_RESULT":"{model} • {ms} ms","SPEED_TEST_TOAST":"{model} • {ms} ms — {text}","CLEAR_CACHE":"Clear translation cache","CLEAR_CACHE_SUB":"Cached translations: {count}","CACHE_CLEARED":"Translation cache cleared","MODEL_BADGE_CACHED":"Model: {model} • {lang} • cached","MODEL_BADGE_TIMED":"Model: {model} • {lang} • {sec}s","NOTHING_TO_TRANSLATE":"Nothing to translate (only links, mentions, or emojis)","AUTO_TRANSLATE_ENABLE_CHAT":"Auto-translate this chat","AUTO_TRANSLATE_DISABLE_CHAT":"Stop auto-translating chat","AUTO_TRANSLATE_ON_TOAST":"Auto-translate enabled for this chat","AUTO_TRANSLATE_OFF_TOAST":"Auto-translate disabled for this chat","SECTION_AUTO_TRANSLATE":"Auto-Translate Channels","SKIP_BOTS":"Skip bot messages","SKIP_BOTS_SUB":"Avoid wasting quota on bots during channel auto-translate","AUTO_TRANSLATE_HISTORY":"Translate existing messages","AUTO_TRANSLATE_HISTORY_SUB":"Batch-translate recent messages immediately when enabling or opening a chat","AUTO_TRANSLATE_ON_SCROLL":"Translate when scrolling up","AUTO_TRANSLATE_ON_SCROLL_SUB":"Auto-translate older messages in batches as you scroll up","AUTO_TRANSLATE_BATCH_SIZE":"Messages per batch","AUTO_TRANSLATE_BATCH_SIZE_SUB":"How many recent messages to translate in one API request","BATCH_10":"10","BATCH_20":"20","BATCH_30":"30","AUTO_TRANSLATE_BATCH_DONE":"Translated {count} messages ({model})","AUTO_TRANSLATE_PROGRESS_TITLE":"Translating chat ({done}/{total})...","AUTO_TRANSLATE_PICKING_MODEL":"Selecting Gemini model...","AUTO_TRANSLATE_USING_MODEL":"Model: {model}","AUTO_TRANSLATE_RETRY_MODEL":"Switching to {model}...","AUTO_TRANSLATE_BATCH_TIME":"Done in {sec}s","AUTO_TRANSLATE_FROM_CACHE":"Loaded instantly from cache","INLINE_TRANSLATING":"⏳ Translating...","ADD_CURRENT_CHANNEL":"Enable for current chat","ADD_CURRENT_CHANNEL_SUB":"Add the chat currently open in Discord","NO_ACTIVE_CHANNEL":"Open a chat first","CHANNEL_ALREADY_ADDED":"Auto-translate is already enabled for this chat","DISABLE_ALL_CHANNELS":"Disable auto-translate everywhere","AUTO_TRANSLATE_EMPTY":"No chats enabled — long-press any message to toggle","SMART_TWO_WAY":"Smart two-way translation","SMART_TWO_WAY_SUB":"If text is already in target language, translate to secondary language","SECONDARY_LANG":"Secondary language","SECONDARY_LANG_PLACEHOLDER":"English","CONTEXT_ENABLED":"Context-aware translation","CONTEXT_ENABLED_SUB":"Use 2-3 previous messages to understand short slang and references","SECTION_GLOSSARY":"Glossary","GLOSSARY_LABEL":"Terms & rules (one per line)","GLOSSARY_SUB":"Keep untouched (e.g. Ayanami) or map (e.g. buff = бафф)","GLOSSARY_PLACEHOLDER":"Unbound\nAyanami\nbuff = бафф","SECTION_STATS":"Translation Statistics","STATS_TOTAL":"Translated","STATS_CACHED":"From cache","STATS_AVG_SPEED":"Avg speed","STATS_TOP_MODEL":"Most used: {model} ({count})","STATS_EMPTY":"No translations recorded yet","STATS_RESET":"Reset statistics","STATS_RESET_DONE":"Statistics reset","SECTION_AUTH":"API & Language","API_KEY":"Gemini API Key","API_KEY_PLACEHOLDER":"AIzaSy... (from Google AI Studio)","API_BASE_URL":"API Base URL (optional)","API_BASE_URL_SUB":"Leave empty for Google API, or enter your proxy / Worker URL","API_BASE_URL_PLACEHOLDER":"https://generativelanguage.googleapis.com/v1beta","TARGET_LANG":"Target Language","TARGET_LANG_PLACEHOLDER":"Russian","SECTION_DISPLAY":"Display Mode","DISPLAY_INLINE":"In the message","DISPLAY_INLINE_SUB":"Adds translation below the message with Show Original toggle","DISPLAY_SHEET":"Animated sheet","DISPLAY_SHEET_SUB":"Opens a bottom sheet with animation, model badge and copy button","DISPLAY_TOAST":"Toast & clipboard","DISPLAY_TOAST_SUB":"Copies translation and shows a notification","SECTION_MODELS":"Models & Quota Rotation","AUTO_REFRESH":"Auto-refresh model list","AUTO_REFRESH_SUB":"Refresh available models from API every 6 hours","FAST_MODE":"Fast translation (minimal thinking)","FAST_MODE_SUB":"Reduces Gemini 2.5/3 thinking delay and rotates after 10s timeout","SYNC_MODELS":"Sync model pool now","SYNC_MODELS_LOADING":"Refreshing model list...","SYNC_MODELS_EMPTY":"Not loaded yet — tap to fetch","SYNC_MODELS_SUMMARY":"Enabled {enabled} of {total} • strongest to weakest","SYNC_MODELS_DONE":"Found models: {count}","SYNC_NO_KEY":"Enter your Gemini API Key first","SECTION_MODEL_LIST":"Models: strongest to weakest ({enabled}/{total})","SECTION_MODEL_LIST_EMPTY":"Models: strongest to weakest","MODEL_LIST_EMPTY_TITLE":"No models loaded yet","MODEL_LIST_EMPTY_SUB":"Tap here to fetch models from Gemini API","MODEL_COOLDOWN":"cooldown {sec}s","ALL_MODELS_DISABLED":"All models are disabled in plugin settings. Enable at least one model.","TIER_ULTRA":"Ultra","TIER_PRO":"Pro","TIER_THINKING":"Thinking","TIER_FLASH":"Flash","TIER_LITE":"Flash-Lite","TIER_NANO":"Nano","TIER_OTHER":"Standard","SECTION_PROMPT":"Prompt","CUSTOM_PROMPT":"System instruction","SECTION_OUTGOING":"Outgoing Translation","OUTGOING_LANG":"Outgoing target language","OUTGOING_LANG_PLACEHOLDER":"English","OUTGOING_QUICK_LANG_TITLE":"Quick outgoing language","OUTGOING_CONFIRM":"Confirm before sending","OUTGOING_CONFIRM_SUB":"Open a preview sheet before sending translated messages","OUTGOING_PREFIX_ENABLED":"Prefix triggers (!en, !tr, !raw)","OUTGOING_PREFIX_ENABLED_SUB":"Translate once with !en / !tr / !jp, or bypass auto-send with !raw","OUTGOING_ADD_CURRENT_CHANNEL":"Enable outgoing translation for current chat","OUTGOING_ADD_CURRENT_CHANNEL_SUB":"Translate your messages in the currently open chat","OUTGOING_CHANNEL_ALREADY_ADDED":"Outgoing translation is already enabled for this chat","OUTGOING_DISABLE_ALL_CHANNELS":"Disable outgoing translation everywhere","OUTGOING_EMPTY":"No chats enabled — long-press a message to toggle or use !en","OUTGOING_ENABLE_CHAT":"Translate my messages in this chat","OUTGOING_DISABLE_CHAT":"Stop translating my messages","OUTGOING_ON_TOAST":"Outgoing translation enabled for this chat","OUTGOING_OFF_TOAST":"Outgoing translation disabled for this chat","OUTGOING_TRANSLATING":"Translating outgoing message...","OUTGOING_PREVIEW_TITLE":"Outgoing Translation","OUTGOING_SEND":"Send translation","OUTGOING_SEND_ORIGINAL":"Send original","OUTGOING_COPIED_BACKUP":"Original copied to clipboard","OUTGOING_TRANSLATE_EDIT":"Translate & Edit","OUTGOING_EDITING":"Translating and editing message...","OUTGOING_EDITED":"Message edited ({model})","OUTGOING_EDIT_UNAVAILABLE":"Message edit API is unavailable in this Discord build"});
 const messages = locales.messages;
 const format = locales.format;
 const useMessages = locales.useMessages;const defined = unbound.storage.define({
@@ -165,6 +165,34 @@ const useMessages = locales.useMessages;const defined = unbound.storage.define({
 				"kind": "string",
 				"displayAs": "input"
 			}
+		},
+		"outgoingLang": {
+			"kind": "string",
+			"displayAs": "input",
+			"hidden": true,
+			"default": "English"
+		},
+		"outgoingChannels": {
+			"kind": "array",
+			"displayAs": "list",
+			"hidden": true,
+			"default": [],
+			"of": {
+				"kind": "string",
+				"displayAs": "input"
+			}
+		},
+		"outgoingConfirm": {
+			"kind": "boolean",
+			"displayAs": "switch",
+			"hidden": true,
+			"default": false
+		},
+		"outgoingPrefixEnabled": {
+			"kind": "boolean",
+			"displayAs": "switch",
+			"hidden": true,
+			"default": true
 		},
 		"skipBotMessages": {
 			"kind": "boolean",
@@ -363,6 +391,25 @@ function parseTimestampMs(raw) {
     }
     return null;
 }
+function collectContextLines(list, startIndex, targetTs, maxMessages) {
+    var lines = [];
+    for(var i = startIndex; i >= Math.max(0, startIndex - MAX_CONTEXT_LOOKBACK + 1); i--){
+        var item = list[i];
+        if (!item) continue;
+        if (targetTs !== null) {
+            var itemTs = parseTimestampMs(item.timestamp);
+            if (itemTs !== null && targetTs - itemTs > MAX_AGE_MS) break;
+        }
+        var text = extractMessageText(item).text;
+        if (!text) continue;
+        var compact = text.replace(/\s+/g, ' ').trim();
+        var clipped = compact.length > MAX_LINE_CHARS ? `${compact.slice(0, MAX_LINE_CHARS)}…` : compact;
+        var author = item.author?.globalName || item.author?.username || 'User';
+        lines.unshift(`${author}: ${clipped}`);
+        if (lines.length >= maxMessages) break;
+    }
+    return lines;
+}
 function getRecentContext(channelId, messageId) {
     var maxMessages = arguments.length > 2 && arguments[2] !== void 0 ? arguments[2] : 3;
     if (!settings.contextEnabled || !channelId || !messageId) return [];
@@ -373,23 +420,19 @@ function getRecentContext(channelId, messageId) {
         var index = list.findIndex((item)=>item?.id === messageId);
         if (index <= 0) return [];
         var targetTs = parseTimestampMs(list[index]?.timestamp);
-        var lines = [];
-        for(var i = index - 1; i >= Math.max(0, index - MAX_CONTEXT_LOOKBACK); i--){
-            var item = list[i];
-            if (!item) continue;
-            if (targetTs !== null) {
-                var itemTs = parseTimestampMs(item.timestamp);
-                if (itemTs !== null && targetTs - itemTs > MAX_AGE_MS) break;
-            }
-            var text = extractMessageText(item).text;
-            if (!text) continue;
-            var compact = text.replace(/\s+/g, ' ').trim();
-            var clipped = compact.length > MAX_LINE_CHARS ? `${compact.slice(0, MAX_LINE_CHARS)}…` : compact;
-            var author = item.author?.globalName || item.author?.username || 'User';
-            lines.unshift(`${author}: ${clipped}`);
-            if (lines.length >= maxMessages) break;
-        }
-        return lines;
+        return collectContextLines(list, index - 1, targetTs, maxMessages);
+    } catch (unused) {
+        return [];
+    }
+}
+function getLatestChannelContext(channelId) {
+    var maxMessages = arguments.length > 1 && arguments[1] !== void 0 ? arguments[1] : 3;
+    if (!settings.contextEnabled || !channelId) return [];
+    try {
+        var store = unbound.flux.getStore('Message');
+        var list = toMessageArray(store?.getMessages?.(channelId));
+        if (!list.length) return [];
+        return collectContextLines(list, list.length - 1, Date.now(), maxMessages);
     } catch (unused) {
         return [];
     }
@@ -1988,7 +2031,7 @@ function stopAutoTranslate() {
 }var DIST_BASE_URL = 'https://raw.githubusercontent.com/ayanamisuicide/23/dist';
 var MANIFEST_URL = `${DIST_BASE_URL}/manifest.json`;
 var FALLBACK_ID = 'ayanami.gemini-translate';
-var FALLBACK_VERSION = '1.7.1';
+var FALLBACK_VERSION = '1.8.0';
 var LAST_CHECK_KEY = '_lastUpdateCheckAt';
 var REMOTE_VERSION_KEY = '_remoteVersion';
 var AUTO_CHECK_INTERVAL_MS = 30 * 60 * 1000;
@@ -2146,7 +2189,33 @@ function scheduleAutoUpdate() {
             }
         }).catch(()=>undefined);
     }, START_DELAY_MS);
-}var SHEET_LANGUAGES = [
+}var QUICK_LANGUAGES = [
+    {
+        value: 'Russian',
+        label: 'Русский'
+    },
+    {
+        value: 'English',
+        label: 'English'
+    },
+    {
+        value: 'Ukrainian',
+        label: 'Українська'
+    },
+    {
+        value: 'German',
+        label: 'Deutsch'
+    },
+    {
+        value: 'Spanish',
+        label: 'Español'
+    },
+    {
+        value: 'Japanese',
+        label: '日本語'
+    }
+];
+var SHEET_LANGUAGES = [
     {
         value: 'Russian',
         label: 'RU'
@@ -2172,7 +2241,54 @@ function scheduleAutoUpdate() {
         label: 'JP'
     }
 ];
-function TranslateSheet(param) {
+var PROMPT_PRESETS = [
+    {
+        key: 'standard',
+        prompt: 'Translate the message accurately preserving tone, slang, and formatting. Return ONLY the translated text without quotes or explanations.'
+    },
+    {
+        key: 'casual',
+        prompt: 'Translate the message into natural, casual everyday language keeping Discord slang, humor, and emojis. Return ONLY the translated text.'
+    },
+    {
+        key: 'formal',
+        prompt: 'Translate the message cleanly in a clear, polite, and natural style preserving formatting. Return ONLY the translated text.'
+    },
+    {
+        key: 'concise',
+        prompt: 'Translate the message concisely and clearly, keeping the exact meaning without filler. Return ONLY the translated text.'
+    }
+];
+function tierLabel(tier) {
+    switch(tier){
+        case 'ultra':
+            return messages.TIER_ULTRA;
+        case 'pro':
+            return messages.TIER_PRO;
+        case 'thinking':
+            return messages.TIER_THINKING;
+        case 'flash':
+            return messages.TIER_FLASH;
+        case 'lite':
+            return messages.TIER_LITE;
+        case 'nano':
+            return messages.TIER_NANO;
+        default:
+            return messages.TIER_OTHER;
+    }
+}
+function promptPresetLabel(key) {
+    switch(key){
+        case 'casual':
+            return messages.PROMPT_PRESET_CASUAL;
+        case 'formal':
+            return messages.PROMPT_PRESET_FORMAL;
+        case 'concise':
+            return messages.PROMPT_PRESET_CONCISE;
+        default:
+            return messages.PROMPT_PRESET_STANDARD;
+    }
+}function TranslateSheet(param) {
     var text = param.text, contextLines = param.contextLines, onClose = param.onClose;
     useMessages();
     var _useState = _sliced_to_array(React.useState(true), 2), loading = _useState[0], setLoading = _useState[1];
@@ -2438,6 +2554,90 @@ function openTranslateSheet(text, contextLines) {
         contextLines,
         onClose: ()=>ActionSheets.hideActionSheet(key)
     });
+}var cachedMessageActions;
+function getMessageActions() {
+    if (cachedMessageActions?.sendMessage) return cachedMessageActions;
+    var apiMessages = unbound.metro.api.Messages;
+    if (apiMessages && typeof apiMessages.sendMessage === 'function') {
+        cachedMessageActions = apiMessages;
+        return cachedMessageActions;
+    }
+    var found = unbound.metro.findByProps('sendMessage', 'editMessage', {
+        lazy: false
+    });
+    if (found && typeof found.sendMessage === 'function') {
+        cachedMessageActions = found;
+        return cachedMessageActions;
+    }
+    return undefined;
+}
+function isChannelOutgoingTranslated(channelId) {
+    return (settings.outgoingChannels ?? []).includes(channelId);
+}
+function toggleChannelOutgoingTranslate(channelId) {
+    var next = new Set(settings.outgoingChannels ?? []);
+    var enabled;
+    if (next.has(channelId)) {
+        next.delete(channelId);
+        enabled = false;
+    } else {
+        next.add(channelId);
+        enabled = true;
+    }
+    settings.outgoingChannels = [
+        ...next
+    ];
+    return enabled;
+}
+function disableAllOutgoingChannels() {
+    settings.outgoingChannels = [];
+}
+async function translateOutgoingText(channelId, text, targetLang, options) {
+    var contextLines = options?.messageId ? getRecentContext(channelId, options.messageId) : getLatestChannelContext(channelId);
+    return translateWithAutoQuota(text, {
+        targetLang: targetLang.trim() || (settings.outgoingLang ?? '').trim() || 'English',
+        disableTwoWay: true,
+        contextLines,
+        bypassCache: options?.bypassCache
+    });
+}
+async function translateAndEditMessage(channelId, messageId, originalText, targetLang) {
+    if (!cleanApiKey(settings.apiKey ?? '')) {
+        unbound.toasts.show({
+            title: messages.SYNC_NO_KEY
+        });
+        return;
+    }
+    var actions = getMessageActions();
+    if (!actions?.editMessage) {
+        unbound.toasts.show({
+            title: messages.TRANSLATE_ERROR,
+            content: messages.OUTGOING_EDIT_UNAVAILABLE
+        });
+        return;
+    }
+    var resolvedLang = (settings.outgoingLang ?? '').trim() || 'English';
+    unbound.toasts.show({
+        title: messages.OUTGOING_EDITING
+    });
+    try {
+        var result = await translateOutgoingText(channelId, originalText, resolvedLang, {
+            messageId
+        });
+        await actions.editMessage(channelId, messageId, {
+            content: result.translated
+        });
+        unbound.toasts.show({
+            title: format('OUTGOING_EDITED', {
+                model: result.usedModel
+            })
+        });
+    } catch (error) {
+        unbound.toasts.show({
+            title: messages.TRANSLATE_ERROR,
+            content: error instanceof Error ? error.message : String(error)
+        });
+    }
 }var MAX_DEPTH = 15;
 var DIRECT_SHEETS = [
     [
@@ -2614,7 +2814,7 @@ function patchActionSheets() {
     function addTranslateRow(result) {
         var rows = findElement(result, isActionSheetRowGroup)?.props?.children;
         if (!currentMessage || !Array.isArray(rows)) return result;
-        if (rows.some((row)=>row?.key === 'gemini-translate-row' || row?.key === 'gemini-auto-translate-row')) {
+        if (rows.some((row)=>row?.key === 'gemini-translate-row' || row?.key === 'gemini-translate-edit-row' || row?.key === 'gemini-auto-translate-row' || row?.key === 'gemini-outgoing-chat-row')) {
             return result;
         }
         var ActionSheetRow = unbound.metro.components.BottomSheets.ActionSheetRow;
@@ -2623,8 +2823,18 @@ function patchActionSheets() {
         var extracted = extractMessageText(target);
         var translated = Boolean(target.id && isShownInline(target.id));
         var autoEnabled = Boolean(target.channel_id && isChannelAutoTranslated(target.channel_id));
+        var outgoingEnabled = Boolean(target.channel_id && isChannelOutgoingTranslated(target.channel_id));
+        var currentUserId = (()=>{
+            try {
+                return unbound.flux.getStore('User').getCurrentUser()?.id;
+            } catch (unused) {
+                return undefined;
+            }
+        })();
+        var isOwnMessage = Boolean(currentUserId && target.author?.id && target.author.id === currentUserId);
         var languageIcon = unbound.assets.getIdByName('LanguageIcon');
         var sparklesIcon = unbound.assets.getIdByName('SparklesIcon');
+        var pencilIcon = unbound.assets.getIdByName('PencilIcon');
         var inserted = [];
         if (extracted.text) {
             var label = translated ? messages.SHOW_ORIGINAL : extracted.isEmbedOnly ? messages.TRANSLATE_EMBED : messages.TRANSLATE;
@@ -2644,8 +2854,24 @@ function patchActionSheets() {
                 }
             }));
         }
-        if (target.channel_id) {
+        if (isOwnMessage && target.id && target.channel_id && extracted.text && !extracted.isEmbedOnly) {
             var channelId = target.channel_id;
+            var messageId = target.id;
+            var originalText = target.content ?? extracted.text;
+            inserted.push(/*#__PURE__*/ React.createElement(ActionSheetRow, {
+                key: "gemini-translate-edit-row",
+                label: messages.OUTGOING_TRANSLATE_EDIT,
+                icon: pencilIcon ? /*#__PURE__*/ React.createElement(ActionSheetRow.Icon, {
+                    source: pencilIcon
+                }) : undefined,
+                onPress: ()=>{
+                    if (sheetKey) ActionSheets.hideActionSheet(sheetKey);
+                    void translateAndEditMessage(channelId, messageId, originalText);
+                }
+            }));
+        }
+        if (target.channel_id) {
+            var channelId1 = target.channel_id;
             inserted.push(/*#__PURE__*/ React.createElement(ActionSheetRow, {
                 key: "gemini-auto-translate-row",
                 label: autoEnabled ? messages.AUTO_TRANSLATE_DISABLE_CHAT : messages.AUTO_TRANSLATE_ENABLE_CHAT,
@@ -2654,13 +2880,26 @@ function patchActionSheets() {
                 }) : undefined,
                 onPress: ()=>{
                     if (sheetKey) ActionSheets.hideActionSheet(sheetKey);
-                    var nowEnabled = toggleChannelAutoTranslate(channelId);
-                    var queuedCount = nowEnabled && settings.autoTranslateHistory ? translateChannelHistory(channelId) : 0;
+                    var nowEnabled = toggleChannelAutoTranslate(channelId1);
+                    var queuedCount = nowEnabled && settings.autoTranslateHistory ? translateChannelHistory(channelId1) : 0;
                     if (!nowEnabled || queuedCount === 0) {
                         unbound.toasts.show({
                             title: nowEnabled ? messages.AUTO_TRANSLATE_ON_TOAST : messages.AUTO_TRANSLATE_OFF_TOAST
                         });
                     }
+                }
+            }), /*#__PURE__*/ React.createElement(ActionSheetRow, {
+                key: "gemini-outgoing-chat-row",
+                label: outgoingEnabled ? messages.OUTGOING_DISABLE_CHAT : messages.OUTGOING_ENABLE_CHAT,
+                icon: languageIcon ? /*#__PURE__*/ React.createElement(ActionSheetRow.Icon, {
+                    source: languageIcon
+                }) : undefined,
+                onPress: ()=>{
+                    if (sheetKey) ActionSheets.hideActionSheet(sheetKey);
+                    var nowEnabled = toggleChannelOutgoingTranslate(channelId1);
+                    unbound.toasts.show({
+                        title: nowEnabled ? messages.OUTGOING_ON_TOAST : messages.OUTGOING_OFF_TOAST
+                    });
                 }
             }));
         }
@@ -2720,79 +2959,402 @@ function patchMessageRows() {
         return CHANGE_TYPE_UPDATE;
     });
     markInlineAvailable();
-}var QUICK_LANGUAGES = [
-    {
-        value: 'Russian',
-        label: 'Русский'
-    },
-    {
-        value: 'English',
-        label: 'English'
-    },
-    {
-        value: 'Ukrainian',
-        label: 'Українська'
-    },
-    {
-        value: 'German',
-        label: 'Deutsch'
-    },
-    {
-        value: 'Spanish',
-        label: 'Español'
-    },
-    {
-        value: 'Japanese',
-        label: '日本語'
+}function _iterable_to_array(iter) {
+    if (typeof Symbol !== "undefined" && iter[Symbol.iterator] != null || iter["@@iterator"] != null) {
+        return Array.from(iter);
     }
-];
-var PROMPT_PRESETS = [
-    {
-        key: 'standard',
-        prompt: 'Translate the message accurately preserving tone, slang, and formatting. Return ONLY the translated text without quotes or explanations.'
-    },
-    {
-        key: 'casual',
-        prompt: 'Translate the message into natural, casual everyday language keeping Discord slang, humor, and emojis. Return ONLY the translated text.'
-    },
-    {
-        key: 'formal',
-        prompt: 'Translate the message cleanly in a clear, polite, and natural style preserving formatting. Return ONLY the translated text.'
-    },
-    {
-        key: 'concise',
-        prompt: 'Translate the message concisely and clearly, keeping the exact meaning without filler. Return ONLY the translated text.'
+}function _to_array(arr) {
+    return _array_with_holes(arr) || _iterable_to_array(arr) || _unsupported_iterable_to_array(arr) || _non_iterable_rest();
+}function OutgoingPreviewSheet(param) {
+    var channelId = param.channelId, originalText = param.originalText, initialTargetLang = param.initialTargetLang, onConfirmSend = param.onConfirmSend, onSendOriginal = param.onSendOriginal, onClose = param.onClose;
+    useMessages();
+    var _useState = _sliced_to_array(React.useState(true), 2), loading = _useState[0], setLoading = _useState[1];
+    var _useState1 = _sliced_to_array(React.useState(null), 2), result = _useState1[0], setResult = _useState1[1];
+    var _useState2 = _sliced_to_array(React.useState(null), 2), error = _useState2[0], setError = _useState2[1];
+    var _useState3 = _sliced_to_array(React.useState(initialTargetLang), 2), selectedLang = _useState3[0], setSelectedLang = _useState3[1];
+    var _useState4 = _sliced_to_array(React.useState(0), 2), retryCount = _useState4[0], setRetryCount = _useState4[1];
+    React.useEffect(()=>{
+        var cancelled = false;
+        setLoading(true);
+        setError(null);
+        void translateOutgoingText(channelId, originalText, selectedLang, {
+            bypassCache: retryCount > 0
+        }).then((res)=>{
+            if (cancelled) return;
+            setResult(res);
+            setLoading(false);
+        }).catch((err)=>{
+            if (cancelled) return;
+            setError(err instanceof Error ? err.message : String(err));
+            setLoading(false);
+        });
+        return ()=>{
+            cancelled = true;
+        };
+    }, [
+        channelId,
+        originalText,
+        selectedLang,
+        retryCount
+    ]);
+    var languageIcon = unbound.assets.getIdByName('LanguageIcon');
+    var activeResult = !loading && !error ? result : null;
+    var activeLang = selectedLang.trim().toLowerCase();
+    function handleSelectLang(langValue) {
+        if (loading || activeLang === langValue.toLowerCase()) return;
+        setRetryCount(0);
+        setSelectedLang(langValue);
     }
-];
-function tierLabel(tier) {
-    switch(tier){
-        case 'ultra':
-            return messages.TIER_ULTRA;
-        case 'pro':
-            return messages.TIER_PRO;
-        case 'thinking':
-            return messages.TIER_THINKING;
-        case 'flash':
-            return messages.TIER_FLASH;
-        case 'lite':
-            return messages.TIER_LITE;
-        case 'nano':
-            return messages.TIER_NANO;
-        default:
-            return messages.TIER_OTHER;
+    function handleSendTranslation() {
+        if (!activeResult) return;
+        onClose();
+        onConfirmSend(activeResult.translated);
     }
+    function handleSendOriginal() {
+        onClose();
+        onSendOriginal();
+    }
+    return /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.ActionSheet, null, /*#__PURE__*/ React.createElement(ReactNative.View, {
+        style: {
+            paddingHorizontal: 16,
+            paddingTop: 12,
+            paddingBottom: 20
+        }
+    }, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Stack, {
+        direction: "horizontal",
+        align: "center",
+        spacing: 12
+    }, /*#__PURE__*/ React.createElement(ReactNative.View, {
+        style: {
+            width: 36,
+            height: 36,
+            borderRadius: 10,
+            backgroundColor: '#5865F2',
+            alignItems: 'center',
+            justifyContent: 'center'
+        }
+    }, languageIcon ? /*#__PURE__*/ React.createElement(ReactNative.Image, {
+        source: languageIcon,
+        style: {
+            width: 20,
+            height: 20,
+            tintColor: '#ffffff'
+        }
+    }) : null), /*#__PURE__*/ React.createElement(ReactNative.View, {
+        style: {
+            flex: 1
+        }
+    }, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Text, {
+        variant: "heading-md/bold",
+        color: "mobile-text-heading-primary"
+    }, messages.OUTGOING_PREVIEW_TITLE), /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Text, {
+        variant: "text-xs/normal",
+        color: "text-muted"
+    }, activeResult ? activeResult.cached ? format('MODEL_BADGE_CACHED', {
+        model: activeResult.usedModel,
+        lang: activeResult.targetLang
+    }) : format('MODEL_BADGE_TIMED', {
+        model: activeResult.usedModel,
+        lang: activeResult.targetLang,
+        sec: (activeResult.latencyMs / 1000).toFixed(1)
+    }) : error && !loading ? messages.TRANSLATE_ERROR : messages.OUTGOING_TRANSLATING)), /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Badge, {
+        type: {
+            text: activeResult?.targetLang ?? selectedLang
+        },
+        variant: "primary"
+    })), /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Card, {
+        variant: "secondary",
+        border: "subtle",
+        radius: 14,
+        style: {
+            padding: 14,
+            marginTop: 14
+        }
+    }, loading ? /*#__PURE__*/ React.createElement(ReactNative.View, {
+        style: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 12,
+            paddingVertical: 12
+        }
+    }, /*#__PURE__*/ React.createElement(ReactNative.ActivityIndicator, null), /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Text, {
+        variant: "text-md/normal",
+        color: "text-muted"
+    }, messages.OUTGOING_TRANSLATING)) : error ? /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Stack, {
+        spacing: 4
+    }, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Text, {
+        variant: "text-md/semibold",
+        color: "text-feedback-critical"
+    }, messages.TRANSLATE_ERROR), /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Text, {
+        variant: "text-sm/normal",
+        color: "text-muted"
+    }, error)) : activeResult ? /*#__PURE__*/ React.createElement(ReactNative.ScrollView, {
+        style: {
+            maxHeight: 260
+        }
+    }, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Text, {
+        variant: "text-md/normal",
+        color: "text-default"
+    }, activeResult.translated), /*#__PURE__*/ React.createElement(ReactNative.View, {
+        style: {
+            marginTop: 12,
+            paddingTop: 10,
+            borderTopWidth: 1,
+            borderTopColor: 'rgba(128, 132, 142, 0.25)'
+        }
+    }, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Text, {
+        variant: "text-xs/semibold",
+        color: "text-muted",
+        style: {
+            marginBottom: 4
+        }
+    }, messages.ORIGINAL_LABEL), /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Text, {
+        variant: "text-sm/normal",
+        color: "text-muted"
+    }, originalText))) : null), /*#__PURE__*/ React.createElement(ReactNative.View, {
+        style: {
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            gap: 6,
+            marginTop: 12
+        }
+    }, SHEET_LANGUAGES.map((lang)=>{
+        var isCurrent = activeLang === lang.value.toLowerCase();
+        return /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Button, {
+            key: lang.value,
+            variant: isCurrent ? 'primary' : 'secondary',
+            size: "sm",
+            text: lang.label,
+            disabled: loading,
+            onPress: ()=>handleSelectLang(lang.value),
+            style: {
+                flexGrow: 1,
+                minWidth: 48
+            }
+        });
+    })), /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Stack, {
+        direction: "horizontal",
+        spacing: 8,
+        style: {
+            marginTop: 12
+        }
+    }, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Button, {
+        variant: "primary",
+        size: "md",
+        text: messages.OUTGOING_SEND,
+        disabled: !activeResult,
+        onPress: handleSendTranslation,
+        style: {
+            flex: 1
+        }
+    }), /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Button, {
+        variant: "secondary",
+        size: "md",
+        text: messages.RETRY,
+        disabled: loading,
+        onPress: ()=>setRetryCount((n)=>n + 1),
+        style: {
+            flex: 1
+        }
+    })), /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Button, {
+        variant: "tertiary",
+        size: "sm",
+        text: messages.OUTGOING_SEND_ORIGINAL,
+        onPress: handleSendOriginal,
+        style: {
+            marginTop: 8
+        }
+    })));
 }
-function promptPresetLabel(key) {
-    switch(key){
-        case 'casual':
-            return messages.PROMPT_PRESET_CASUAL;
-        case 'formal':
-            return messages.PROMPT_PRESET_FORMAL;
-        case 'concise':
-            return messages.PROMPT_PRESET_CONCISE;
-        default:
-            return messages.PROMPT_PRESET_STANDARD;
+function openOutgoingSheet(props) {
+    var ActionSheets = unbound.metro.api.ActionSheets;
+    if (!ActionSheets) return;
+    var key = `gemini-outgoing-sheet-${Date.now()}`;
+    ActionSheets.openLazy(Promise.resolve({
+        default: OutgoingPreviewSheet
+    }), key, {
+        ...props,
+        onClose: ()=>ActionSheets.hideActionSheet(key)
+    });
+}var PREFIX_LANG_MAP = {
+    en: 'English',
+    ru: 'Russian',
+    uk: 'Ukrainian',
+    ua: 'Ukrainian',
+    de: 'German',
+    es: 'Spanish',
+    fr: 'French',
+    it: 'Italian',
+    pt: 'Portuguese',
+    pl: 'Polish',
+    ja: 'Japanese',
+    jp: 'Japanese',
+    ko: 'Korean',
+    kr: 'Korean',
+    zh: 'Chinese',
+    cn: 'Chinese',
+    tr: 'Turkish',
+    tur: 'Turkish'
+};
+var RAW_PREFIX_RE = /^!(?:raw)?\s+([\s\S]+)$/i;
+var LANG_PREFIX_RE = /^!([a-z]{2,4})\s+([\s\S]+)$/i;
+function parseOutgoingMessage(rawContent, options) {
+    if (!rawContent || !rawContent.trim()) {
+        return {
+            action: 'passthrough',
+            text: rawContent
+        };
     }
+    var trimmedStart = rawContent.trimStart();
+    if (trimmedStart.startsWith('/')) {
+        return {
+            action: 'passthrough',
+            text: rawContent
+        };
+    }
+    var defaultLang = options.outgoingLang.trim() || 'English';
+    if (options.prefixEnabled) {
+        if (options.channelEnabled) {
+            var rawMatch = RAW_PREFIX_RE.exec(trimmedStart);
+            if (rawMatch) {
+                return {
+                    action: 'raw',
+                    text: rawMatch[1]
+                };
+            }
+        }
+        var langMatch = LANG_PREFIX_RE.exec(trimmedStart);
+        if (langMatch) {
+            var code = langMatch[1].toLowerCase();
+            var body = langMatch[2];
+            var targetLang = code === 'tr' ? defaultLang : PREFIX_LANG_MAP[code];
+            if (targetLang) {
+                if (hasTranslatableText(body)) {
+                    return {
+                        action: 'translate',
+                        text: body,
+                        targetLang,
+                        forced: true
+                    };
+                }
+                return {
+                    action: 'raw',
+                    text: body
+                };
+            }
+        }
+    }
+    if (options.channelEnabled) {
+        if (!hasTranslatableText(rawContent) || isAlreadyInTargetScript(rawContent, defaultLang)) {
+            return {
+                action: 'passthrough',
+                text: rawContent
+            };
+        }
+        return {
+            action: 'translate',
+            text: rawContent,
+            targetLang: defaultLang,
+            forced: false
+        };
+    }
+    return {
+        action: 'passthrough',
+        text: rawContent
+    };
+}var cleanupOutgoingPatch;
+var bypassingSend = 0;
+function unpatchOutgoingMessages() {
+    cleanupOutgoingPatch?.();
+    cleanupOutgoingPatch = undefined;
+}
+function patchOutgoingMessages() {
+    unpatchOutgoingMessages();
+    var actions = getMessageActions();
+    if (!actions || typeof actions.sendMessage !== 'function') {
+        logger.warn('Outgoing translation skipped: MessageActions.sendMessage not found.');
+        return;
+    }
+    cleanupOutgoingPatch = unbound.patcher.instead(actions, 'sendMessage', (param)=>{
+        var args = param.args, self = param.this, original = param.original;
+        var callOriginal = (nextArgs)=>{
+            bypassingSend += 1;
+            try {
+                return original.apply(self, nextArgs);
+            } finally{
+                bypassingSend -= 1;
+            }
+        };
+        if (bypassingSend > 0) {
+            return callOriginal(args);
+        }
+        var _args = _to_array(args), channelId = _args[0], message = _args[1], rest = _args.slice(2);
+        if (!channelId || !message || typeof message.content !== 'string') {
+            return callOriginal(args);
+        }
+        var parsed = parseOutgoingMessage(message.content, {
+            channelEnabled: isChannelOutgoingTranslated(channelId),
+            prefixEnabled: settings.outgoingPrefixEnabled ?? true,
+            outgoingLang: settings.outgoingLang ?? 'English'
+        });
+        if (parsed.action === 'passthrough') {
+            return callOriginal(args);
+        }
+        if (parsed.action === 'raw') {
+            return callOriginal([
+                channelId,
+                {
+                    ...message,
+                    content: parsed.text
+                },
+                ...rest
+            ]);
+        }
+        var sendWithContent = (content)=>callOriginal([
+                channelId,
+                {
+                    ...message,
+                    content
+                },
+                ...rest
+            ]);
+        if (!cleanApiKey(settings.apiKey ?? '')) {
+            void unbound.metro.common.Clipboard.setString(parsed.text);
+            unbound.toasts.show({
+                title: messages.SYNC_NO_KEY,
+                content: messages.OUTGOING_COPIED_BACKUP
+            });
+            return Promise.resolve();
+        }
+        if (settings.outgoingConfirm) {
+            openOutgoingSheet({
+                channelId,
+                originalText: parsed.text,
+                initialTargetLang: parsed.targetLang,
+                onConfirmSend: (translatedText)=>{
+                    void sendWithContent(translatedText);
+                },
+                onSendOriginal: ()=>{
+                    void sendWithContent(parsed.text);
+                }
+            });
+            return Promise.resolve();
+        }
+        var toast = unbound.toasts.show({
+            title: messages.OUTGOING_TRANSLATING
+        });
+        return translateOutgoingText(channelId, parsed.text, parsed.targetLang).then((result)=>{
+            toast.close();
+            return sendWithContent(result.translated);
+        }).catch((error)=>{
+            void unbound.metro.common.Clipboard.setString(parsed.text);
+            toast.update({
+                title: messages.TRANSLATE_ERROR,
+                content: `${messages.OUTGOING_COPIED_BACKUP}: ${error instanceof Error ? error.message : String(error)}`,
+                duration: 4500
+            });
+        });
+    });
 }function GeneralTab(param) {
     var icons = param.icons;
     useMessages();
@@ -3145,11 +3707,15 @@ function promptPresetLabel(key) {
         });
     })));
 }function MoreTab(param) {
-    var stats = param.stats, updateInfo = param.updateInfo, currentVersion = param.currentVersion, updating = param.updating, icons = param.icons, onResetStats = param.onResetStats, onAddCurrentChannel = param.onAddCurrentChannel, onUpdatePress = param.onUpdatePress;
+    var stats = param.stats, updateInfo = param.updateInfo, currentVersion = param.currentVersion, updating = param.updating, icons = param.icons, onResetStats = param.onResetStats, onAddCurrentChannel = param.onAddCurrentChannel, onAddCurrentOutgoingChannel = param.onAddCurrentOutgoingChannel, onUpdatePress = param.onUpdatePress;
     useMessages();
     var glossary = useSetting('glossary');
     var autoUpdate = useSetting('autoUpdate');
     var autoTranslateChannels = useSetting('autoTranslateChannels');
+    var outgoingLang = useSetting('outgoingLang');
+    var outgoingChannels = useSetting('outgoingChannels');
+    var outgoingConfirm = useSetting('outgoingConfirm');
+    var outgoingPrefixEnabled = useSetting('outgoingPrefixEnabled');
     var skipBotMessages = useSetting('skipBotMessages');
     var autoTranslateHistory = useSetting('autoTranslateHistory');
     var autoTranslateOnScroll = useSetting('autoTranslateOnScroll');
@@ -3314,7 +3880,96 @@ function promptPresetLabel(key) {
                 onPress: disableAllAutoTranslateChannels
             })
         ]
-    ]), /*#__PURE__*/ React.createElement(unbound.ui.Section, {
+    ]), /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Stack, {
+        spacing: 10
+    }, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Card, {
+        variant: "secondary",
+        border: "subtle",
+        radius: 16,
+        style: {
+            padding: 14
+        }
+    }, /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Text, {
+        variant: "text-sm/semibold",
+        color: "text-muted",
+        style: {
+            marginBottom: 10
+        }
+    }, messages.OUTGOING_QUICK_LANG_TITLE), /*#__PURE__*/ React.createElement(ReactNative.View, {
+        style: {
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            gap: 8
+        }
+    }, QUICK_LANGUAGES.map((lang)=>{
+        var selected = outgoingLang.trim().toLowerCase() === lang.value.toLowerCase();
+        return /*#__PURE__*/ React.createElement(unbound.metro.components.Discord.Button, {
+            key: lang.value,
+            variant: selected ? 'primary' : 'secondary',
+            size: "sm",
+            text: lang.label,
+            onPress: ()=>settings.outgoingLang = lang.value
+        });
+    }))), /*#__PURE__*/ React.createElement(unbound.ui.Section, {
+        title: messages.SECTION_OUTGOING
+    }, [
+        /*#__PURE__*/ React.createElement(unbound.ui.InputRow, {
+            key: "__outgoing_lang",
+            label: messages.OUTGOING_LANG,
+            placeholder: messages.OUTGOING_LANG_PLACEHOLDER,
+            value: outgoingLang,
+            onChange: (value)=>settings.outgoingLang = value
+        }),
+        /*#__PURE__*/ React.createElement(unbound.ui.SwitchRow, {
+            key: "__outgoing_confirm",
+            icon: icons.pencil,
+            label: messages.OUTGOING_CONFIRM,
+            subLabel: messages.OUTGOING_CONFIRM_SUB,
+            value: outgoingConfirm,
+            onValueChange: (value)=>settings.outgoingConfirm = value
+        }),
+        /*#__PURE__*/ React.createElement(unbound.ui.SwitchRow, {
+            key: "__outgoing_prefix",
+            icon: icons.wand,
+            label: messages.OUTGOING_PREFIX_ENABLED,
+            subLabel: messages.OUTGOING_PREFIX_ENABLED_SUB,
+            value: outgoingPrefixEnabled,
+            onValueChange: (value)=>settings.outgoingPrefixEnabled = value
+        }),
+        /*#__PURE__*/ React.createElement(unbound.ui.Row, {
+            key: "__outgoing_add_current",
+            icon: icons.sparkles,
+            label: messages.OUTGOING_ADD_CURRENT_CHANNEL,
+            subLabel: messages.OUTGOING_ADD_CURRENT_CHANNEL_SUB,
+            onPress: onAddCurrentOutgoingChannel
+        }),
+        ...outgoingChannels.length === 0 ? [
+            /*#__PURE__*/ React.createElement(unbound.ui.Row, {
+                key: "__outgoing_empty",
+                label: messages.OUTGOING_EMPTY,
+                disabled: true
+            })
+        ] : [
+            ...outgoingChannels.map((channelId)=>{
+                var info = getChannelLabel(channelId);
+                return /*#__PURE__*/ React.createElement(unbound.ui.SwitchRow, {
+                    key: `out_${channelId}`,
+                    icon: icons.language,
+                    label: info.title,
+                    subLabel: info.subtitle,
+                    value: true,
+                    onValueChange: ()=>toggleChannelOutgoingTranslate(channelId)
+                });
+            }),
+            /*#__PURE__*/ React.createElement(unbound.ui.Row, {
+                key: "__outgoing_disable_all",
+                icon: icons.trash,
+                label: messages.OUTGOING_DISABLE_ALL_CHANNELS,
+                variant: "danger",
+                onPress: disableAllOutgoingChannels
+            })
+        ]
+    ])), /*#__PURE__*/ React.createElement(unbound.ui.Section, {
         title: messages.SECTION_GLOSSARY
     }, /*#__PURE__*/ React.createElement(unbound.ui.MultilineRow, {
         label: messages.GLOSSARY_LABEL,
@@ -3526,6 +4181,25 @@ function promptPresetLabel(key) {
             });
         }
     }
+    function handleAddCurrentOutgoingChannel() {
+        var channelId = getCurrentChannelId();
+        if (!channelId) {
+            unbound.toasts.show({
+                title: messages.NO_ACTIVE_CHANNEL
+            });
+            return;
+        }
+        if ((settings.outgoingChannels ?? []).includes(channelId)) {
+            unbound.toasts.show({
+                title: messages.OUTGOING_CHANNEL_ALREADY_ADDED
+            });
+            return;
+        }
+        toggleChannelOutgoingTranslate(channelId);
+        unbound.toasts.show({
+            title: messages.OUTGOING_ON_TOAST
+        });
+    }
     async function handleUpdatePress() {
         setUpdating(true);
         unbound.toasts.show({
@@ -3614,17 +4288,20 @@ function promptPresetLabel(key) {
         icons: icons,
         onResetStats: handleResetStats,
         onAddCurrentChannel: handleAddCurrentChannel,
+        onAddCurrentOutgoingChannel: handleAddCurrentOutgoingChannel,
         onUpdatePress: ()=>void handleUpdatePress()
     }) : null);
 }function start() {
     patchActionSheets();
     patchMessageRows();
+    patchOutgoingMessages();
     startAutoTranslate();
     scheduleAutoUpdate();
 }
 async function stop() {
     cancelAutoUpdate();
     stopAutoTranslate();
+    unpatchOutgoingMessages();
     unpatchActionSheets();
     await redrawOriginalText();
     unbound.patcher.unpatchAll();
