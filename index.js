@@ -2752,7 +2752,7 @@ function stopAutoTranslate() {
     attemptedHistory.clear();
     batchRunning = false;
 }var id = "ayanami.gemini-translate";
-var version = "1.9.2";
+var version = "1.9.3";
 var manifest = {
 	id: id,
 	version: version};function compareSemver(a, b) {
@@ -2767,15 +2767,18 @@ var manifest = {
     return 0;
 }var DIST_BASE_URL = 'https://raw.githubusercontent.com/ayanamisuicide/23/dist';
 var MANIFEST_URL = `${DIST_BASE_URL}/manifest.json`;
+var DIST_COMMIT_API_URL = 'https://api.github.com/repos/ayanamisuicide/23/commits/dist';
+var COMMIT_SHA_RE = /^[0-9a-f]{40}$/i;
 var FALLBACK_ID = manifest.id;
 var FALLBACK_VERSION = manifest.version;
 var LAST_CHECK_KEY = '_lastUpdateCheckAt';
 var REMOTE_VERSION_KEY = '_remoteVersion';
-var AUTO_CHECK_INTERVAL_MS = 30 * 60 * 1000;
-var START_DELAY_MS = 6000;
+var MIN_AUTO_CHECK_GAP_MS = 15000;
+var START_DELAY_MS = 3000;
 var FETCH_TIMEOUT_MS = 10000;
 var autoUpdateTimer;
 var updateGeneration = 0;
+var inFlightApply = null;
 function getBucket() {
     return unbound.storage.getBucket();
 }
@@ -2783,14 +2786,19 @@ function getAddonId() {
     return typeof addon !== 'undefined' && addon?.id ? addon.id : FALLBACK_ID;
 }
 function getCurrentVersion() {
-    return typeof addon !== 'undefined' && addon?.version ? addon.version : FALLBACK_VERSION;
+    var runtimeVersion = typeof addon !== 'undefined' && addon?.version ? addon.version.trim() : '';
+    if (runtimeVersion && compareSemver(runtimeVersion, FALLBACK_VERSION) > 0) {
+        return runtimeVersion;
+    }
+    return FALLBACK_VERSION;
 }
-async function fetchNoCache(url) {
+async function fetchNoCache(url, extraHeaders) {
     var separator = url.includes('?') ? '&' : '?';
     var target = `${url}${separator}t=${Date.now()}`;
     var init = {
         headers: {
-            'Cache-Control': 'no-cache'
+            'Cache-Control': 'no-cache',
+            ...extraHeaders
         }
     };
     if (typeof AbortController === 'undefined') {
@@ -2807,6 +2815,22 @@ async function fetchNoCache(url) {
         clearTimeout(timer);
     }
 }
+async function resolveDistBaseUrl() {
+    try {
+        var res = await fetchNoCache(DIST_COMMIT_API_URL, {
+            Accept: 'application/vnd.github.sha'
+        });
+        if (res.ok) {
+            var sha = (await res.text()).trim();
+            if (COMMIT_SHA_RE.test(sha)) {
+                return `https://raw.githubusercontent.com/ayanamisuicide/23/${sha}`;
+            }
+        }
+    } catch (unused) {
+    // Fall back to branch URL below if GitHub API is rate-limited or unreachable.
+    }
+    return DIST_BASE_URL;
+}
 function getCachedUpdateInfo() {
     var currentVersion = getCurrentVersion();
     var remoteVersion = getBucket().get(REMOTE_VERSION_KEY, '');
@@ -2818,7 +2842,12 @@ function getCachedUpdateInfo() {
     };
 }
 async function checkForUpdate() {
-    var res = await fetchNoCache(MANIFEST_URL);
+    var baseUrl = await resolveDistBaseUrl();
+    var res = await fetchNoCache(`${baseUrl}/manifest.json`);
+    if (!res.ok && baseUrl !== DIST_BASE_URL) {
+        baseUrl = DIST_BASE_URL;
+        res = await fetchNoCache(MANIFEST_URL);
+    }
     if (!res.ok) {
         throw new Error(`HTTP ${res.status}`);
     }
@@ -2835,34 +2864,39 @@ async function checkForUpdate() {
         currentVersion,
         remoteVersion,
         hasUpdate: compareSemver(remoteVersion, currentVersion) > 0,
-        remoteManifest
+        remoteManifest,
+        baseUrl
     };
 }
-async function applyRemoteUpdate(remoteManifest) {
+async function applyRemoteUpdate(remoteManifest, baseUrl) {
     var addonId = getAddonId();
     var targetVersion = (remoteManifest.version ?? '').trim();
     // 1. Try Unbound's native plugin updater first (persists to disk & reloads cleanly).
     try {
         var nativeUpdated = await unbound.plugins.update(addonId);
-        if (nativeUpdated) {
+        var runningVersion = unbound.plugins.get(addonId)?.version ?? '';
+        if (nativeUpdated && (!targetVersion || !runningVersion || compareSemver(runningVersion, targetVersion) >= 0)) {
             return true;
         }
     } catch (unused) {
     // Fall through to direct install from manifest URL.
     }
-    // 2. Try reinstalling directly from the dist manifest URL (persists to disk).
+    // 2. Try reinstalling directly from the canonical dist manifest URL (persists to disk).
     try {
         var installed = await unbound.plugins.install(MANIFEST_URL);
-        var runningVersion = installed?.version ?? unbound.plugins.get(addonId)?.version ?? '';
-        if (runningVersion && targetVersion && compareSemver(runningVersion, targetVersion) >= 0) {
+        var runningVersion1 = installed?.version ?? unbound.plugins.get(addonId)?.version ?? '';
+        if (runningVersion1 && targetVersion && compareSemver(runningVersion1, targetVersion) >= 0) {
             return true;
         }
     } catch (unused) {
-    // Fall through to live bundle reload.
+    // Fall through to live bundle reload from the exact commit SHA (zero CDN cache).
     }
-    // 3. Fallback: fetch the new bundle and hot-reload in place.
+    // 3. Fallback: fetch the exact commit bundle and hot-reload in place immediately.
     var mainFile = (remoteManifest.main ?? 'index.js').replace(/^\/+/, '');
-    var bundleRes = await fetchNoCache(`${DIST_BASE_URL}/${mainFile}`);
+    var bundleRes = await fetchNoCache(`${baseUrl}/${mainFile}`);
+    if (!bundleRes.ok && baseUrl !== DIST_BASE_URL) {
+        bundleRes = await fetchNoCache(`${DIST_BASE_URL}/${mainFile}`);
+    }
     if (!bundleRes.ok) {
         throw new Error(`Failed to download ${mainFile} (HTTP ${bundleRes.status})`);
     }
@@ -2880,18 +2914,31 @@ async function applyRemoteUpdate(remoteManifest) {
     return true;
 }
 async function checkAndApplyUpdate(options) {
-    var checked = await checkForUpdate();
-    if (!checked.hasUpdate || options?.shouldApply && !options.shouldApply()) {
+    if (inFlightApply) {
+        return inFlightApply;
+    }
+    var run = (async ()=>{
+        var checked = await checkForUpdate();
+        if (!checked.hasUpdate || options?.shouldApply && !options.shouldApply()) {
+            return {
+                updated: false,
+                info: checked
+            };
+        }
+        await applyRemoteUpdate(checked.remoteManifest, checked.baseUrl);
         return {
-            updated: false,
+            updated: true,
             info: checked
         };
+    })();
+    inFlightApply = run;
+    try {
+        return await run;
+    } finally{
+        if (inFlightApply === run) {
+            inFlightApply = null;
+        }
     }
-    await applyRemoteUpdate(checked.remoteManifest);
-    return {
-        updated: true,
-        info: checked
-    };
 }
 function cancelAutoUpdate() {
     updateGeneration += 1;
@@ -2910,14 +2957,15 @@ function scheduleAutoUpdate() {
         var bucket = getBucket();
         var lastCheck = bucket.get(LAST_CHECK_KEY, 0);
         var cached = getCachedUpdateInfo();
-        if (!cached?.hasUpdate && Date.now() - lastCheck < AUTO_CHECK_INTERVAL_MS) {
+        // Always check on every Discord launch; only guard rapid disable/re-enable loops.
+        if (!cached?.hasUpdate && Date.now() - lastCheck < MIN_AUTO_CHECK_GAP_MS) {
             return;
         }
         void checkAndApplyUpdate({
             shouldApply: ()=>generation === updateGeneration && Boolean(settings.autoUpdate)
         }).then((param)=>{
             var updated = param.updated, info = param.info;
-            if (updated && generation === updateGeneration) {
+            if (updated) {
                 unbound.toasts.show({
                     title: format('UPDATE_DONE', {
                         version: info.remoteVersion
