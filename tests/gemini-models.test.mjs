@@ -23,6 +23,7 @@ describe('gemini-models', () => {
 		assert.equal(getModelTier('gemini-ultra'), 'ultra');
 		assert.equal(getModelTier('gemini-2.0-flash-thinking'), 'thinking');
 		assert.equal(getModelTier('gemini-nano'), 'nano');
+		assert.equal(getModelTier('gemini-2.5-mini'), 'nano');
 		assert.equal(getModelTier('gemini-custom'), 'other');
 	});
 

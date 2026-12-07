@@ -107,7 +107,7 @@ export function getModelTier(shortId: string): ModelTier {
 	if (id.includes('thinking')) return 'thinking';
 	if (id.includes('flash-lite') || id.includes('flash-8b') || id.includes('-lite')) return 'lite';
 	if (id.includes('flash')) return 'flash';
-	if (id.includes('nano') || id.includes('mini')) return 'nano';
+	if (id.includes('nano') || /(?:^|[-_])mini(?:$|[-_])/.test(id)) return 'nano';
 
 	return 'other';
 }
