@@ -22,7 +22,7 @@ import {
 import { DEFAULT_CUSTOM_PROMPT } from "./prompt";
 import { SettingsPanel } from "./SettingsPanel";
 
-export const DEFAULT_MODEL = "gemini-2.5-flash";
+export const DEFAULT_MODEL = "gemini-flash-latest";
 
 export interface StoredTranslationStats {
     total: number;

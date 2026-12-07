@@ -186,27 +186,26 @@ async function resolveCandidatePool(
     const disabledSet = getDisabledModelsSet();
     const noQuotaSet = new Set(getPersistedNoQuotaModels(apiKey));
 
-    let candidates = getPersistedWorkingChain(apiKey).filter(id => !disabledSet.has(id));
-    if (candidates.length === 0) {
-        if (!getCachedModels(apiKey, apiBaseUrl)) {
-            onProgress?.("Загружаю список моделей...");
-        }
-
-        const catalog = await fetchAvailableModels(apiKey, false, apiBaseUrl);
+    let catalog = getCachedModels(apiKey, apiBaseUrl);
+    if (!catalog) {
+        onProgress?.("Загружаю список моделей...");
+        catalog = await fetchAvailableModels(apiKey, false, apiBaseUrl);
         if (isCancelled?.()) {
             return { toTry: [], extraFactory: async () => [] };
         }
+    }
 
-        const allSorted = sortModelIdsByPower(catalog.map(m => m.id)).filter(id => !noQuotaSet.has(id));
-        candidates = allSorted.filter(id => !disabledSet.has(id));
+    const catalogSorted = sortModelIdsByPower(catalog.map(m => m.id)).filter(id => !noQuotaSet.has(id));
+    const persistedWorking = getPersistedWorkingChain(apiKey).filter(id => !noQuotaSet.has(id));
+    const allSorted = catalogSorted.length > 0 ? catalogSorted : persistedWorking;
+    const candidates = allSorted.filter(id => !disabledSet.has(id));
 
-        if (allSorted.length > 0 && candidates.length === 0) {
-            return {
-                toTry: [],
-                extraFactory: async () => [],
-                error: "Все модели выключены в настройках — включите хотя бы одну."
-            };
-        }
+    if (allSorted.length > 0 && candidates.length === 0) {
+        return {
+            toTry: [],
+            extraFactory: async () => [],
+            error: "Все модели выключены в настройках — включите хотя бы одну."
+        };
     }
 
     if (candidates.length === 0) {

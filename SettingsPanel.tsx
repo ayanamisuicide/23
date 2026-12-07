@@ -294,8 +294,9 @@ export function SettingsPanel(): ReactNode {
         : { counts: {}, exhausted: new Set<string>(), totalToday: 0 };
 
     const chainIds = useMemo(() => {
-        if (workingChain.length > 0) return workingChain;
-        return sortModelIdsByPower(models.map(m => m.id)).filter(id => !noQuotaSet.has(id));
+        const catalogSorted = sortModelIdsByPower(models.map(m => m.id)).filter(id => !noQuotaSet.has(id));
+        if (catalogSorted.length > 0) return catalogSorted;
+        return workingChain.filter(id => !noQuotaSet.has(id));
     }, [workingChain, models, noQuotaSet]);
 
     const enabledChainIds = chainIds.filter(id => !disabledSet.has(id));
@@ -879,8 +880,8 @@ export function SettingsPanel(): ReactNode {
                     <div className="vc-gt-card">
                         <div className="vc-gt-card-title">Управление моделями и квотами</div>
                         <SettingSwitchRow
-                            title="Авто-цепочка моделей (от мощных к быстрым)"
-                            description="Начинает с самой сильной доступной модели и при 429 / 503 автоматически переходит ниже"
+                            title="Авто-цепочка моделей (от быстрых к запасным)"
+                            description="Начинает с самых быстрых Flash-моделей и при 429 / 503 автоматически переходит к запасным"
                             checked={Boolean(store.autoChain)}
                             onChange={v => { settings.store.autoChain = v; }}
                         />

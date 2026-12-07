@@ -10,7 +10,11 @@ import type { NativeHttpResult } from "./native";
 
 export const DEFAULT_GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta";
 const MAX_MODEL_PAGES = 10;
-const EXCLUDED_MODEL_RE = /(?:^|-)(?:tts|image|imagen|veo|lyria|embedding|aqa|robotics|transcribe|audio|live|computer-use|deep-research|hydrogen)(?:-|$)/i;
+const EXCLUDED_MODEL_RE = /(?:^|-)(?:tts|image|imagen|veo|lyria|embedding|aqa|robotics|transcribe|audio|live|computer-use|deep-research|hydrogen|thinking)(?:-|$)/i;
+const DATED_PREVIEW_RE = /-(?:preview|exp)-\d{2}-\d{2,4}$/i;
+
+type ThinkingPreference = "budget0" | "levelMinimal" | "none";
+const thinkingPrefCache = new Map<string, ThinkingPreference>();
 
 export type ModelTier = "pro" | "flash" | "lite" | "gemma" | "other";
 
@@ -104,33 +108,38 @@ export function getKeyFingerprint(apiKey: string): string {
 
 export function getModelRank(id: string): number {
     const lower = id.toLowerCase();
+
+    if (lower === "gemini-flash-latest") return 65_000;
+    if (lower === "gemini-flash-lite-latest") return 55_000;
+    if (lower === "gemini-pro-latest") return 35_000;
+
     const isPreview = /(?:^|-)(?:preview|exp|experimental)(?:-|$)/.test(lower);
     const isLatestAlias = /-latest$/.test(lower);
-    const stabilityBonus = (isPreview ? -2 : 0) + (isLatestAlias ? -3 : 0);
+    const isDated = /-(?:\d{2}-\d{2}|\d{2}-\d{4}|\d{3})$/.test(lower);
+    const stabilityBonus = (isPreview ? -8 : 0) + (isDated ? -4 : 0) + (isLatestAlias ? -2 : 0);
 
     if (lower.startsWith("gemini-")) {
         const verMatch = /^gemini-(\d+(?:\.\d+)?)/.exec(lower);
         const version = verMatch ? parseFloat(verMatch[1]) : 0;
-        const isLite = /(?:^|-)lite(?:-|$)/.test(lower);
+        const isLite = /(?:^|-)lite(?:-|$)|flash-8b/.test(lower);
         const isFlash = /(?:^|-)flash(?:-|$)/.test(lower);
         const isPro = /(?:^|-)(?:pro|ultra)(?:-|$)/.test(lower);
-        const isGen4Top = version >= 4 && !isFlash && !isLite;
-
-        if (isGen4Top || isPro) {
-            const tierBonus = /(?:ultra|argon|carbon|neon)/.test(lower)
-                ? 30
-                : isPro
-                    ? 25
-                    : 20;
-            return 50_000 + Math.round(version * 100) + tierBonus + stabilityBonus;
-        }
 
         if (isFlash && !isLite) {
-            return 40_000 + Math.round(version * 100) + stabilityBonus;
+            return 60_000 + Math.round(version * 100) + stabilityBonus;
         }
 
         if (isLite) {
-            return 30_000 + Math.round(version * 100) + stabilityBonus;
+            return 50_000 + Math.round(version * 100) + stabilityBonus;
+        }
+
+        if (isPro || version >= 4) {
+            const tierBonus = /(?:ultra|argon|carbon|neon)/.test(lower)
+                ? 30
+                : isPro
+                    ? 20
+                    : 10;
+            return 30_000 + Math.round(version * 100) + tierBonus + stabilityBonus;
         }
 
         return 25_000 + Math.round(version * 100) + stabilityBonus;
@@ -154,7 +163,18 @@ export function sortModelIdsByPower(ids: string[]): string[] {
             .filter(id => Boolean(id) && isTextChatModel(id))
     ));
 
-    return unique.sort((a, b) =>
+    const stableSet = new Set(
+        unique
+            .filter(id => !DATED_PREVIEW_RE.test(id))
+            .map(id => id.toLowerCase())
+    );
+    const pruned = unique.filter(id => {
+        if (!DATED_PREVIEW_RE.test(id)) return true;
+        const baseId = id.toLowerCase().replace(DATED_PREVIEW_RE, "");
+        return !stableSet.has(baseId);
+    });
+
+    return pruned.sort((a, b) =>
         getModelRank(b) - getModelRank(a) || b.localeCompare(a, undefined, { numeric: true })
     );
 }
@@ -163,15 +183,17 @@ export function buildThinkingConfig(modelId: string, fastMode: boolean): Record<
     if (!fastMode) return undefined;
 
     const id = modelId.toLowerCase();
-    if (id === "gemini-flash-latest") return { thinkingLevel: "LOW" };
-    if (id === "gemini-flash-lite-latest") return { thinkingLevel: "MINIMAL" };
+    if (id.startsWith("gemma-")) return undefined;
+    if (id === "gemini-flash-latest" || id === "gemini-flash-lite-latest") {
+        return { thinkingBudget: 0 };
+    }
 
     const verMatch = /gemini-(\d+(?:\.\d+)?)/.exec(id);
     if (!verMatch) return undefined;
 
     const version = parseFloat(verMatch[1]);
     if (version >= 3) {
-        return { thinkingLevel: id.includes("lite") ? "MINIMAL" : "LOW" };
+        return { thinkingLevel: "MINIMAL" };
     }
 
     if (version >= 2.5) {
@@ -180,6 +202,49 @@ export function buildThinkingConfig(modelId: string, fastMode: boolean): Record<
     }
 
     return undefined;
+}
+
+function resolveThinkingConfig(modelId: string, fastMode: boolean): Record<string, unknown> | undefined {
+    if (!fastMode) return undefined;
+
+    const pref = thinkingPrefCache.get(modelId);
+    if (pref === "none") return undefined;
+    if (pref === "budget0") return { thinkingBudget: 0 };
+    if (pref === "levelMinimal") return { thinkingLevel: "MINIMAL" };
+    return buildThinkingConfig(modelId, true);
+}
+
+function getAlternativeThinkingConfig(
+    current: Record<string, unknown> | undefined
+): { pref: ThinkingPreference; config?: Record<string, unknown>; } | null {
+    if (!current) return null;
+    if ("thinkingBudget" in current) {
+        return { pref: "levelMinimal", config: { thinkingLevel: "MINIMAL" } };
+    }
+    if ("thinkingLevel" in current) {
+        return { pref: "budget0", config: { thinkingBudget: 0 } };
+    }
+    return { pref: "none" };
+}
+
+function isThinkingConfigError(message: string): boolean {
+    const lowered = message.toLowerCase();
+    return lowered.includes("thinking") && (
+        lowered.includes("budget")
+        || lowered.includes("level")
+        || lowered.includes("config")
+        || lowered.includes("not supported")
+        || lowered.includes("invalid")
+    );
+}
+
+function isGenerationConfigFallbackError(message: string): boolean {
+    if (isThinkingConfigError(message)) return true;
+    const lowered = message.toLowerCase();
+    return lowered.includes("responsemimetype")
+        || lowered.includes("response_mime_type")
+        || lowered.includes("json mode")
+        || lowered.includes("mime");
 }
 
 export function getCachedModels(apiKey: string, apiBaseUrl?: string): GeminiModel[] | undefined {
@@ -644,8 +709,8 @@ export async function fetchAvailableModels(
         }
     }
 
-    const sorted = Array.from(collected.values()).sort((a, b) =>
-        getModelRank(b.id) - getModelRank(a.id) || b.id.localeCompare(a.id, undefined, { numeric: true })
+    const sorted = sortModelIdsByPower(Array.from(collected.keys())).map(
+        id => collected.get(id) ?? { id, displayName: id }
     );
 
     modelsCache.set(scopeKey, sorted);
@@ -714,33 +779,68 @@ export async function generateGeminiText(params: {
     const trimmedKey = cleanApiKey(params.apiKey);
     const normalizedModel = params.model.trim().replace(/^models\//, "");
     const startedAt = Date.now();
+    const timeoutMs = params.timeoutMs ?? (params.fastMode ? 12_000 : 30_000);
 
-    const generationConfig: Record<string, unknown> = {
-        temperature: params.temperature ?? 0.3
+    const buildPayload = (
+        thinkingConfig: Record<string, unknown> | undefined,
+        responseMimeType: string | undefined
+    ) => {
+        const generationConfig: Record<string, unknown> = {
+            temperature: params.temperature ?? 0.25
+        };
+        if (thinkingConfig) generationConfig.thinkingConfig = thinkingConfig;
+        if (responseMimeType) generationConfig.responseMimeType = responseMimeType;
+
+        return JSON.stringify({
+            contents: [{ parts: [{ text: params.prompt }] }],
+            generationConfig
+        });
     };
 
-    const thinkingConfig = buildThinkingConfig(normalizedModel, Boolean(params.fastMode));
-    if (thinkingConfig) {
-        generationConfig.thinkingConfig = thinkingConfig;
-    }
-
-    if (params.responseMimeType) {
-        generationConfig.responseMimeType = params.responseMimeType;
-    }
-
-    const payload = JSON.stringify({
-        contents: [{ parts: [{ text: params.prompt }] }],
-        generationConfig
-    });
-
-    const timeoutMs = params.timeoutMs ?? (params.fastMode ? 12_000 : 30_000);
-    const { status, body } = await requestGenerateContent(
+    const initialThinking = resolveThinkingConfig(normalizedModel, Boolean(params.fastMode));
+    let response = await requestGenerateContent(
         trimmedKey,
         normalizedModel,
-        payload,
+        buildPayload(initialThinking, params.responseMimeType),
         params.apiBaseUrl,
         timeoutMs
     );
+
+    if (response.status === 400 && initialThinking && isThinkingConfigError(response.body)) {
+        const alt = getAlternativeThinkingConfig(initialThinking);
+        if (alt?.config) {
+            response = await requestGenerateContent(
+                trimmedKey,
+                normalizedModel,
+                buildPayload(alt.config, params.responseMimeType),
+                params.apiBaseUrl,
+                timeoutMs
+            );
+            if (response.status >= 200 && response.status < 300) {
+                thinkingPrefCache.set(normalizedModel, alt.pref);
+            }
+        }
+    }
+
+    if (
+        response.status === 400
+        && (params.responseMimeType
+            ? isGenerationConfigFallbackError(response.body)
+            : Boolean(initialThinking) && isThinkingConfigError(response.body))
+    ) {
+        if (initialThinking && isThinkingConfigError(response.body)) {
+            thinkingPrefCache.set(normalizedModel, "none");
+        }
+        response = await requestGenerateContent(
+            trimmedKey,
+            normalizedModel,
+            buildPayload(undefined, undefined),
+            params.apiBaseUrl,
+            timeoutMs
+        );
+    }
+
+    const { status, body } = response;
 
     if (status < 200 || status >= 300) {
         const error = parseApiError(status, body, normalizedModel);
