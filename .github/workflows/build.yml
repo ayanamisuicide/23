@@ -26,6 +26,39 @@ jobs:
       - name: Build plugin bundle
         run: npm run build
 
+      - name: Verify plugin exports
+        run: |
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const code = fs.readFileSync("./dist/index.js", "utf8");
+            const unboundMock = {
+              flux: { getStore: () => ({}) },
+              i18n: { createLocales: () => ({ messages: {}, format: () => "", useMessages: () => "en-US" }) },
+              storage: { define: () => ({ values: {}, useSetting: () => {}, reset: () => {} }) },
+              metro: { api: {}, common: {}, components: {}, filters: {} },
+              assets: {},
+              patcher: {},
+              toasts: {},
+              ui: {},
+            };
+            const mod = new Function("unbound", "React", "ReactNative", "addon", "patcher", "logger", "commands", "return " + code)(
+              unboundMock,
+              {},
+              {},
+              { id: "ayanami.gemini-translate" },
+              {},
+              console,
+              {},
+            );
+            const exports = mod.__load();
+            for (const name of ["start", "stop", "SettingsPanel"]) {
+              if (typeof exports?.[name] !== "function") {
+                throw new Error("Missing plugin export in dist/index.js: " + name);
+              }
+            }
+            console.log("Verified plugin exports:", Object.keys(exports), "size:", code.length, "bytes");
+          '
+
       - name: Deploy build to dist branch
         uses: peaceiris/actions-gh-pages@v4
         with:
