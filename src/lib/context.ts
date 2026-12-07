@@ -10,6 +10,7 @@ type RawStoredMessage = {
 	embeds?: MessageEmbed[];
 	timestamp?: unknown;
 	author?: {
+		id?: string;
 		globalName?: string | null;
 		username?: string;
 	};
@@ -40,6 +41,42 @@ function parseTimestampMs(raw: unknown): number | null {
 	return null;
 }
 
+function collectContextLines(
+	list: readonly RawStoredMessage[],
+	startIndex: number,
+	targetTs: number | null,
+	maxMessages: number,
+): string[] {
+	const lines: string[] = [];
+
+	for (let i = startIndex; i >= Math.max(0, startIndex - MAX_CONTEXT_LOOKBACK + 1); i--) {
+		const item = list[i];
+
+		if (!item) continue;
+
+		if (targetTs !== null) {
+			const itemTs = parseTimestampMs(item.timestamp);
+
+			if (itemTs !== null && targetTs - itemTs > MAX_AGE_MS) break;
+		}
+
+		const { text } = extractMessageText(item);
+
+		if (!text) continue;
+
+		const compact = text.replace(/\s+/g, ' ').trim();
+		const clipped =
+			compact.length > MAX_LINE_CHARS ? `${compact.slice(0, MAX_LINE_CHARS)}…` : compact;
+		const author = item.author?.globalName || item.author?.username || 'User';
+
+		lines.unshift(`${author}: ${clipped}`);
+
+		if (lines.length >= maxMessages) break;
+	}
+
+	return lines;
+}
+
 export function getRecentContext(
 	channelId?: string,
 	messageId?: string,
@@ -58,34 +95,23 @@ export function getRecentContext(
 		if (index <= 0) return [];
 
 		const targetTs = parseTimestampMs(list[index]?.timestamp);
-		const lines: string[] = [];
 
-		for (let i = index - 1; i >= Math.max(0, index - MAX_CONTEXT_LOOKBACK); i--) {
-			const item = list[i];
+		return collectContextLines(list, index - 1, targetTs, maxMessages);
+	} catch {
+		return [];
+	}
+}
 
-			if (!item) continue;
+export function getLatestChannelContext(channelId?: string, maxMessages = 3): string[] {
+	if (!settings.contextEnabled || !channelId) return [];
 
-			if (targetTs !== null) {
-				const itemTs = parseTimestampMs(item.timestamp);
+	try {
+		const store = flux.getStore('Message') as unknown as MessageStoreLike | undefined;
+		const list = toMessageArray(store?.getMessages?.(channelId));
 
-				if (itemTs !== null && targetTs - itemTs > MAX_AGE_MS) break;
-			}
+		if (!list.length) return [];
 
-			const { text } = extractMessageText(item);
-
-			if (!text) continue;
-
-			const compact = text.replace(/\s+/g, ' ').trim();
-			const clipped =
-				compact.length > MAX_LINE_CHARS ? `${compact.slice(0, MAX_LINE_CHARS)}…` : compact;
-			const author = item.author?.globalName || item.author?.username || 'User';
-
-			lines.unshift(`${author}: ${clipped}`);
-
-			if (lines.length >= maxMessages) break;
-		}
-
-		return lines;
+		return collectContextLines(list, list.length - 1, Date.now(), maxMessages);
 	} catch {
 		return [];
 	}

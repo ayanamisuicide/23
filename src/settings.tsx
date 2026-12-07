@@ -13,6 +13,7 @@ import {
 	toggleChannelAutoTranslate,
 	translateChannelHistory,
 } from '~/lib/auto-translate';
+import { toggleChannelOutgoingTranslate } from '~/lib/outgoing';
 import {
 	cleanApiKey,
 	clearTranslationCache,
@@ -187,6 +188,25 @@ export function SettingsPanel() {
 		}
 	}
 
+	function handleAddCurrentOutgoingChannel() {
+		const channelId = getCurrentChannelId();
+
+		if (!channelId) {
+			toasts.show({ title: messages.NO_ACTIVE_CHANNEL });
+
+			return;
+		}
+
+		if ((settings.outgoingChannels ?? []).includes(channelId)) {
+			toasts.show({ title: messages.OUTGOING_CHANNEL_ALREADY_ADDED });
+
+			return;
+		}
+
+		toggleChannelOutgoingTranslate(channelId);
+		toasts.show({ title: messages.OUTGOING_ON_TOAST });
+	}
+
 	async function handleUpdatePress() {
 		setUpdating(true);
 		toasts.show({
@@ -286,6 +306,7 @@ export function SettingsPanel() {
 					icons={icons}
 					onResetStats={handleResetStats}
 					onAddCurrentChannel={handleAddCurrentChannel}
+					onAddCurrentOutgoingChannel={handleAddCurrentOutgoingChannel}
 					onUpdatePress={() => void handleUpdatePress()}
 				/>
 			) : null}

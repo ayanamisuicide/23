@@ -6,6 +6,7 @@ import { View } from 'react-native';
 
 import {
 	PROMPT_PRESETS,
+	QUICK_LANGUAGES,
 	promptPresetLabel,
 	type SettingsIcons,
 } from '~/components/settings/constants';
@@ -14,6 +15,10 @@ import {
 	getChannelLabel,
 	toggleChannelAutoTranslate,
 } from '~/lib/auto-translate';
+import {
+	disableAllOutgoingChannels,
+	toggleChannelOutgoingTranslate,
+} from '~/lib/outgoing';
 import type { TranslationStats } from '~/lib/stats';
 import type { UpdateInfo } from '~/lib/updater';
 
@@ -25,6 +30,7 @@ type MoreTabProps = {
 	icons: SettingsIcons;
 	onResetStats: () => void;
 	onAddCurrentChannel: () => void;
+	onAddCurrentOutgoingChannel: () => void;
 	onUpdatePress: () => void;
 };
 
@@ -36,11 +42,16 @@ export function MoreTab({
 	icons,
 	onResetStats,
 	onAddCurrentChannel,
+	onAddCurrentOutgoingChannel,
 	onUpdatePress,
 }: MoreTabProps) {
 	const glossary = useSetting('glossary');
 	const autoUpdate = useSetting('autoUpdate');
 	const autoTranslateChannels = useSetting('autoTranslateChannels');
+	const outgoingLang = useSetting('outgoingLang');
+	const outgoingChannels = useSetting('outgoingChannels');
+	const outgoingConfirm = useSetting('outgoingConfirm');
+	const outgoingPrefixEnabled = useSetting('outgoingPrefixEnabled');
 	const skipBotMessages = useSetting('skipBotMessages');
 	const autoTranslateHistory = useSetting('autoTranslateHistory');
 	const autoTranslateOnScroll = useSetting('autoTranslateOnScroll');
@@ -208,6 +219,107 @@ export function MoreTab({
 							]),
 				]}
 			</ui.Section>
+
+			<Discord.Stack spacing={10}>
+				<Discord.Card
+					variant='secondary'
+					border='subtle'
+					radius={16}
+					style={{ padding: 14 }}
+				>
+					<Discord.Text
+						variant='text-sm/semibold'
+						color='text-muted'
+						style={{ marginBottom: 10 }}
+					>
+						{messages.OUTGOING_QUICK_LANG_TITLE}
+					</Discord.Text>
+					<View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+						{QUICK_LANGUAGES.map((lang) => {
+							const selected =
+								outgoingLang.trim().toLowerCase() === lang.value.toLowerCase();
+
+							return (
+								<Discord.Button
+									key={lang.value}
+									variant={selected ? 'primary' : 'secondary'}
+									size='sm'
+									text={lang.label}
+									onPress={() => (settings.outgoingLang = lang.value)}
+								/>
+							);
+						})}
+					</View>
+				</Discord.Card>
+
+				<ui.Section title={messages.SECTION_OUTGOING}>
+					{[
+						<ui.InputRow
+							key='__outgoing_lang'
+							label={messages.OUTGOING_LANG}
+							placeholder={messages.OUTGOING_LANG_PLACEHOLDER}
+							value={outgoingLang}
+							onChange={(value) => (settings.outgoingLang = value)}
+						/>,
+						<ui.SwitchRow
+							key='__outgoing_confirm'
+							icon={icons.pencil}
+							label={messages.OUTGOING_CONFIRM}
+							subLabel={messages.OUTGOING_CONFIRM_SUB}
+							value={outgoingConfirm}
+							onValueChange={(value) => (settings.outgoingConfirm = value)}
+						/>,
+						<ui.SwitchRow
+							key='__outgoing_prefix'
+							icon={icons.wand}
+							label={messages.OUTGOING_PREFIX_ENABLED}
+							subLabel={messages.OUTGOING_PREFIX_ENABLED_SUB}
+							value={outgoingPrefixEnabled}
+							onValueChange={(value) => (settings.outgoingPrefixEnabled = value)}
+						/>,
+						<ui.Row
+							key='__outgoing_add_current'
+							icon={icons.sparkles}
+							label={messages.OUTGOING_ADD_CURRENT_CHANNEL}
+							subLabel={messages.OUTGOING_ADD_CURRENT_CHANNEL_SUB}
+							onPress={onAddCurrentOutgoingChannel}
+						/>,
+						...(outgoingChannels.length === 0
+							? [
+									<ui.Row
+										key='__outgoing_empty'
+										label={messages.OUTGOING_EMPTY}
+										disabled
+									/>,
+								]
+							: [
+									...outgoingChannels.map((channelId) => {
+										const info = getChannelLabel(channelId);
+
+										return (
+											<ui.SwitchRow
+												key={`out_${channelId}`}
+												icon={icons.language}
+												label={info.title}
+												subLabel={info.subtitle}
+												value
+												onValueChange={() =>
+													toggleChannelOutgoingTranslate(channelId)
+												}
+											/>
+										);
+									}),
+									<ui.Row
+										key='__outgoing_disable_all'
+										icon={icons.trash}
+										label={messages.OUTGOING_DISABLE_ALL_CHANNELS}
+										variant='danger'
+										onPress={disableAllOutgoingChannels}
+									/>,
+								]),
+					]}
+				</ui.Section>
+			</Discord.Stack>
 
 			<ui.Section title={messages.SECTION_GLOSSARY}>
 				<ui.MultilineRow

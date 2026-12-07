@@ -1,0 +1,120 @@
+import { metro, toasts } from '@unbound-app/api';
+import { format, messages } from '@unbound-app/i18n';
+import { settings } from '@unbound-app/settings';
+
+import { getLatestChannelContext, getRecentContext } from '~/lib/context';
+import { cleanApiKey, translateWithAutoQuota, type TranslationResult } from '~/lib/gemini';
+
+export type MessageActionsModule = {
+	sendMessage?: (channelId: string, message: Record<string, unknown>, ...rest: unknown[]) => unknown;
+	editMessage?: (channelId: string, messageId: string, message: { content: string }) => Promise<unknown> | unknown;
+};
+
+let cachedMessageActions: MessageActionsModule | undefined;
+
+export function getMessageActions(): MessageActionsModule | undefined {
+	if (cachedMessageActions?.sendMessage) return cachedMessageActions;
+
+	const apiMessages = metro.api.Messages as MessageActionsModule | undefined;
+
+	if (apiMessages && typeof apiMessages.sendMessage === 'function') {
+		cachedMessageActions = apiMessages;
+		return cachedMessageActions;
+	}
+
+	const found = metro.findByProps('sendMessage', 'editMessage', {
+		lazy: false,
+	}) as MessageActionsModule | null | undefined;
+
+	if (found && typeof found.sendMessage === 'function') {
+		cachedMessageActions = found;
+		return cachedMessageActions;
+	}
+
+	return undefined;
+}
+
+export function isChannelOutgoingTranslated(channelId: string): boolean {
+	return (settings.outgoingChannels ?? []).includes(channelId);
+}
+
+export function toggleChannelOutgoingTranslate(channelId: string): boolean {
+	const next = new Set(settings.outgoingChannels ?? []);
+	let enabled: boolean;
+
+	if (next.has(channelId)) {
+		next.delete(channelId);
+		enabled = false;
+	} else {
+		next.add(channelId);
+		enabled = true;
+	}
+
+	settings.outgoingChannels = [...next];
+	return enabled;
+}
+
+export function disableAllOutgoingChannels(): void {
+	settings.outgoingChannels = [];
+}
+
+export async function translateOutgoingText(
+	channelId: string,
+	text: string,
+	targetLang: string,
+	options?: {
+		messageId?: string;
+		bypassCache?: boolean;
+	},
+): Promise<TranslationResult> {
+	const contextLines = options?.messageId
+		? getRecentContext(channelId, options.messageId)
+		: getLatestChannelContext(channelId);
+
+	return translateWithAutoQuota(text, {
+		targetLang: targetLang.trim() || (settings.outgoingLang ?? '').trim() || 'English',
+		disableTwoWay: true,
+		contextLines,
+		bypassCache: options?.bypassCache,
+	});
+}
+
+export async function translateAndEditMessage(
+	channelId: string,
+	messageId: string,
+	originalText: string,
+	targetLang?: string,
+): Promise<void> {
+	if (!cleanApiKey(settings.apiKey ?? '')) {
+		toasts.show({ title: messages.SYNC_NO_KEY });
+		return;
+	}
+
+	const actions = getMessageActions();
+
+	if (!actions?.editMessage) {
+		toasts.show({
+			title: messages.TRANSLATE_ERROR,
+			content: messages.OUTGOING_EDIT_UNAVAILABLE,
+		});
+		return;
+	}
+
+	const resolvedLang = targetLang?.trim() || (settings.outgoingLang ?? '').trim() || 'English';
+
+	toasts.show({ title: messages.OUTGOING_EDITING });
+
+	try {
+		const result = await translateOutgoingText(channelId, originalText, resolvedLang, {
+			messageId,
+		});
+
+		await actions.editMessage(channelId, messageId, { content: result.translated });
+		toasts.show({ title: format('OUTGOING_EDITED', { model: result.usedModel }) });
+	} catch (error) {
+		toasts.show({
+			title: messages.TRANSLATE_ERROR,
+			content: error instanceof Error ? error.message : String(error),
+		});
+	}
+}

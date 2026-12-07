@@ -29,6 +29,15 @@ export const QUICK_LANGUAGES = [
 	{ value: 'Japanese', label: '日本語' },
 ] as const;
 
+export const SHEET_LANGUAGES = [
+	{ value: 'Russian', label: 'RU' },
+	{ value: 'English', label: 'EN' },
+	{ value: 'Ukrainian', label: 'UK' },
+	{ value: 'German', label: 'DE' },
+	{ value: 'Spanish', label: 'ES' },
+	{ value: 'Japanese', label: 'JP' },
+] as const;
+
 export const PROMPT_PRESETS = [
 	{
 		key: 'standard',

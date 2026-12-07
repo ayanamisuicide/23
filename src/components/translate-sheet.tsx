@@ -4,6 +4,7 @@ import { format, messages } from '@unbound-app/i18n';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Easing, Image, ScrollView, View } from 'react-native';
 
+import { SHEET_LANGUAGES } from '~/components/settings/constants';
 import { translateWithAutoQuota, type TranslationResult } from '~/lib/gemini';
 
 type TranslateSheetProps = {
@@ -11,15 +12,6 @@ type TranslateSheetProps = {
 	contextLines?: string[];
 	onClose: () => void;
 };
-
-const SHEET_LANGUAGES = [
-	{ value: 'Russian', label: 'RU' },
-	{ value: 'English', label: 'EN' },
-	{ value: 'Ukrainian', label: 'UK' },
-	{ value: 'German', label: 'DE' },
-	{ value: 'Spanish', label: 'ES' },
-	{ value: 'Japanese', label: 'JP' },
-] as const;
 
 function TranslateSheet({ text, contextLines, onClose }: TranslateSheetProps) {
 	const [loading, setLoading] = useState(true);

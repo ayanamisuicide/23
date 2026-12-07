@@ -19,6 +19,7 @@ export type TranslatableMessage = {
 	id?: string;
 	channel_id?: string;
 	content?: string;
+	author?: { id?: string };
 	embeds?: MessageEmbed[];
 };
 

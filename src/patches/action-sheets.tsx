@@ -1,4 +1,4 @@
-import { assets, metro, patcher, toasts } from '@unbound-app/api';
+import { assets, flux, metro, patcher, toasts } from '@unbound-app/api';
 import { BottomSheets } from '@unbound-app/api/metro/components';
 import { format, messages } from '@unbound-app/i18n';
 import { settings } from '@unbound-app/settings';
@@ -20,6 +20,11 @@ import {
 	showInlinePending,
 } from '~/lib/inline';
 import { extractMessageText, type TranslatableMessage } from '~/lib/message-extract';
+import {
+	isChannelOutgoingTranslated,
+	toggleChannelOutgoingTranslate,
+	translateAndEditMessage,
+} from '~/lib/outgoing';
 import {
 	findElement,
 	isActionSheetRowGroup,
@@ -131,7 +136,9 @@ export function patchActionSheets(): void {
 			rows.some(
 				(row) =>
 					row?.key === 'gemini-translate-row' ||
-					row?.key === 'gemini-auto-translate-row',
+					row?.key === 'gemini-translate-edit-row' ||
+					row?.key === 'gemini-auto-translate-row' ||
+					row?.key === 'gemini-outgoing-chat-row',
 			)
 		) {
 			return result;
@@ -143,8 +150,22 @@ export function patchActionSheets(): void {
 		const extracted = extractMessageText(target);
 		const translated = Boolean(target.id && isShownInline(target.id));
 		const autoEnabled = Boolean(target.channel_id && isChannelAutoTranslated(target.channel_id));
+		const outgoingEnabled = Boolean(
+			target.channel_id && isChannelOutgoingTranslated(target.channel_id),
+		);
+		const currentUserId = (() => {
+			try {
+				return flux.getStore('User').getCurrentUser()?.id;
+			} catch {
+				return undefined;
+			}
+		})();
+		const isOwnMessage = Boolean(
+			currentUserId && target.author?.id && target.author.id === currentUserId,
+		);
 		const languageIcon = assets.getIdByName('LanguageIcon');
 		const sparklesIcon = assets.getIdByName('SparklesIcon');
+		const pencilIcon = assets.getIdByName('PencilIcon');
 
 		const inserted = [];
 
@@ -168,6 +189,31 @@ export function patchActionSheets(): void {
 						} else {
 							void runTranslation(target);
 						}
+					}}
+				/>,
+			);
+		}
+
+		if (
+			isOwnMessage &&
+			target.id &&
+			target.channel_id &&
+			extracted.text &&
+			!extracted.isEmbedOnly
+		) {
+			const channelId = target.channel_id;
+			const messageId = target.id;
+			const originalText = target.content ?? extracted.text;
+
+			inserted.push(
+				<ActionSheetRow
+					key='gemini-translate-edit-row'
+					label={messages.OUTGOING_TRANSLATE_EDIT}
+					icon={pencilIcon ? <ActionSheetRow.Icon source={pencilIcon} /> : undefined}
+					onPress={() => {
+						if (sheetKey) ActionSheets.hideActionSheet(sheetKey);
+
+						void translateAndEditMessage(channelId, messageId, originalText);
 					}}
 				/>,
 			);
@@ -201,6 +247,26 @@ export function patchActionSheets(): void {
 									: messages.AUTO_TRANSLATE_OFF_TOAST,
 							});
 						}
+					}}
+				/>,
+				<ActionSheetRow
+					key='gemini-outgoing-chat-row'
+					label={
+						outgoingEnabled
+							? messages.OUTGOING_DISABLE_CHAT
+							: messages.OUTGOING_ENABLE_CHAT
+					}
+					icon={languageIcon ? <ActionSheetRow.Icon source={languageIcon} /> : undefined}
+					onPress={() => {
+						if (sheetKey) ActionSheets.hideActionSheet(sheetKey);
+
+						const nowEnabled = toggleChannelOutgoingTranslate(channelId);
+
+						toasts.show({
+							title: nowEnabled
+								? messages.OUTGOING_ON_TOAST
+								: messages.OUTGOING_OFF_TOAST,
+						});
 					}}
 				/>,
 			);

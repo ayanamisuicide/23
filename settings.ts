@@ -71,6 +71,23 @@ export default defineSettings({
 		default: [],
 		hidden: true,
 	}),
+	outgoingLang: setting.string({
+		default: 'English',
+		hidden: true,
+	}),
+	outgoingChannels: setting.array({
+		of: setting.string(),
+		default: [],
+		hidden: true,
+	}),
+	outgoingConfirm: setting.boolean({
+		default: false,
+		hidden: true,
+	}),
+	outgoingPrefixEnabled: setting.boolean({
+		default: true,
+		hidden: true,
+	}),
 	skipBotMessages: setting.boolean({
 		default: true,
 		hidden: true,
