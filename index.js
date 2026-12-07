@@ -132,7 +132,7 @@ function redrawOriginalText() {
         var _param = _sliced_to_array(param, 2), messageId = _param[0], channelId = _param[1].channelId;
         return redraw(channelId, messageId);
     })).then(rendersHandled).then(()=>pendingRenders.clear());
-}const locales = unbound.i18n.createLocales({"TRANSLATE":"Translate with Gemini","SHOW_ORIGINAL":"Show Original","TRANSLATING":"Gemini is translating...","TRANSLATED_TITLE":"Translated ({model})","TRANSLATE_ERROR":"Translation Error","COPIED":"Copied to clipboard","COPY":"Copy translation","RETRY":"Translate again","CLOSE":"Close","SECTION_AUTH":"API & Language","API_KEY":"Gemini API Key","API_KEY_PLACEHOLDER":"AIzaSy... (from Google AI Studio)","TARGET_LANG":"Target Language","TARGET_LANG_PLACEHOLDER":"Russian","SECTION_DISPLAY":"Display Mode","DISPLAY_INLINE":"In the message","DISPLAY_INLINE_SUB":"Adds translation below the message with Show Original toggle","DISPLAY_SHEET":"Animated sheet","DISPLAY_SHEET_SUB":"Opens a bottom sheet with animation, model badge and copy button","DISPLAY_TOAST":"Toast & clipboard","DISPLAY_TOAST_SUB":"Copies translation and shows a notification","SECTION_MODELS":"Models & Quota Rotation","EXCLUDED_KEYWORDS":"Exclude models (comma-separated)","EXCLUDED_PLACEHOLDER":"hydrogen, embedding, imagen, veo, tts","AUTO_REFRESH":"Auto-refresh model list","AUTO_REFRESH_SUB":"Refresh available models from API every 6 hours","SYNC_MODELS":"Sync model pool now","SYNC_MODELS_LOADING":"Refreshing model list...","SYNC_MODELS_EMPTY":"Not loaded yet — tap to fetch","SYNC_MODELS_POOL":"Active pool ({count}): {models}","SYNC_MODELS_DONE":"Found models: {count}","SYNC_NO_KEY":"Enter your Gemini API Key first","SECTION_PROMPT":"Prompt","CUSTOM_PROMPT":"System instruction","MODEL_BADGE":"Model: {model} • {lang}"});
+}const locales = unbound.i18n.createLocales({"TRANSLATE":"Translate with Gemini","SHOW_ORIGINAL":"Show Original","TRANSLATING":"Gemini is translating...","TRANSLATED_TITLE":"Translated ({model})","TRANSLATE_ERROR":"Translation Error","COPIED":"Copied to clipboard","COPY":"Copy translation","RETRY":"Translate again","CLOSE":"Close","SECTION_AUTH":"API & Language","API_KEY":"Gemini API Key","API_KEY_PLACEHOLDER":"AIzaSy... (from Google AI Studio)","API_BASE_URL":"API Base URL (optional)","API_BASE_URL_SUB":"Leave empty for Google API, or enter your proxy / Worker URL","API_BASE_URL_PLACEHOLDER":"https://generativelanguage.googleapis.com/v1beta","TARGET_LANG":"Target Language","TARGET_LANG_PLACEHOLDER":"Russian","SECTION_DISPLAY":"Display Mode","DISPLAY_INLINE":"In the message","DISPLAY_INLINE_SUB":"Adds translation below the message with Show Original toggle","DISPLAY_SHEET":"Animated sheet","DISPLAY_SHEET_SUB":"Opens a bottom sheet with animation, model badge and copy button","DISPLAY_TOAST":"Toast & clipboard","DISPLAY_TOAST_SUB":"Copies translation and shows a notification","SECTION_MODELS":"Models & Quota Rotation","EXCLUDED_KEYWORDS":"Exclude models (comma-separated)","EXCLUDED_PLACEHOLDER":"hydrogen, embedding, imagen, image, veo, tts","AUTO_REFRESH":"Auto-refresh model list","AUTO_REFRESH_SUB":"Refresh available models from API every 6 hours","FAST_MODE":"Fast translation (minimal thinking)","FAST_MODE_SUB":"Reduces Gemini 2.5/3 thinking delay and rotates after 10s timeout","SYNC_MODELS":"Sync model pool now","SYNC_MODELS_LOADING":"Refreshing model list...","SYNC_MODELS_EMPTY":"Not loaded yet — tap to fetch","SYNC_MODELS_POOL":"Active pool ({count}): {models}","SYNC_MODELS_SUMMARY":"Enabled {enabled} of {total} • strongest to weakest","SYNC_MODELS_DONE":"Found models: {count}","SYNC_NO_KEY":"Enter your Gemini API Key first","MODELS_ENABLE_ALL":"Enable all models","MODELS_ENABLE_TOP":"Keep only top 3 strongest","MODELS_DISABLE_ALL":"Disable all models","SECTION_MODEL_LIST":"Models: strongest to weakest ({enabled}/{total})","SECTION_MODEL_LIST_EMPTY":"Models: strongest to weakest","MODEL_LIST_EMPTY_TITLE":"No models loaded yet","MODEL_LIST_EMPTY_SUB":"Tap here to fetch models from Gemini API","MODEL_COOLDOWN":"cooldown {sec}s","ALL_MODELS_DISABLED":"All models are disabled in plugin settings. Enable at least one model.","TIER_ULTRA":"Ultra","TIER_PRO":"Pro","TIER_THINKING":"Thinking","TIER_FLASH":"Flash","TIER_LITE":"Flash-Lite","TIER_NANO":"Nano","TIER_OTHER":"Standard","SECTION_PROMPT":"Prompt","CUSTOM_PROMPT":"System instruction","MODEL_BADGE":"Model: {model} • {lang}"});
 const messages = locales.messages;
 const format = locales.format;
 const useMessages = locales.useMessages;const defined = unbound.storage.define({
@@ -141,6 +141,12 @@ const useMessages = locales.useMessages;const defined = unbound.storage.define({
 		"apiKey": {
 			"kind": "string",
 			"displayAs": "secret",
+			"hidden": true,
+			"default": ""
+		},
+		"apiBaseUrl": {
+			"kind": "string",
+			"displayAs": "url",
 			"hidden": true,
 			"default": ""
 		},
@@ -174,9 +180,25 @@ const useMessages = locales.useMessages;const defined = unbound.storage.define({
 			"kind": "string",
 			"displayAs": "input",
 			"hidden": true,
-			"default": "hydrogen, embedding, imagen, veo, tts, audio, robotics, computer-use, aqa"
+			"default": "hydrogen, embedding, imagen, image, veo, tts, audio, robotics, computer-use, aqa"
+		},
+		"disabledModels": {
+			"kind": "array",
+			"displayAs": "list",
+			"hidden": true,
+			"default": [],
+			"of": {
+				"kind": "string",
+				"displayAs": "input"
+			}
 		},
 		"autoRefreshModels": {
+			"kind": "boolean",
+			"displayAs": "switch",
+			"hidden": true,
+			"default": true
+		},
+		"fastMode": {
 			"kind": "boolean",
 			"displayAs": "switch",
 			"hidden": true,
@@ -192,19 +214,118 @@ const useMessages = locales.useMessages;const defined = unbound.storage.define({
 });
 const settings = defined.values;
 const useSetting = defined.useSetting;
-defined.reset;var API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+defined.reset;var DEFAULT_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 var CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 var MODELS_KEY = '_cachedModels';
 var MODELS_UPDATED_KEY = '_cachedModelsAt';
+var MAX_MODEL_PAGES = 5;
+var REQUEST_TIMEOUT_MS = 10000;
+var TIER_WEIGHT = {
+    ultra: 90,
+    pro: 60,
+    thinking: 45,
+    flash: 30,
+    lite: 15,
+    nano: 5,
+    other: 0
+};
 var cooldownMap = {};
 function getBucket() {
     return unbound.storage.getBucket();
+}
+function cleanApiKey(raw) {
+    return raw.trim().replace(/^["']+|["']+$/g, '');
+}
+function getApiBase() {
+    var custom = settings.apiBaseUrl.trim().replace(/\/+$/, '');
+    return custom || DEFAULT_API_BASE;
+}
+function getModelTier(shortId) {
+    var id = shortId.toLowerCase();
+    if (id.includes('ultra')) return 'ultra';
+    if (id.includes('pro')) return 'pro';
+    if (id.includes('thinking')) return 'thinking';
+    if (id.includes('flash-lite') || id.includes('flash-8b') || id.includes('-lite')) return 'lite';
+    if (id.includes('flash')) return 'flash';
+    if (id.includes('nano') || id.includes('mini')) return 'nano';
+    return 'other';
+}
+function extractVersion(shortId) {
+    var match = shortId.toLowerCase().match(/gemini-(\d+)(?:\.(\d+))?/);
+    if (!match) return null;
+    return Number.parseFloat(`${match[1]}.${match[2] ?? '0'}`);
+}
+function extractSnapshotBonus(shortId) {
+    var id = shortId.toLowerCase();
+    var monthYear = id.match(/-(\d{2})-(\d{4})$/);
+    if (monthYear) {
+        return (Number(monthYear[2]) * 100 + Number(monthYear[1])) / 1000000;
+    }
+    var monthDay = id.match(/-(\d{2})-(\d{2})$/);
+    if (monthDay) {
+        return (Number(monthDay[1]) * 100 + Number(monthDay[2])) / 100000;
+    }
+    var rev = id.match(/-(\d{3})$/);
+    if (rev) {
+        return Number(rev[1]) / 10000;
+    }
+    return 0;
+}
+function scoreModel(shortId, maxVersion) {
+    var id = shortId.toLowerCase();
+    var parsedVersion = extractVersion(id);
+    var isLatest = id.includes('latest');
+    var version = parsedVersion ?? (isLatest ? maxVersion : 1.0);
+    var tier = getModelTier(id);
+    var isPreview = id.includes('preview');
+    var isExp = id.includes('exp');
+    var hasDateOrRev = /-(?:\d{2}-\d{2}|\d{2}-\d{4}|\d{4}|\d{3})$/.test(id);
+    var releaseScore = 0;
+    if (isExp) releaseScore = -4;
+    else if (isPreview) releaseScore = -2;
+    else if (!hasDateOrRev && !isLatest) releaseScore = 4;
+    else if (isLatest) releaseScore = 2;
+    else releaseScore = 1;
+    return version * 100 + TIER_WEIGHT[tier] + releaseScore + extractSnapshotBonus(id);
+}
+function rankModels(models) {
+    var maxVersion = 2.5;
+    for (var model of models){
+        var version = extractVersion(model.shortId);
+        if (version !== null && version > maxVersion) {
+            maxVersion = version;
+        }
+    }
+    return models.map((model)=>({
+            ...model,
+            tier: getModelTier(model.shortId)
+        })).sort((a, b)=>{
+        var diff = scoreModel(b.shortId, maxVersion) - scoreModel(a.shortId, maxVersion);
+        if (Math.abs(diff) > 1e-9) return diff;
+        return a.shortId.localeCompare(b.shortId);
+    });
+}
+function getModelCooldownSeconds(shortId) {
+    var until = cooldownMap[shortId];
+    if (!until) return 0;
+    var remainingMs = until - Date.now();
+    if (remainingMs <= 0) {
+        delete cooldownMap[shortId];
+        return 0;
+    }
+    return Math.ceil(remainingMs / 1000);
 }
 function getCachedModels() {
     var raw = getBucket().get(MODELS_KEY, '[]');
     try {
         var parsed = JSON.parse(raw);
-        return Array.isArray(parsed) ? parsed : [];
+        if (!Array.isArray(parsed)) return [];
+        var valid = parsed.filter((item)=>typeof item === 'object' && item !== null && typeof item.shortId === 'string' && typeof item.name === 'string');
+        return rankModels(valid.map((item)=>({
+                name: item.name,
+                shortId: item.shortId,
+                displayName: item.displayName || item.shortId
+            })));
     } catch (unused) {
         return [];
     }
@@ -214,28 +335,97 @@ function saveCachedModels(models) {
     bucket.set(MODELS_KEY, JSON.stringify(models));
     bucket.set(MODELS_UPDATED_KEY, Date.now());
 }
-function scoreModel(id) {
-    var score = 0;
-    if (id.includes('flash-lite')) score += 30;
-    else if (id.includes('flash')) score += 40;
-    else if (id.includes('pro')) score += 20;
-    if (id.includes('2.5') || id.includes('3.') || id.includes('4.')) score += 15;
-    if (id.includes('latest')) score += 5;
-    if (id.includes('exp') || id.includes('preview')) score -= 3;
-    return score;
-}
-async function fetchAndFilterModels(apiKey) {
-    var res = await fetch(`${API_BASE}/models?pageSize=100`, {
-        headers: {
-            'x-goog-api-key': apiKey
+async function readApiError(res) {
+    var raw = (await res.text()).trim();
+    var message = '';
+    var status = '';
+    var reason = '';
+    if (raw) {
+        try {
+            var parsed = JSON.parse(raw);
+            message = parsed.error?.message?.trim() ?? '';
+            status = parsed.error?.status?.trim() ?? '';
+            reason = parsed.error?.details?.find((d)=>typeof d.reason === 'string')?.reason ?? '';
+        } catch (unused) {
+            message = raw.slice(0, 140);
         }
-    });
-    if (!res.ok) {
-        throw new Error(`Failed to fetch models (HTTP ${res.status})`);
     }
-    var data = await res.json();
+    var tag = reason || status;
+    var prefix = tag ? `HTTP ${res.status} ${tag}` : `HTTP ${res.status}`;
+    var detail = message ? `${prefix}: ${message}` : prefix;
+    var lowered = detail.toLowerCase();
+    var fatal = res.status === 401 || res.status === 403 || lowered.includes('api_key_invalid') || lowered.includes('api key not valid') || lowered.includes('user location is not supported') || lowered.includes('permission_denied');
+    return {
+        detail,
+        fatal
+    };
+}
+async function fetchWithTimeout(url, init, timeoutMs) {
+    if (typeof AbortController === 'undefined') {
+        return fetch(url, init);
+    }
+    var controller = new AbortController();
+    var timer = setTimeout(()=>controller.abort(), timeoutMs);
+    try {
+        return await fetch(url, {
+            ...init,
+            signal: controller.signal
+        });
+    } finally{
+        clearTimeout(timer);
+    }
+}
+function isAbortError(error) {
+    return error instanceof Error && (error.name === 'AbortError' || error.message.toLowerCase().includes('abort'));
+}
+function buildThinkingConfig(shortId) {
+    if (!settings.fastMode) return undefined;
+    var version = extractVersion(shortId);
+    if (version === null) return undefined;
+    if (version >= 3) return {
+        thinkingLevel: 'LOW'
+    };
+    if (version >= 2.5) {
+        var id = shortId.toLowerCase();
+        if (id.includes('pro')) return {
+            thinkingBudget: 128
+        };
+        if (id.includes('flash')) return {
+            thinkingBudget: 0
+        };
+    }
+    return undefined;
+}
+function isThinkingConfigError(detail) {
+    var lowered = detail.toLowerCase();
+    return lowered.includes('thinking') && (lowered.includes('budget') || lowered.includes('level') || lowered.includes('config') || lowered.includes('not supported') || lowered.includes('invalid'));
+}
+async function fetchAndFilterModels(rawApiKey, options) {
+    var apiKey = cleanApiKey(rawApiKey);
+    var apiBase = getApiBase();
+    var rawModels = [];
+    var pageToken;
+    for(var page = 0; page < MAX_MODEL_PAGES; page++){
+        var query = pageToken ? `pageSize=100&pageToken=${encodeURIComponent(pageToken)}` : 'pageSize=100';
+        var res = await fetchWithTimeout(`${apiBase}/models?${query}`, {
+            headers: {
+                'x-goog-api-key': apiKey
+            }
+        }, 15000);
+        if (!res.ok) {
+            var detail = (await readApiError(res)).detail;
+            throw new Error(`Failed to fetch models (${detail})`);
+        }
+        var data = await res.json();
+        if (Array.isArray(data.models)) {
+            rawModels.push(...data.models);
+        }
+        if (!data.nextPageToken) break;
+        pageToken = data.nextPageToken;
+    }
     var excluded = settings.excludedKeywords.split(',').map((kw)=>kw.trim().toLowerCase()).filter(Boolean);
-    var filtered = (data.models ?? []).filter((m)=>{
+    var seen = new Set();
+    var filtered = rawModels.filter((m)=>{
         if (!m.supportedGenerationMethods?.includes('generateContent')) return false;
         var idLower = (m.name ?? '').toLowerCase();
         var displayLower = (m.displayName ?? '').toLowerCase();
@@ -249,29 +439,42 @@ async function fetchAndFilterModels(apiKey) {
             shortId,
             displayName: m.displayName || shortId
         };
-    }).sort((a, b)=>scoreModel(b.shortId) - scoreModel(a.shortId));
-    saveCachedModels(filtered);
-    return filtered;
+    }).filter((m)=>{
+        if (!m.shortId || seen.has(m.shortId)) return false;
+        seen.add(m.shortId);
+        return true;
+    });
+    var ranked = rankModels(filtered);
+    if (options?.resetCooldowns) {
+        for (var key of Object.keys(cooldownMap)){
+            delete cooldownMap[key];
+        }
+    }
+    saveCachedModels(ranked);
+    return ranked;
 }
 async function getAvailableModelPool(apiKey) {
     var pool = getCachedModels();
     var updatedAt = getBucket().get(MODELS_UPDATED_KEY, 0);
     var stale = Date.now() - updatedAt > CACHE_TTL_MS;
-    if (!pool.length || settings.autoRefreshModels && stale) {
-        try {
-            pool = await fetchAndFilterModels(apiKey);
-        } catch (error) {
-            if (!pool.length) throw error;
-        }
+    if (!pool.length) {
+        pool = await fetchAndFilterModels(apiKey);
+    } else if (settings.autoRefreshModels && stale) {
+        void fetchAndFilterModels(apiKey).catch(()=>undefined);
     }
     if (!pool.length) {
         throw new Error('No suitable Gemini models left after filtering.');
     }
+    var disabledSet = new Set(settings.disabledModels ?? []);
+    var enabled = pool.filter((model)=>!disabledSet.has(model.shortId));
+    if (!enabled.length) {
+        throw new Error(messages.ALL_MODELS_DISABLED);
+    }
     var now = Date.now();
-    var ready = pool.filter((model)=>!cooldownMap[model.shortId] || cooldownMap[model.shortId] <= now);
+    var ready = enabled.filter((model)=>!cooldownMap[model.shortId] || cooldownMap[model.shortId] <= now);
     if (!ready.length) {
         var earliest = [
-            ...pool
+            ...enabled
         ].sort((a, b)=>(cooldownMap[a.shortId] || 0) - (cooldownMap[b.shortId] || 0))[0];
         delete cooldownMap[earliest.shortId];
         return [
@@ -280,11 +483,40 @@ async function getAvailableModelPool(apiKey) {
     }
     return ready;
 }
+async function requestGenerateContent(apiBase, apiKey, shortId, prompt, thinkingConfig) {
+    var generationConfig = {
+        temperature: 0.15
+    };
+    if (thinkingConfig) {
+        generationConfig.thinkingConfig = thinkingConfig;
+    }
+    var timeoutMs = settings.fastMode ? REQUEST_TIMEOUT_MS : 30000;
+    return fetchWithTimeout(`${apiBase}/models/${shortId}:generateContent`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey
+        },
+        body: JSON.stringify({
+            contents: [
+                {
+                    parts: [
+                        {
+                            text: prompt
+                        }
+                    ]
+                }
+            ],
+            generationConfig
+        })
+    }, timeoutMs);
+}
 async function translateWithAutoQuota(text) {
-    var apiKey = settings.apiKey.trim();
+    var apiKey = cleanApiKey(settings.apiKey);
     if (!apiKey) {
         throw new Error('Gemini API Key is not set in plugin settings.');
     }
+    var apiBase = getApiBase();
     var targetLang = settings.targetLang.trim() || 'Russian';
     var prompt = `${settings.customPrompt}\nTarget language: ${targetLang}\n\nText:\n${text}`;
     var pool = await getAvailableModelPool(apiKey);
@@ -292,30 +524,8 @@ async function translateWithAutoQuota(text) {
     var networkFailures = 0;
     for (var model of pool){
         try {
-            var res = await fetch(`${API_BASE}/models/${model.shortId}:generateContent`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'x-goog-api-key': apiKey
-                },
-                body: JSON.stringify({
-                    contents: [
-                        {
-                            parts: [
-                                {
-                                    text: prompt
-                                }
-                            ]
-                        }
-                    ],
-                    generationConfig: {
-                        temperature: 0.15
-                    }
-                })
-            });
-            if (res.status === 401 || res.status === 403) {
-                throw new Error(`Invalid API key or no access (HTTP ${res.status})`);
-            }
+            var thinkingConfig = buildThinkingConfig(model.shortId);
+            var res = await requestGenerateContent(apiBase, apiKey, model.shortId, prompt, thinkingConfig);
             if (res.status === 429 || res.status === 503) {
                 var errBody = (await res.text()).toLowerCase();
                 var isDaily = errBody.includes('perday') || errBody.includes('daily');
@@ -324,14 +534,26 @@ async function translateWithAutoQuota(text) {
                 continue;
             }
             if (!res.ok) {
-                var errText = await res.text();
-                cooldownMap[model.shortId] = Date.now() + 10 * 60 * 1000;
-                lastError = `${model.shortId}: HTTP ${res.status} (${errText.slice(0, 80)})`;
-                continue;
+                var _ref = await readApiError(res), detail = _ref.detail, fatal = _ref.fatal;
+                if (res.status === 400 && thinkingConfig && isThinkingConfigError(detail)) {
+                    res = await requestGenerateContent(apiBase, apiKey, model.shortId, prompt);
+                    if (!res.ok) {
+                        var ref;
+                        ref = await readApiError(res), detail = ref.detail, fatal = ref.fatal, ref;
+                    }
+                }
+                if (!res.ok) {
+                    if (fatal) {
+                        throw new Error(detail);
+                    }
+                    cooldownMap[model.shortId] = Date.now() + 10 * 60 * 1000;
+                    lastError = `${model.shortId}: ${detail}`;
+                    continue;
+                }
             }
             var data = await res.json();
             var parts = data.candidates?.[0]?.content?.parts ?? [];
-            var translated = parts.map((part)=>part.text ?? '').join('').trim();
+            var translated = parts.filter((part)=>!part.thought).map((part)=>part.text ?? '').join('').trim();
             if (!translated) {
                 lastError = `${model.shortId}: empty response`;
                 continue;
@@ -342,8 +564,13 @@ async function translateWithAutoQuota(text) {
                 targetLang
             };
         } catch (error) {
-            if (error instanceof Error && error.message.startsWith('Invalid API key')) {
+            if (error instanceof Error && error.message.startsWith('HTTP ')) {
                 throw error;
+            }
+            if (isAbortError(error)) {
+                cooldownMap[model.shortId] = Date.now() + 60 * 1000;
+                lastError = `${model.shortId}: timeout`;
+                continue;
             }
             lastError = error instanceof Error ? error.message : String(error);
             networkFailures += 1;
@@ -352,7 +579,7 @@ async function translateWithAutoQuota(text) {
             }
         }
     }
-    throw new Error(`All available models failed or hit quota. Last error: ${lastError}`);
+    throw new Error(`All enabled models failed or hit quota. Last error: ${lastError}`);
 }function TranslateSheet(param) {
     var text = param.text, onClose = param.onClose;
     useMessages();
@@ -730,18 +957,41 @@ function patchMessageRows() {
         return CHANGE_TYPE_UPDATE;
     });
     markInlineAvailable();
-}function SettingsPanel() {
+}function tierLabel(tier) {
+    switch(tier){
+        case 'ultra':
+            return messages.TIER_ULTRA;
+        case 'pro':
+            return messages.TIER_PRO;
+        case 'thinking':
+            return messages.TIER_THINKING;
+        case 'flash':
+            return messages.TIER_FLASH;
+        case 'lite':
+            return messages.TIER_LITE;
+        case 'nano':
+            return messages.TIER_NANO;
+        default:
+            return messages.TIER_OTHER;
+    }
+}
+function SettingsPanel() {
     useMessages();
     var apiKey = useSetting('apiKey');
+    var apiBaseUrl = useSetting('apiBaseUrl');
     var targetLang = useSetting('targetLang');
     var display = useSetting('display');
     var excludedKeywords = useSetting('excludedKeywords');
+    var disabledModels = useSetting('disabledModels');
     var autoRefreshModels = useSetting('autoRefreshModels');
+    var fastMode = useSetting('fastMode');
     var customPrompt = useSetting('customPrompt');
     var _useState = _sliced_to_array(React.useState(()=>getCachedModels()), 2), models = _useState[0], setModels = _useState[1];
     var _useState1 = _sliced_to_array(React.useState(false), 2), syncing = _useState1[0], setSyncing = _useState1[1];
+    var disabledSet = new Set(disabledModels);
+    var enabledCount = models.filter((model)=>!disabledSet.has(model.shortId)).length;
     async function handleManualSync() {
-        var key = settings.apiKey.trim();
+        var key = cleanApiKey(settings.apiKey);
         if (!key) {
             unbound.toasts.show({
                 title: messages.SYNC_NO_KEY
@@ -753,7 +1003,9 @@ function patchMessageRows() {
             title: messages.SYNC_MODELS_LOADING
         });
         try {
-            var fresh = await fetchAndFilterModels(key);
+            var fresh = await fetchAndFilterModels(key, {
+                resetCooldowns: true
+            });
             setModels(fresh);
             unbound.toasts.show({
                 title: format('SYNC_MODELS_DONE', {
@@ -769,10 +1021,31 @@ function patchMessageRows() {
             setSyncing(false);
         }
     }
-    var poolSubtitle = models.length ? format('SYNC_MODELS_POOL', {
-        count: models.length,
-        models: models.map((m)=>m.shortId).join(', ')
+    function toggleModel(shortId, enabled) {
+        var next = new Set(settings.disabledModels);
+        if (enabled) next.delete(shortId);
+        else next.add(shortId);
+        settings.disabledModels = [
+            ...next
+        ];
+    }
+    function enableAllModels() {
+        settings.disabledModels = [];
+    }
+    function enableTopThreeModels() {
+        settings.disabledModels = models.slice(3).map((model)=>model.shortId);
+    }
+    function disableAllModels() {
+        settings.disabledModels = models.map((model)=>model.shortId);
+    }
+    var syncSubtitle = models.length ? format('SYNC_MODELS_SUMMARY', {
+        enabled: enabledCount,
+        total: models.length
     }) : messages.SYNC_MODELS_EMPTY;
+    var modelListTitle = models.length ? format('SECTION_MODEL_LIST', {
+        enabled: enabledCount,
+        total: models.length
+    }) : messages.SECTION_MODEL_LIST_EMPTY;
     return /*#__PURE__*/ React.createElement(unbound.ui.Page, null, /*#__PURE__*/ React.createElement(unbound.ui.Section, {
         title: messages.SECTION_AUTH
     }, /*#__PURE__*/ React.createElement(unbound.ui.SecretRow, {
@@ -780,6 +1053,12 @@ function patchMessageRows() {
         placeholder: messages.API_KEY_PLACEHOLDER,
         value: apiKey,
         onChange: (value)=>settings.apiKey = value
+    }), /*#__PURE__*/ React.createElement(unbound.ui.UrlRow, {
+        label: messages.API_BASE_URL,
+        subLabel: messages.API_BASE_URL_SUB,
+        placeholder: messages.API_BASE_URL_PLACEHOLDER,
+        value: apiBaseUrl,
+        onChange: (value)=>settings.apiBaseUrl = value
     }), /*#__PURE__*/ React.createElement(unbound.ui.InputRow, {
         label: messages.TARGET_LANG,
         placeholder: messages.TARGET_LANG_PLACEHOLDER,
@@ -808,22 +1087,67 @@ function patchMessageRows() {
         onChange: (value)=>settings.display = value
     }), /*#__PURE__*/ React.createElement(unbound.ui.Section, {
         title: messages.SECTION_MODELS
-    }, /*#__PURE__*/ React.createElement(unbound.ui.InputRow, {
-        label: messages.EXCLUDED_KEYWORDS,
-        placeholder: messages.EXCLUDED_PLACEHOLDER,
-        value: excludedKeywords,
-        onChange: (value)=>settings.excludedKeywords = value
+    }, /*#__PURE__*/ React.createElement(unbound.ui.Row, {
+        label: messages.SYNC_MODELS,
+        subLabel: syncSubtitle,
+        disabled: syncing,
+        onPress: ()=>void handleManualSync()
+    }), /*#__PURE__*/ React.createElement(unbound.ui.SwitchRow, {
+        label: messages.FAST_MODE,
+        subLabel: messages.FAST_MODE_SUB,
+        value: fastMode,
+        onValueChange: (value)=>settings.fastMode = value
     }), /*#__PURE__*/ React.createElement(unbound.ui.SwitchRow, {
         label: messages.AUTO_REFRESH,
         subLabel: messages.AUTO_REFRESH_SUB,
         value: autoRefreshModels,
         onValueChange: (value)=>settings.autoRefreshModels = value
-    }), /*#__PURE__*/ React.createElement(unbound.ui.Row, {
-        label: messages.SYNC_MODELS,
-        subLabel: poolSubtitle,
+    }), /*#__PURE__*/ React.createElement(unbound.ui.InputRow, {
+        label: messages.EXCLUDED_KEYWORDS,
+        placeholder: messages.EXCLUDED_PLACEHOLDER,
+        value: excludedKeywords,
+        onChange: (value)=>settings.excludedKeywords = value
+    })), /*#__PURE__*/ React.createElement(unbound.ui.Section, {
+        title: modelListTitle
+    }, models.length === 0 ? /*#__PURE__*/ React.createElement(unbound.ui.Row, {
+        label: messages.MODEL_LIST_EMPTY_TITLE,
+        subLabel: messages.MODEL_LIST_EMPTY_SUB,
         disabled: syncing,
         onPress: ()=>void handleManualSync()
-    })), /*#__PURE__*/ React.createElement(unbound.ui.Section, {
+    }) : [
+        /*#__PURE__*/ React.createElement(unbound.ui.Row, {
+            key: "__enable_all",
+            label: messages.MODELS_ENABLE_ALL,
+            onPress: enableAllModels
+        }),
+        /*#__PURE__*/ React.createElement(unbound.ui.Row, {
+            key: "__enable_top",
+            label: messages.MODELS_ENABLE_TOP,
+            onPress: enableTopThreeModels
+        }),
+        /*#__PURE__*/ React.createElement(unbound.ui.Row, {
+            key: "__disable_all",
+            label: messages.MODELS_DISABLE_ALL,
+            onPress: disableAllModels
+        }),
+        ...models.map((model, index)=>{
+            var cooldownSec = getModelCooldownSeconds(model.shortId);
+            var details = [
+                model.shortId,
+                tierLabel(model.tier),
+                cooldownSec > 0 ? format('MODEL_COOLDOWN', {
+                    sec: cooldownSec
+                }) : null
+            ].filter(Boolean).join(' • ');
+            return /*#__PURE__*/ React.createElement(unbound.ui.SwitchRow, {
+                key: model.shortId,
+                label: `#${index + 1} · ${model.displayName}`,
+                subLabel: details,
+                value: !disabledSet.has(model.shortId),
+                onValueChange: (enabled)=>toggleModel(model.shortId, enabled)
+            });
+        })
+    ]), /*#__PURE__*/ React.createElement(unbound.ui.Section, {
         title: messages.SECTION_PROMPT
     }, /*#__PURE__*/ React.createElement(unbound.ui.MultilineRow, {
         label: messages.CUSTOM_PROMPT,
