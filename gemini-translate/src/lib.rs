@@ -89,7 +89,7 @@ struct GeminiTranslate;
    tags: Hook,
    grants: [gateway, discord_write, http, messages],
    description: "Translate incoming Discord messages to Russian and outgoing messages to English via Gemini API with key pool rotation, 7-message dialogue context, and smart model selection.",
-   version: "2.3.0",
+   version: "2.3.1",
    author: "ayanami",
 )]
 impl Plugin for GeminiTranslate {

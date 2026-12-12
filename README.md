@@ -1,4 +1,4 @@
-# Gemini Translate (`v2.3.0` · Rust WASM for Discord Phoenix)
+# Gemini Translate (`v2.3.1` · Rust WASM for Discord Phoenix)
 
 ![Gemini Translate](assets/banner.png)
 
