@@ -44,8 +44,15 @@ pub enum NoteTone {
 
 #[derive(Debug, Clone)]
 pub struct RenderedNote {
-   pub text: String,
-   pub tone: NoteTone,
+   pub text:           String,
+   pub raw_translated: Option<String>,
+   pub tone:           NoteTone,
+}
+
+#[derive(Debug, Clone)]
+pub struct UpdateInfo {
+   pub tag:      String,
+   pub wasm_url: String,
 }
 
 #[derive(Debug, Clone)]
@@ -78,31 +85,34 @@ pub struct DashboardNodes {
    pub model_select:   Option<Node>,
    pub refresh_btn:    Option<Node>,
    pub speed_btn:      Option<Node>,
+   pub update_btn:     Option<Node>,
 }
 
 #[derive(Default)]
 pub struct PluginState {
-   pub cache:              TranslationCache,
-   pub cooldowns:          CooldownTracker,
-   pub models:             Vec<ModelInfo>,
-   pub models_updated_ms:  u64,
-   pub pinned_override:    Option<String>,
-   pub thinking_prefs:     HashMap<String, Option<ThinkingConfig>>,
-   pub auto_channels:      HashSet<u64>,
-   pub outgoing_channels:  HashSet<u64>,
-   pub notes:              Vec<(u64, RenderedNote)>,
-   pub channel_history:    HashMap<u64, VecDeque<MessageRecord>>,
-   pub pending_outgoing:   HashMap<u64, PendingOutgoing>,
-   pub next_outgoing_seq:  u64,
-   pub translated_edits:   HashMap<u64, String>,
-   pub in_flight_messages: HashSet<u64>,
-   pub decorator:          Option<Decorator>,
-   pub uses_markup:        bool,
-   pub subscriptions:      Vec<Subscription>,
-   pub actions:            Vec<Action>,
-   pub send_hook:          Option<SendHook>,
-   pub header_mount:       Option<Mounted>,
-   pub dashboard:          Option<DashboardNodes>,
+   pub cache:                TranslationCache,
+   pub cooldowns:            CooldownTracker,
+   pub models:               Vec<ModelInfo>,
+   pub models_updated_ms:    u64,
+   pub pinned_override:      Option<String>,
+   pub thinking_prefs:       HashMap<String, Option<ThinkingConfig>>,
+   pub auto_channels:        HashSet<u64>,
+   pub outgoing_channels:    HashSet<u64>,
+   pub notes:                Vec<(u64, RenderedNote)>,
+   pub channel_history:      HashMap<u64, VecDeque<MessageRecord>>,
+   pub pending_outgoing:     HashMap<u64, PendingOutgoing>,
+   pub next_outgoing_seq:    u64,
+   pub translated_edits:     HashMap<u64, String>,
+   pub in_flight_messages:   HashSet<u64>,
+   pub update_available:     Option<UpdateInfo>,
+   pub last_update_check_ms: u64,
+   pub decorator:            Option<Decorator>,
+   pub uses_markup:          bool,
+   pub subscriptions:        Vec<Subscription>,
+   pub actions:              Vec<Action>,
+   pub send_hook:            Option<SendHook>,
+   pub header_mount:         Option<Mounted>,
+   pub dashboard:            Option<DashboardNodes>,
 }
 
 thread_local! {
@@ -247,9 +257,22 @@ impl PluginState {
       )
    }
 
-   pub fn set_note(&mut self, message_id: u64, text: String, tone: NoteTone) {
+   pub fn set_note(
+      &mut self,
+      message_id: u64,
+      text: String,
+      raw_translated: Option<String>,
+      tone: NoteTone,
+   ) {
       self.notes.retain(|(id, _)| *id != message_id);
-      self.notes.push((message_id, RenderedNote { text, tone }));
+      self.notes.push((
+         message_id,
+         RenderedNote {
+            text,
+            raw_translated,
+            tone,
+         },
+      ));
       if self.notes.len() > MAX_NOTES {
          self.notes.remove(0);
       }
@@ -278,5 +301,14 @@ impl PluginState {
    #[must_use]
    pub fn has_note(&self, message_id: u64) -> bool {
       self.notes.iter().any(|(id, _)| *id == message_id)
+   }
+
+   #[must_use]
+   pub fn raw_translation_for(&self, message_id: u64) -> Option<String> {
+      self
+         .notes
+         .iter()
+         .find(|(id, _)| *id == message_id)
+         .and_then(|(_, note)| note.raw_translated.clone())
    }
 }

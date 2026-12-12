@@ -27,19 +27,22 @@ use sunbird::plugin::{
    types::{Icon, Place},
    ui::{
       Choice as UiChoice, MenuTarget, MessageAction, Piece, Rendered, add_menu_action,
-      add_message_action, choose, decorate, toast,
+      add_message_action, choose, copy, decorate, notify, toast,
    },
 };
 use sunbird_sdk::{Decoration, Event};
 
 use crate::{
-   api::{TranslationResult, fetch_and_filter_models, run_speed_test, translate_text},
+   api::{
+      TranslationResult, check_for_plugin_update, fetch_and_filter_models, run_speed_test,
+      translate_text,
+   },
    settings::{AUTO_MODEL_VALUE, BTN_OPEN_DASHBOARD, PluginOptions},
    state::{NoteTone, PendingOutgoing, STATE},
    ui_panel::{
       COLOR_ERR, COLOR_LOADING, COLOR_OK, load_current_options, mount_header_button,
       open_dashboard_page, refresh_dashboard_status, set_dashboard_feedback, set_refresh_busy,
-      set_speed_busy,
+      set_speed_busy, set_update_busy,
    },
 };
 
@@ -56,12 +59,14 @@ pub enum Hook {
    // Decoration & message actions
    MessageNote,
    ActionTranslate,
+   ActionCopy,
    ActionClear,
    // Desktop channel context menu
    MenuChannel,
    // Outgoing send hook + deferred async work
    SendIntercept,
    DeferredOutgoing,
+   DeferredUpdateCheck,
    // Control Panel UI nodes
    HeaderButton,
    DashboardRoot,
@@ -75,6 +80,7 @@ pub enum Hook {
    BtnSpeedTest,
    BtnResetCooldowns,
    BtnClearCache,
+   BtnUpdatePlugin,
 }
 
 struct GeminiTranslate;
@@ -83,7 +89,7 @@ struct GeminiTranslate;
    tags: Hook,
    grants: [gateway, discord_write, http, messages],
    description: "Translate incoming Discord messages to Russian and outgoing messages to English via Gemini API with key pool rotation, 7-message dialogue context, and smart model selection.",
-   version: "2.2.0",
+   version: "2.3.0",
    author: "ayanami",
 )]
 impl Plugin for GeminiTranslate {
@@ -139,6 +145,22 @@ impl Plugin for GeminiTranslate {
       }
 
       if let Ok(act) = add_message_action(
+         Hook::ActionCopy.into(),
+         &MessageAction {
+            row:         UiChoice {
+               label:  "Скопировать перевод".to_owned(),
+               icon:   Some(Icon::Mana("Id".to_owned())),
+               danger: false,
+            },
+            priority:    1,
+            conditional: true,
+            children:    vec![],
+         },
+      ) {
+         actions.push(act);
+      }
+
+      if let Ok(act) = add_message_action(
          Hook::ActionClear.into(),
          &MessageAction {
             row:         UiChoice {
@@ -146,7 +168,7 @@ impl Plugin for GeminiTranslate {
                icon:   Some(Icon::Mana("Trash".to_owned())),
                danger: true,
             },
-            priority:    1,
+            priority:    2,
             conditional: true,
             children:    vec![],
          },
@@ -194,6 +216,9 @@ impl Plugin for GeminiTranslate {
          state.send_hook = Some(send_hook);
          state.header_mount = header_mount;
       });
+
+      // Quietly check GitHub Releases for a newer version after startup.
+      defer(Hook::DeferredUpdateCheck.into(), 0);
 
       log_write(
          Level::Info,
@@ -256,13 +281,27 @@ impl Plugin for GeminiTranslate {
    }
 
    async fn deferred(tag: Hook, id: u64) {
-      if !matches!(tag, Hook::DeferredOutgoing) {
-         return;
+      match tag {
+         Hook::DeferredOutgoing => {
+            if let Some(pending) = STATE.with_borrow_mut(|s| s.pending_outgoing.remove(&id)) {
+               process_deferred_outgoing(pending).await;
+            }
+         },
+         Hook::DeferredUpdateCheck => {
+            if let Ok(Some(upd)) = check_for_plugin_update(false).await {
+               notify(
+                  "Gemini Translate",
+                  Some(&format!(
+                     "Доступно обновление {} — открой панель, чтобы скопировать ссылку",
+                     upd.tag
+                  )),
+                  false,
+               );
+               refresh_dashboard_status();
+            }
+         },
+         _ => {},
       }
-      let Some(pending) = STATE.with_borrow_mut(|s| s.pending_outgoing.remove(&id)) else {
-         return;
-      };
-      process_deferred_outgoing(pending).await;
    }
 
    fn action_visible(tag: Hook, message: &Message) -> bool {
@@ -271,6 +310,9 @@ impl Plugin for GeminiTranslate {
             let record = message_to_record(message);
             !extract_message_text(&record).text.is_empty()
          },
+         Hook::ActionCopy => message
+            .id()
+            .is_some_and(|id| STATE.with_borrow(|s| s.raw_translation_for(id).is_some())),
          Hook::ActionClear => message
             .id()
             .is_some_and(|id| STATE.with_borrow(|s| s.has_note(id))),
@@ -283,6 +325,12 @@ impl Plugin for GeminiTranslate {
          return;
       };
       match tag {
+         Hook::ActionCopy => {
+            if let Some(raw) = STATE.with_borrow(|s| s.raw_translation_for(id)) {
+               copy(&raw);
+               toast("Перевод скопирован");
+            }
+         },
          Hook::ActionClear => {
             STATE.with_borrow_mut(|s| {
                s.remove_note(id);
@@ -427,6 +475,10 @@ impl Plugin for GeminiTranslate {
             handle_clear_cache();
             refresh_dashboard_status();
          },
+         (Hook::BtnUpdatePlugin, UiEvent::Press) => {
+            handle_update_button().await;
+            refresh_dashboard_status();
+         },
          _ => {},
       }
    }
@@ -550,7 +602,7 @@ async fn translate_message_record(
    let options = load_current_options();
    if !quiet {
       STATE.with_borrow_mut(|s| {
-         s.set_note(record.id, "✦ Перевожу…".to_owned(), NoteTone::Loading);
+         s.set_note(record.id, "✦ Перевожу…".to_owned(), None, NoteTone::Loading);
       });
    }
 
@@ -586,7 +638,12 @@ async fn translate_message_record(
          }
          let rendered = format_inline_note(&res, options.show_model_tag);
          STATE.with_borrow_mut(|s| {
-            s.set_note(record.id, rendered, NoteTone::Normal);
+            s.set_note(
+               record.id,
+               rendered,
+               Some(res.translated.clone()),
+               NoteTone::Normal,
+            );
          });
       },
       Err(err) => {
@@ -597,7 +654,12 @@ async fn translate_message_record(
             );
          } else {
             STATE.with_borrow_mut(|s| {
-               s.set_note(record.id, format!("Ошибка перевода: {err}"), NoteTone::Error);
+               s.set_note(
+                  record.id,
+                  format!("Ошибка перевода: {err}"),
+                  None,
+                  NoteTone::Error,
+               );
             });
          }
       },
@@ -772,6 +834,44 @@ fn handle_clear_cache() {
    let msg = "● Кэш сессии и переводы очищены";
    set_dashboard_feedback(msg, Some(COLOR_OK));
    toast(msg);
+}
+
+async fn handle_update_button() {
+   if let Some(upd) = STATE.with_borrow(|s| s.update_available.clone()) {
+      copy(&upd.wasm_url);
+      let msg = format!(
+         "● Ссылка на {} скопирована! Вставь в Sunbird → From a URL",
+         upd.tag
+      );
+      set_dashboard_feedback(&msg, Some(COLOR_OK));
+      toast(&msg);
+      return;
+   }
+
+   set_update_busy(true);
+   set_dashboard_feedback("✦ Проверяю обновления на GitHub…", Some(COLOR_LOADING));
+   let res = check_for_plugin_update(true).await;
+   set_update_busy(false);
+   match res {
+      Ok(Some(upd)) => {
+         let msg = format!(
+            "● Найдена {} — нажми кнопку выше, чтобы скопировать ссылку",
+            upd.tag
+         );
+         set_dashboard_feedback(&msg, Some(COLOR_LOADING));
+         toast(&msg);
+      },
+      Ok(None) => {
+         let msg = format!("● Установлена последняя версия v{}", env!("CARGO_PKG_VERSION"));
+         set_dashboard_feedback(&msg, Some(COLOR_OK));
+         toast(&msg);
+      },
+      Err(err) => {
+         let msg = format!("● Не удалось проверить обновления: {err}");
+         set_dashboard_feedback(&msg, Some(COLOR_ERR));
+         toast(&msg);
+      },
+   }
 }
 
 fn format_meta_badge(res: &TranslationResult) -> String {

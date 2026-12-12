@@ -1,4 +1,4 @@
-# Gemini Translate (`v2.2.0` · Rust WASM for Discord Phoenix)
+# Gemini Translate (`v2.3.0` · Rust WASM for Discord Phoenix)
 
 ![Gemini Translate](assets/banner.png)
 
@@ -25,11 +25,12 @@ Strictly tuned for **RU ↔ EN**:
 
 ## Features
 
-- **Native iOS-First UI (`ui::open_page`):**
+- **Native iOS-First UI (`ui::open_page`) & In-Plugin Update Checker:**
   - Retina chat header icon (`assets/icon-header.png`) & full-screen native Discord Phoenix page with frosted-glass hero banner (`assets/banner.png`), color-coded live status badge, dark rounded status card, native grouped settings cards, symmetric 2×2 action grid with verified Discord Mana icons, and live colored feedback strip.
+  - Built-in GitHub Releases update checker (runs quietly at startup + on demand) with a one-tap **Copy Update Link (`From a URL`)** button for iOS.
   - Zero language clutter: incoming is hardcoded to **Russian**, outgoing is hardcoded to **English**.
 - **Incoming Translation (→ Russian):**
-  - **Перевести (RU ↔ EN)** and conditional **Убрать перевод** message actions with native Mana icons.
+  - **Перевести (RU ↔ EN)**, conditional **Скопировать перевод** (clean text without metadata), and conditional **Убрать перевод** message actions with native Mana icons.
   - Inline rendering below messages (`MessageContentMarkup` / `MessageContent`) with Blurple loading indicator (`✦ Перевожу…`), error highlighting, and optional compact model & latency tag.
   - **Smart Two-Way:** manually translating a Russian message automatically translates it to English.
   - Auto-translate incoming messages and **edits** per channel (always skips bots and already-Russian messages), including **embeds** and **forwarded snapshots**.

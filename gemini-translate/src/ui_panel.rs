@@ -75,16 +75,21 @@ fn build_model_select_spec(options: &PluginOptions) -> Select {
 fn build_status_badge(options: &PluginOptions) -> (String, u32) {
    let keys = parse_api_keys(&options.api_key, &options.extra_api_keys);
    if keys.is_empty() {
-      (
+      return (
          "● Нужен Gemini API Key в настройках плагина".to_owned(),
          COLOR_WARN,
-      )
-   } else {
-      (
-         "● Готов  ·  Входящие → RU  ·  Исходящие → EN".to_owned(),
-         COLOR_OK,
-      )
+      );
    }
+   if let Some(upd) = STATE.with_borrow(|s| s.update_available.clone()) {
+      return (
+         format!("● Доступно обновление {}  ·  Входящие → RU  ·  Исходящие → EN", upd.tag),
+         COLOR_LOADING,
+      );
+   }
+   (
+      "● Готов  ·  Входящие → RU  ·  Исходящие → EN".to_owned(),
+      COLOR_OK,
+   )
 }
 
 #[must_use]
@@ -189,6 +194,35 @@ fn make_speed_button_component(busy: bool) -> Component {
       active:   true,
       disabled: busy,
    })
+}
+
+fn make_update_button_component(busy: bool) -> Component {
+   if busy {
+      return Component::Button(Button {
+         label:    "Проверяю обновления…".to_owned(),
+         icon:     Some(Icon::Mana("PuzzlePieceRetry".to_owned())),
+         style:    ButtonStyle::Secondary,
+         active:   false,
+         disabled: true,
+      });
+   }
+   if let Some(upd) = STATE.with_borrow(|s| s.update_available.clone()) {
+      Component::Button(Button {
+         label:    format!("Скопировать ссылку на {} (From a URL)", upd.tag),
+         icon:     Some(Icon::Mana("PuzzlePieceRetry".to_owned())),
+         style:    ButtonStyle::Primary,
+         active:   false,
+         disabled: false,
+      })
+   } else {
+      Component::Button(Button {
+         label:    "Проверить обновления".to_owned(),
+         icon:     Some(Icon::Mana("PuzzlePieceRetry".to_owned())),
+         style:    ButtonStyle::Ghost,
+         active:   false,
+         disabled: false,
+      })
+   }
 }
 
 fn default_footer_caption() -> String {
@@ -378,7 +412,17 @@ pub fn open_dashboard_page(channel_override: Option<u64>) {
       root.insert(&grid, None);
    }
 
-   // 7. Live inline feedback strip (shows colored results for Refresh / Speed Test / Reset / Clear).
+   // 7. Adaptive update / one-tap copy update URL button.
+   let update_btn = Node::create(
+      Hook::BtnUpdatePlugin.into(),
+      &make_update_button_component(false),
+   )
+   .ok();
+   if let Some(btn) = &update_btn {
+      root.insert(btn, None);
+   }
+
+   // 8. Live inline feedback strip (shows colored results for Refresh / Speed Test / Reset / Clear / Updates).
    let Ok(feedback_node) = Node::create(
       Hook::DashboardFeedback.into(),
       &Component::Text(Text {
@@ -405,6 +449,7 @@ pub fn open_dashboard_page(channel_override: Option<u64>) {
                model_select,
                refresh_btn,
                speed_btn,
+               update_btn,
             });
          });
       },
@@ -420,6 +465,7 @@ pub fn refresh_dashboard_status() {
    let (badge_text, badge_color) = build_status_badge(&options);
    let summary = build_status_summary(&options, channel_id);
    let select_spec = build_model_select_spec(&options);
+   let update_comp = make_update_button_component(false);
 
    STATE.with_borrow(|state| {
       if let Some(dash) = &state.dashboard {
@@ -446,6 +492,9 @@ pub fn refresh_dashboard_status() {
          }
          if let Some(sel) = &dash.model_select {
             let _ = sel.update_select(&select_spec);
+         }
+         if let Some(btn) = &dash.update_btn {
+            let _ = btn.update(&update_comp);
          }
       }
    });
@@ -479,6 +528,15 @@ pub fn set_speed_busy(busy: bool) {
    STATE.with_borrow(|state| {
       if let Some(btn) = state.dashboard.as_ref().and_then(|d| d.speed_btn.as_ref()) {
          let _ = btn.update(&make_speed_button_component(busy));
+      }
+   });
+}
+
+pub fn set_update_busy(busy: bool) {
+   let comp = make_update_button_component(busy);
+   STATE.with_borrow(|state| {
+      if let Some(btn) = state.dashboard.as_ref().and_then(|d| d.update_btn.as_ref()) {
+         let _ = btn.update(&comp);
       }
    });
 }

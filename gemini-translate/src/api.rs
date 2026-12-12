@@ -2,14 +2,14 @@
 
 use gemini_translate_core::{
    INCOMING_LANG, OUTGOING_LANG, build_generate_content_body, build_generate_content_url,
-   build_models_url,
+   build_models_url, build_release_wasm_url,
    cache::CachedTranslation,
-   classify_gemini_error, extract_gemini_response_text,
+   classify_gemini_error, extract_gemini_response_text, is_newer_version,
    models::{
       ModelInfo, ThinkingConfig, apply_preferred_model, build_thinking_config,
       filter_raw_gemini_models, parse_api_keys,
    },
-   parse_models_page,
+   parse_latest_release_tag, parse_models_page,
    prompt::{
       SinglePromptInput, TranslationDirection, build_glossary_rules,
       build_single_translation_prompt, build_translation_cache_key,
@@ -20,7 +20,7 @@ use gemini_translate_core::{
 
 use crate::{
    settings::PluginOptions,
-   state::STATE,
+   state::{STATE, UpdateInfo},
    sunbird::plugin::{
       host::now,
       http::{Method, Request as HttpRequest, fetch},
@@ -28,6 +28,9 @@ use crate::{
    },
 };
 
+const REPO_SLUG: &str = "ayanamisuicide/23";
+const LATEST_RELEASE_URL: &str = "https://api.github.com/repos/ayanamisuicide/23/releases/latest";
+const UPDATE_CHECK_INTERVAL_MS: u64 = 6 * 60 * 60 * 1000;
 const MODELS_CACHE_TTL_MS: u64 = 6 * 60 * 60 * 1000;
 const MAX_MODEL_PAGES: usize = 10;
 const RATE_LIMIT_COOLDOWN_MS: u64 = 65_000;
@@ -466,4 +469,67 @@ pub fn active_top_model_label(options: &PluginOptions) -> String {
          .first()
          .map_or_else(|| "none".to_owned(), |m| m.short_id.clone())
    })
+}
+
+/// Checks GitHub Releases for a newer version of `gemini-translate`.
+/// Returns `Ok(Some(UpdateInfo))` when a newer version exists, or `Ok(None)` when up to date.
+pub async fn check_for_plugin_update(force: bool) -> Result<Option<UpdateInfo>, String> {
+   let now_ms = now();
+   if !force {
+      let cached = STATE.with_borrow(|s| {
+         if s.last_update_check_ms > 0
+            && now_ms.saturating_sub(s.last_update_check_ms) < UPDATE_CHECK_INTERVAL_MS
+         {
+            Some(s.update_available.clone())
+         } else {
+            None
+         }
+      });
+      if let Some(existing) = cached {
+         return Ok(existing);
+      }
+   }
+
+   let resp = fetch(HttpRequest {
+      method:  Method::Get,
+      url:     LATEST_RELEASE_URL.to_owned(),
+      headers: vec![
+         (
+            "Accept".to_owned(),
+            "application/vnd.github+json".to_owned(),
+         ),
+         (
+            "User-Agent".to_owned(),
+            format!("gemini-translate/{}", env!("CARGO_PKG_VERSION")),
+         ),
+      ],
+      body:    None,
+   })
+   .await
+   .map_err(|e| format!("Ошибка сети: {e:?}"))?;
+
+   if resp.status < 200 || resp.status >= 300 {
+      return Err(format!("GitHub API HTTP {}", resp.status));
+   }
+
+   let body = String::from_utf8_lossy(&resp.body);
+   let Some(tag) = parse_latest_release_tag(&body) else {
+      return Err("Не удалось прочитать версию релиза.".to_owned());
+   };
+
+   let update = if is_newer_version(env!("CARGO_PKG_VERSION"), &tag) {
+      Some(UpdateInfo {
+         wasm_url: build_release_wasm_url(REPO_SLUG, &tag),
+         tag,
+      })
+   } else {
+      None
+   };
+
+   STATE.with_borrow_mut(|state| {
+      state.last_update_check_ms = now_ms;
+      state.update_available = update.clone();
+   });
+
+   Ok(update)
 }

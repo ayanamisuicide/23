@@ -296,6 +296,49 @@ pub fn deserialize_models_cache(raw: &str) -> Vec<ModelInfo> {
    filter_raw_gemini_models(&raw_models)
 }
 
+/// Parses a semver triplet like `"2.3.0"` or `"v2.3.0-beta"`.
+#[must_use]
+pub fn parse_semver(raw: &str) -> Option<(u64, u64, u64)> {
+   let trimmed = raw.trim().trim_start_matches(['v', 'V']);
+   let core = trimmed.split(['-', '+']).next()?;
+   let mut parts = core.split('.');
+   let major = parts.next()?.parse::<u64>().ok()?;
+   let minor = parts.next().unwrap_or("0").parse::<u64>().ok()?;
+   let patch = parts.next().unwrap_or("0").parse::<u64>().ok()?;
+   Some((major, minor, patch))
+}
+
+/// Returns true when `latest` is strictly newer than `current`.
+#[must_use]
+pub fn is_newer_version(current: &str, latest: &str) -> bool {
+   match (parse_semver(current), parse_semver(latest)) {
+      (Some(cur), Some(lat)) => lat > cur,
+      _ => false,
+   }
+}
+
+/// Extracts `tag_name` from a GitHub Releases `/releases/latest` JSON payload.
+#[must_use]
+pub fn parse_latest_release_tag(body: &str) -> Option<String> {
+   let root = parse_json(body)?;
+   let tag = root.get("tag_name")?.as_str()?.trim();
+   if tag.is_empty() {
+      None
+   } else {
+      Some(tag.to_owned())
+   }
+}
+
+/// Builds a Sunbird iOS `From a URL`-compatible raw GitHub link pinned to a release tag.
+#[must_use]
+pub fn build_release_wasm_url(owner_repo: &str, tag: &str) -> String {
+   format!(
+      "https://raw.githubusercontent.com/{}/{}/dist/gemini-translate.wasm",
+      owner_repo.trim_matches('/'),
+      tag.trim()
+   )
+}
+
 #[cfg(test)]
 mod tests {
    use super::*;
@@ -348,6 +391,21 @@ mod tests {
             .and_then(|t| t.get("thinkingBudget"))
             .and_then(JsonValue::as_u64),
          Some(0)
+      );
+   }
+
+   #[test]
+   fn compares_semver_and_parses_github_release() {
+      assert!(is_newer_version("2.2.0", "v2.3.0"));
+      assert!(is_newer_version("2.2.0", "v3.0.0"));
+      assert!(!is_newer_version("2.3.0", "v2.3.0"));
+      assert!(!is_newer_version("2.3.0", "v2.2.9"));
+
+      let tag = parse_latest_release_tag(r#"{"tag_name":"v2.3.0","name":"v2.3.0"}"#);
+      assert_eq!(tag.as_deref(), Some("v2.3.0"));
+      assert_eq!(
+         build_release_wasm_url("ayanamisuicide/23", "v2.3.0"),
+         "https://raw.githubusercontent.com/ayanamisuicide/23/v2.3.0/dist/gemini-translate.wasm"
       );
    }
 }
