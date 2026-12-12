@@ -1,8 +1,8 @@
-//! Lean async Gemini API client: key pool rotation, automatic model ranking/pinning,
-//! always-on fast thinkingConfig with fallback, and RAM-only cache/cooldowns.
+//! Lean async Gemini API client strictly tuned for RU (incoming) ↔ EN (outgoing).
 
 use gemini_translate_core::{
-   build_generate_content_body, build_generate_content_url, build_models_url,
+   INCOMING_LANG, OUTGOING_LANG, build_generate_content_body, build_generate_content_url,
+   build_models_url,
    cache::CachedTranslation,
    classify_gemini_error, extract_gemini_response_text,
    models::{
@@ -15,7 +15,7 @@ use gemini_translate_core::{
       build_single_translation_prompt, build_translation_cache_key,
    },
    quota::{get_key_fingerprint, make_key_cooldown_key, make_scoped_cooldown_key},
-   text_guard::{is_already_in_target_script, protect_discord_tokens, restore_discord_tokens},
+   text_guard::{is_russian, protect_discord_tokens, restore_discord_tokens},
 };
 
 use crate::{
@@ -38,11 +38,10 @@ const SPEED_TEST_SAMPLE: &str = "Hello! Everything works smoothly and fast.";
 
 #[derive(Debug, Clone)]
 pub struct TranslationResult {
-   pub translated:  String,
-   pub used_model:  String,
-   pub target_lang: String,
-   pub latency_ms:  u64,
-   pub cached:      bool,
+   pub translated: String,
+   pub used_model: String,
+   pub latency_ms: u64,
+   pub cached:     bool,
 }
 
 #[derive(Debug, Clone)]
@@ -59,17 +58,17 @@ pub async fn fetch_and_filter_models(
 ) -> Result<Vec<ModelInfo>, String> {
    let keys = parse_api_keys(&options.api_key, &options.extra_api_keys);
    if keys.is_empty() {
-      return Err("Gemini API Key is not set in plugin settings.".to_owned());
+      return Err("Gemini API Key не задан в настройках плагина.".to_owned());
    }
 
-   let mut last_err = String::from("Failed to fetch Gemini models.");
+   let mut last_err = String::from("Не удалось загрузить модели Gemini.");
 
    for api_key in &keys {
       match fetch_models_with_key(&options.api_base_url, api_key).await {
          Ok(raw_models) => {
             let ranked = filter_raw_gemini_models(&raw_models);
             if ranked.is_empty() {
-               last_err = "No suitable Gemini text models returned.".to_owned();
+               last_err = "API не вернул текстовых моделей Gemini.".to_owned();
                continue;
             }
             STATE.with_borrow_mut(|state| {
@@ -80,7 +79,6 @@ pub async fn fetch_and_filter_models(
                state.models_updated_ms = now();
                state.persist_models();
             });
-            // Dynamically refresh the Settings model Select picker with fresh models.
             PluginOptions::define_with_models(&ranked);
             return Ok(ranked);
          },
@@ -117,7 +115,7 @@ async fn fetch_models_with_key(
       }
 
       let Some((page, next)) = parse_models_page(&body) else {
-         return Err("Invalid JSON in Gemini /models response.".to_owned());
+         return Err("Некорректный JSON в ответе /models.".to_owned());
       };
       raw_models.extend(page);
       match next {
@@ -132,7 +130,7 @@ async fn fetch_models_with_key(
 async fn get_available_attempts(options: &PluginOptions) -> Result<Vec<ModelAttempt>, String> {
    let keys = parse_api_keys(&options.api_key, &options.extra_api_keys);
    if keys.is_empty() {
-      return Err("Gemini API Key is not set in plugin settings.".to_owned());
+      return Err("Gemini API Key не задан в настройках плагина.".to_owned());
    }
 
    let (mut pool, updated_ms) = STATE.with_borrow(|s| (s.models.clone(), s.models_updated_ms));
@@ -151,7 +149,7 @@ async fn get_available_attempts(options: &PluginOptions) -> Result<Vec<ModelAtte
    }
 
    if pool.is_empty() {
-      return Err("No suitable Gemini models available.".to_owned());
+      return Err("Нет доступных моделей Gemini.".to_owned());
    }
 
    let ordered = apply_preferred_model(&pool, &options.preferred_model);
@@ -180,7 +178,6 @@ async fn get_available_attempts(options: &PluginOptions) -> Result<Vec<ModelAtte
       let mut eligible = Vec::new();
       let mut ready = Vec::new();
 
-      // Priority: pinned > Flash > Lite > Pro > Gemma; rotate keys before downgrading model.
       for model in &ordered {
          for (api_key, key_fp) in &candidate_keys {
             if state.cooldowns.is_exhausted(key_fp, &model.short_id) {
@@ -202,8 +199,7 @@ async fn get_available_attempts(options: &PluginOptions) -> Result<Vec<ModelAtte
 
       if eligible.is_empty() {
          return Err(
-            "All models exhausted for this session. Use Reset Cooldowns in Control Panel."
-               .to_owned(),
+            "Все модели исчерпаны в этой сессии. Нажми «Сбросить кулдауны» в панели.".to_owned(),
          );
       }
 
@@ -223,7 +219,6 @@ fn resolve_thinking(short_id: &str) -> Option<ThinkingConfig> {
       if let Some(pref) = state.thinking_prefs.get(short_id) {
          return *pref;
       }
-      // Fast mode is always enabled for snappy chat translation.
       build_thinking_config(short_id, true)
    })
 }
@@ -275,7 +270,7 @@ async fn call_generate_content(
             });
             return Ok((text, latency));
          }
-         return Err("Gemini returned an empty response.".to_owned());
+         return Err("Gemini вернул пустой ответ.".to_owned());
       }
 
       let err = classify_gemini_error(resp.status, &resp_text);
@@ -338,52 +333,38 @@ async fn call_generate_content(
       return Err(err.detail);
    }
 
-   Err("Failed after thinkingConfig fallbacks.".to_owned())
+   Err("Ошибка после фолбэка thinkingConfig.".to_owned())
 }
 
 pub async fn translate_text(
    text: &str,
    options: &PluginOptions,
-   explicit_target_lang: Option<&str>,
-   disable_two_way: bool,
+   direction: TranslationDirection,
+   allow_two_way: bool,
    context_lines: &[String],
    reply_context: Option<&str>,
-   mode: TranslationDirection,
    bypass_cache: bool,
 ) -> Result<TranslationResult, String> {
    let trimmed = text.trim();
    if trimmed.is_empty() {
-      return Err("Nothing to translate.".to_owned());
+      return Err("Нечего переводить.".to_owned());
    }
 
    let protected = protect_discord_tokens(trimmed);
    if !protected.has_translatable {
-      return Err("No translatable text found.".to_owned());
+      return Err("Нет переводимого текста.".to_owned());
    }
 
-   let base_target = explicit_target_lang
-      .map(str::trim)
-      .filter(|s| !s.is_empty())
-      .unwrap_or_else(|| {
-         if options.target_lang.trim().is_empty() {
-            "Russian"
+   // Ironclad rule: incoming -> Russian (or English on manual smart two-way), outgoing -> English.
+   let target_lang = match direction {
+      TranslationDirection::Outgoing => OUTGOING_LANG,
+      TranslationDirection::Incoming => {
+         if allow_two_way && options.smart_two_way && is_russian(trimmed) {
+            OUTGOING_LANG
          } else {
-            options.target_lang.trim()
+            INCOMING_LANG
          }
-      });
-
-   let target_lang = if !disable_two_way
-      && options.smart_two_way
-      && is_already_in_target_script(trimmed, base_target)
-   {
-      let sec = options.secondary_lang.trim();
-      if sec.is_empty() || sec.eq_ignore_ascii_case(base_target) {
-         base_target
-      } else {
-         sec
-      }
-   } else {
-      base_target
+      },
    };
 
    let glossary_block = build_glossary_rules(&options.glossary, trimmed);
@@ -403,7 +384,7 @@ pub async fn translate_text(
       } else {
          None
       },
-      mode,
+      mode:             direction,
    });
 
    let cache_key = build_translation_cache_key(
@@ -416,16 +397,15 @@ pub async fn translate_text(
 
    if !bypass_cache && let Some(hit) = STATE.with_borrow_mut(|s| s.cache.get(&cache_key)) {
       return Ok(TranslationResult {
-         translated:  hit.translated,
-         used_model:  hit.used_model,
-         target_lang: hit.target_lang,
-         latency_ms:  0,
-         cached:      true,
+         translated: hit.translated,
+         used_model: hit.used_model,
+         latency_ms: 0,
+         cached:     true,
       });
    }
 
    let attempts = get_available_attempts(options).await?;
-   let mut last_error = String::from("All Gemini models failed.");
+   let mut last_error = String::from("Все модели Gemini недоступны.");
 
    for attempt in &attempts {
       match call_generate_content(options, attempt, &built.prompt).await {
@@ -433,7 +413,7 @@ pub async fn translate_text(
             let restored = restore_discord_tokens(&raw_translated, &protected.tokens);
             let final_text = restored.trim().to_owned();
             if final_text.is_empty() {
-               last_error = "Empty translation returned.".to_owned();
+               last_error = "Пустой перевод.".to_owned();
                continue;
             }
             STATE.with_borrow_mut(|state| {
@@ -447,11 +427,10 @@ pub async fn translate_text(
                );
             });
             return Ok(TranslationResult {
-               translated:  final_text,
-               used_model:  attempt.model.short_id.clone(),
-               target_lang: target_lang.to_owned(),
+               translated: final_text,
+               used_model: attempt.model.short_id.clone(),
                latency_ms,
-               cached:      false,
+               cached:     false,
             });
          },
          Err(detail) => {
@@ -464,19 +443,13 @@ pub async fn translate_text(
 }
 
 pub async fn run_speed_test(options: &PluginOptions) -> Result<TranslationResult, String> {
-   let target = if options.target_lang.trim().is_empty() {
-      "Russian"
-   } else {
-      options.target_lang.trim()
-   };
    translate_text(
       SPEED_TEST_SAMPLE,
       options,
-      Some(target),
-      true,
+      TranslationDirection::Incoming,
+      false,
       &[],
       None,
-      TranslationDirection::Incoming,
       true,
    )
    .await
@@ -486,7 +459,7 @@ pub async fn run_speed_test(options: &PluginOptions) -> Result<TranslationResult
 pub fn active_top_model_label(options: &PluginOptions) -> String {
    STATE.with_borrow(|state| {
       if state.models.is_empty() {
-         return "auto (not loaded yet)".to_owned();
+         return "auto (загрузится при первом переводе)".to_owned();
       }
       let ordered = apply_preferred_model(&state.models, &options.preferred_model);
       ordered

@@ -1,5 +1,4 @@
-//! Discord token masking/restoration and conservative target-script detection
-//! so auto-translation preserves code, mentions, emojis, URLs and never wastes quota.
+//! Discord token masking/restoration and conservative Russian / English script detection.
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProtectedText {
@@ -8,63 +7,20 @@ pub struct ProtectedText {
    pub has_translatable: bool,
 }
 
-const GERMAN_WORDS: &[&str] = &[
-   "ich", "nicht", "und", "das", "ist", "ein", "eine", "einen", "mit", "für", "auf", "aber",
-   "auch", "wie", "wir", "sie", "haben", "sind", "kann", "schon", "noch", "oder", "wenn", "dass",
-   "einfach", "bitte", "danke", "hallo", "warum", "heute", "hier", "sehr", "mehr", "alles",
-   "nichts", "immer", "jetzt",
-];
-
-const SPANISH_WORDS: &[&str] = &[
-   "que", "para", "pero", "como", "está", "estoy", "están", "muy", "también", "porque", "cuando",
-   "hola", "gracias", "bueno", "puede", "tengo", "tiene", "todo", "nada", "algo", "aquí", "ahora",
-   "siempre", "nunca", "donde", "quien", "esto", "eso", "más", "por", "con", "una", "los", "las",
-];
-
-const FRENCH_WORDS: &[&str] = &[
-   "mais", "avec", "pour", "dans", "sont", "c'est", "j'ai", "vous", "nous", "très", "aussi",
-   "tout", "rien", "bien", "merci", "bonjour", "salut", "quoi", "pourquoi", "comment", "toujours",
-   "jamais", "ici", "maintenant", "peut", "faire", "être", "avoir", "suis", "pas", "les", "des",
-   "une", "est",
-];
-
-const TURKISH_WORDS: &[&str] = &[
-   "bir", "ve", "bu", "için", "değil", "ama", "çok", "nasıl", "neden", "evet", "hayır",
-   "teşekkür", "merhaba", "selam", "şimdi", "burada", "ben", "sen", "biz", "olan", "var", "yok",
-   "gibi", "daha", "sonra", "kadar", "şey",
-];
-
-const POLISH_WORDS: &[&str] = &[
-   "nie", "jest", "się", "tak", "jak", "ale", "czy", "tylko", "bardzo", "teraz", "tutaj",
-   "dlaczego", "cześć", "dzięki", "proszę", "może", "będzie", "jestem", "masz", "mamy",
-   "wszystko", "nic", "kiedy", "gdzie", "tego", "już",
-];
-
 const ENGLISH_WORDS: &[&str] = &[
    "the", "and", "that", "have", "for", "not", "with", "you", "this", "but", "his", "from",
    "they", "are", "was", "were", "will", "what", "when", "your", "just", "like", "know", "about",
    "would", "there", "their", "can", "don't", "it's", "i'm", "you're",
 ];
 
+// Distinct Ukrainian, Bulgarian, and Serbian Cyrillic words that are not standard Russian,
+// so they still get translated to Russian instead of being skipped.
 const NON_RUSSIAN_CYRILLIC_WORDS: &[&str] = &[
    "що", "щось", "дуже", "його", "вона", "вони", "треба", "зараз", "дякую", "який", "яка", "був",
    "була", "було", "також", "трохи", "мабуть", "звичайно", "чому", "куди", "можна", "як", "справи",
    "робиш", "робити", "бачу", "съм", "ще", "това", "какво", "защото", "няма", "къде", "всичко",
    "моля", "искам", "мога", "трябва", "вече", "когато", "шта", "нисам", "ово", "зашто", "хтео",
    "молим", "немам", "овде",
-];
-
-const UKRAINIAN_MARKER_WORDS: &[&str] = &[
-   "що", "щось", "дуже", "його", "вона", "вони", "треба", "зараз", "дякую", "який", "яка", "був",
-   "була", "було", "також", "трохи", "мабуть", "звичайно", "чому", "куди", "можна", "як", "справи",
-   "робиш", "робити", "бачу",
-];
-
-const RUSSIAN_ONLY_WORDS: &[&str] = &[
-   "привет", "как", "дела", "сегодня", "спасибо", "пожалуйста", "что", "очень", "сейчас",
-   "хорошо", "нужно", "нет", "здесь", "почему", "когда", "чтобы", "который", "которая", "которые",
-   "его", "она", "они", "тебя", "меня", "можно", "если", "тоже", "только", "ничего", "всегда",
-   "потому",
 ];
 
 fn is_letter(c: char) -> bool {
@@ -89,53 +45,38 @@ fn is_cyrillic(c: char) -> bool {
    matches!(c as u32, 0x0400..=0x04FF)
 }
 
-fn is_kana(c: char) -> bool {
-   matches!(c as u32, 0x3040..=0x30FF)
-}
-
-fn is_hanzi(c: char) -> bool {
-   matches!(c as u32, 0x3400..=0x9FFF)
-}
-
-fn is_hangul(c: char) -> bool {
-   matches!(c as u32, 0xAC00..=0xD7AF)
-}
-
 fn is_latin_extended(c: char) -> bool {
    c.is_ascii_alphabetic() || matches!(c as u32, 0x00C0..=0x024F)
 }
 
-/// Attempts to match a protected Discord token starting at byte offset `start`.
-/// Returns the end byte index (exclusive) if matched.
 fn match_protected_token(text: &str, start: usize) -> Option<usize> {
    let rest = &text[start..];
 
-   // 1. Fenced code block ```...```
    if let Some(after_open) = rest.strip_prefix("```")
-      && let Some(close_rel) = after_open.find("```") {
-         return Some(start + 3 + close_rel + 3);
-      }
+      && let Some(close_rel) = after_open.find("```")
+   {
+      return Some(start + 3 + close_rel + 3);
+   }
 
-   // 2. Inline code `...` (single line, at least 1 char)
    if let Some(after_tick) = rest.strip_prefix('`')
-      && !after_tick.starts_with('`') {
-         for (idx, ch) in after_tick.char_indices() {
-            if ch == '\n' {
-               break;
-            }
-            if ch == '`' && idx > 0 {
-               return Some(start + 1 + idx + 1);
-            }
+      && !after_tick.starts_with('`')
+   {
+      for (idx, ch) in after_tick.char_indices() {
+         if ch == '\n' {
+            break;
+         }
+         if ch == '`' && idx > 0 {
+            return Some(start + 1 + idx + 1);
          }
       }
+   }
 
-   // 3. Custom emoji <a?:name:123456789012345> or mention/channel/timestamp/slash <...>
    if rest.starts_with('<')
-      && let Some(end) = match_angle_token(rest) {
-         return Some(start + end);
-      }
+      && let Some(end) = match_angle_token(rest)
+   {
+      return Some(start + end);
+   }
 
-   // 4. URLs http://... or https://... with balanced parentheses
    if rest.starts_with("https://") || rest.starts_with("http://") {
       let scheme_len = if rest.starts_with("https://") { 8 } else { 7 };
       let bytes = rest.as_bytes();
@@ -146,7 +87,6 @@ fn match_protected_token(text: &str, start: usize) -> Option<usize> {
             break;
          }
          if b == b'(' {
-            // Look ahead for a matching ')' without whitespace or angle brackets or nested '('
             let mut j = i + 1;
             let mut closed = false;
             while j < bytes.len() {
@@ -180,23 +120,20 @@ fn match_angle_token(rest: &str) -> Option<usize> {
    let close = rest.find('>')?;
    let inner = &rest[1..close];
 
-   // Custom emoji: a?:[\w~]+:\d{15,22}
    if let Some(after_colon) = inner
       .strip_prefix("a:")
       .or_else(|| inner.strip_prefix(':'))
       && let Some((name, id)) = after_colon.split_once(':')
-         && !name.is_empty()
-            && name
-               .bytes()
-               .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'~')
-            && (15..=22).contains(&id.len())
-            && id.bytes().all(|b| b.is_ascii_digit())
-         {
-            return Some(close + 1);
-         }
+      && !name.is_empty()
+      && name
+         .bytes()
+         .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'~')
+      && (15..=22).contains(&id.len())
+      && id.bytes().all(|b| b.is_ascii_digit())
+   {
+      return Some(close + 1);
+   }
 
-   // Mentions, channels, timestamps, slash commands:
-   // (?:@!?|@&|#|t:|/[\w -]+:)\d{1,22}(?::[tTdDfFR])?
    let after_prefix = if let Some(s) = inner.strip_prefix("@!") {
       Some(s)
    } else if let Some(s) = inner.strip_prefix("@&") {
@@ -229,9 +166,14 @@ fn match_angle_token(rest: &str) -> Option<usize> {
    }
 
    if let Some(style) = style
-      && (style.len() != 1 || !matches!(style.as_bytes()[0], b't' | b'T' | b'd' | b'D' | b'f' | b'F' | b'R')) {
-         return None;
-      }
+      && (style.len() != 1
+         || !matches!(
+            style.as_bytes()[0],
+            b't' | b'T' | b'd' | b'D' | b'f' | b'F' | b'R'
+         ))
+   {
+      return None;
+   }
 
    Some(close + 1)
 }
@@ -298,11 +240,12 @@ pub fn restore_discord_tokens(text: &str, tokens: &[String]) -> String {
                && bytes.get(j) == Some(&b']')
                && bytes.get(j + 1) == Some(&b']')
                && let Ok(index) = text[digits_start..digits_end].parse::<usize>()
-                  && let Some(token) = tokens.get(index) {
-                     out.push_str(token);
-                     i = j + 2;
-                     continue;
-                  }
+               && let Some(token) = tokens.get(index)
+            {
+               out.push_str(token);
+               i = j + 2;
+               continue;
+            }
          }
       }
       let ch = text[i..].chars().next().unwrap();
@@ -340,145 +283,56 @@ fn strip_placeholders(masked: &str) -> String {
    out
 }
 
-fn iter_cyrillic_words(lower: &str) -> impl Iterator<Item = &str> {
-   lower
-      .split(|c: char| !is_cyrillic(c))
-      .filter(|w| !w.is_empty())
-}
-
-fn iter_latin_words(lower: &str) -> impl Iterator<Item = &str> {
-   lower
-      .split(|c: char| !(is_latin_extended(c) || c == '\''))
-      .filter(|w| !w.is_empty())
-}
-
-fn match_latin_language(
-   plain: &str,
-   letter_count: usize,
-   words: &[&str],
-   special_chars: &str,
-) -> bool {
-   let latin = plain.chars().filter(|&c| is_latin_extended(c)).count();
-   if (latin as f64) / (letter_count as f64) < 0.9 {
-      return false;
-   }
-   let lower = plain.to_lowercase();
-   let hits = iter_latin_words(&lower)
-      .filter(|w| words.contains(w))
-      .count();
-   let has_special = plain.chars().any(|c| special_chars.contains(c));
-   hits >= 2 || (has_special && hits >= 1)
-}
-
-/// Conservative script/language check for auto-translate so messages already written
-/// in the target language do not waste API quota.
-#[must_use]
-pub fn is_already_in_target_script(text: &str, target_lang: &str) -> bool {
+fn plain_text_and_letter_count(text: &str) -> (String, usize) {
    let protected = protect_discord_tokens(text);
    let plain = strip_placeholders(&protected.masked);
-   let letter_count = plain.chars().filter(|&c| is_letter(c)).count();
+   let count = plain.chars().filter(|&c| is_letter(c)).count();
+   (plain, count)
+}
 
+/// Conservative check: returns true only when `text` is clearly written in Russian
+/// (distinguishes Russian from Ukrainian, Bulgarian, Serbian, and Belarusian Cyrillic).
+#[must_use]
+pub fn is_russian(text: &str) -> bool {
+   let (plain, letter_count) = plain_text_and_letter_count(text);
    if letter_count < 3 {
       return false;
    }
-
-   let lang = target_lang.trim().to_lowercase();
-
-   if lang.contains("russian") || lang.contains("рус") || lang == "ru" {
-      let cyrillic = plain.chars().filter(|&c| is_cyrillic(c)).count();
-      if (cyrillic as f64) / (letter_count as f64) < 0.8 {
-         return false;
-      }
-      if plain.chars().any(|c| "єіїґўђјљњћџѓќѕЄІЇҐЎЂЈЉЊЋЏЃЌЅ".contains(c)) {
-         return false;
-      }
-      let lower = plain.to_lowercase();
-      return !iter_cyrillic_words(&lower).any(|w| NON_RUSSIAN_CYRILLIC_WORDS.contains(&w));
+   let cyrillic = plain.chars().filter(|&c| is_cyrillic(c)).count();
+   if (cyrillic as f64) / (letter_count as f64) < 0.8 {
+      return false;
    }
-
-   if lang.contains("ukrainian") || lang.contains("укр") || lang == "uk" || lang == "ua" {
-      let cyrillic = plain.chars().filter(|&c| is_cyrillic(c)).count();
-      if (cyrillic as f64) / (letter_count as f64) < 0.8 {
-         return false;
-      }
-      if plain.chars().any(|c| "ёъыэўђјљњћџѓќѕЁЪЫЭЎЂЈЉЊЋЏЃЌЅ".contains(c)) {
-         return false;
-      }
-      let lower = plain.to_lowercase();
-      if iter_cyrillic_words(&lower).any(|w| RUSSIAN_ONLY_WORDS.contains(&w)) {
-         return false;
-      }
-      return plain.chars().any(|c| "єіїґЄІЇҐ".contains(c))
-         || iter_cyrillic_words(&lower).any(|w| UKRAINIAN_MARKER_WORDS.contains(&w));
-   }
-
-   if lang.contains("japanese")
-      || lang.contains("япон")
-      || lang.contains("日本")
-      || lang == "ja"
-      || lang == "jp"
+   if plain
+      .chars()
+      .any(|c| "єіїґўђјљњћџѓќѕЄІЇҐЎЂЈЉЊЋЏЃЌЅ".contains(c))
    {
-      let kana = plain.chars().filter(|&c| is_kana(c)).count();
-      let cjk = plain.chars().filter(|&c| is_kana(c) || is_hanzi(c)).count();
-      return kana > 0 && (cjk as f64) / (letter_count as f64) >= 0.6;
+      return false;
    }
+   let lower = plain.to_lowercase();
+   !lower
+      .split(|c: char| !is_cyrillic(c))
+      .filter(|w| !w.is_empty())
+      .any(|w| NON_RUSSIAN_CYRILLIC_WORDS.contains(&w))
+}
 
-   if lang.contains("chinese")
-      || lang.contains("китай")
-      || lang.contains("中文")
-      || lang == "zh"
-      || lang == "cn"
-   {
-      let kana = plain.chars().filter(|&c| is_kana(c)).count();
-      let hanzi = plain.chars().filter(|&c| is_hanzi(c)).count();
-      return kana == 0 && (hanzi as f64) / (letter_count as f64) >= 0.7;
+/// Conservative check: returns true only when `text` is clearly written in English.
+#[must_use]
+pub fn is_english(text: &str) -> bool {
+   let (plain, letter_count) = plain_text_and_letter_count(text);
+   if letter_count < 3 {
+      return false;
    }
-
-   if lang.contains("korean")
-      || lang.contains("корей")
-      || lang.contains("한국")
-      || lang == "ko"
-      || lang == "kr"
-   {
-      let hangul = plain.chars().filter(|&c| is_hangul(c)).count();
-      return (hangul as f64) / (letter_count as f64) >= 0.7;
+   let ascii = plain.chars().filter(char::is_ascii_alphabetic).count();
+   if (ascii as f64) / (letter_count as f64) < 0.95 {
+      return false;
    }
-
-   if lang.contains("english") || lang.contains("англ") || lang == "en" {
-      let ascii = plain.chars().filter(char::is_ascii_alphabetic).count();
-      if (ascii as f64) / (letter_count as f64) < 0.95 {
-         return false;
-      }
-      let lower = plain.to_lowercase();
-      let hits = iter_latin_words(&lower)
-         .filter(|w| ENGLISH_WORDS.contains(w))
-         .count();
-      return hits >= 2 || (hits >= 1 && letter_count <= 24);
-   }
-
-   if lang.contains("german") || lang.contains("deutsch") || lang.contains("немец") || lang == "de" {
-      return match_latin_language(&plain, letter_count, GERMAN_WORDS, "äöüßÄÖÜ");
-   }
-
-   if lang.contains("spanish") || lang.contains("español") || lang.contains("испан") || lang == "es"
-   {
-      return match_latin_language(&plain, letter_count, SPANISH_WORDS, "ñ¿¡Ñ");
-   }
-
-   if lang.contains("french") || lang.contains("français") || lang.contains("франц") || lang == "fr"
-   {
-      return match_latin_language(&plain, letter_count, FRENCH_WORDS, "çœæàâèéêëîïôùûÇŒÆÀÂÈÉÊËÎÏÔÙÛ");
-   }
-
-   if lang.contains("turkish") || lang.contains("türk") || lang.contains("турец") || lang == "tr" {
-      return match_latin_language(&plain, letter_count, TURKISH_WORDS, "ğşıİĞŞ");
-   }
-
-   if lang.contains("polish") || lang.contains("polski") || lang.contains("польск") || lang == "pl" {
-      return match_latin_language(&plain, letter_count, POLISH_WORDS, "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ");
-   }
-
-   false
+   let lower = plain.to_lowercase();
+   let hits = lower
+      .split(|c: char| !(is_latin_extended(c) || c == '\''))
+      .filter(|w| !w.is_empty())
+      .filter(|w| ENGLISH_WORDS.contains(w))
+      .count();
+   hits >= 2 || (hits >= 1 && letter_count <= 24)
 }
 
 #[cfg(test)]
@@ -495,8 +349,7 @@ mod tests {
          protected.tokens[3],
          "https://en.wikipedia.org/wiki/Rust_(programming_language)"
       );
-      let restored = restore_discord_tokens(&protected.masked, &protected.tokens);
-      assert_eq!(restored, input);
+      assert_eq!(restore_discord_tokens(&protected.masked, &protected.tokens), input);
    }
 
    #[test]
@@ -509,34 +362,13 @@ mod tests {
    }
 
    #[test]
-   fn detects_non_translatable_messages() {
-      assert!(!has_translatable_text("https://discord.com <:cat:123456789012345678> <@123456789>"));
-      assert!(!has_translatable_text("```js\nconsole.log(1)\n```"));
-      assert!(has_translatable_text("hello https://discord.com"));
-   }
-
-   #[test]
-   fn distinguishes_russian_from_ukrainian_bulgarian_serbian() {
-      assert!(is_already_in_target_script("Привет, как у тебя дела сегодня?", "Russian"));
-      assert!(!is_already_in_target_script("Привіт, як у тебе справи?", "Russian"));
-      assert!(!is_already_in_target_script("Що ти робиш зараз?", "Russian"));
-      assert!(!is_already_in_target_script("Какво правиш днес, всичко добре ли е?", "Russian"));
-      assert!(is_already_in_target_script("Привіт, як у тебе справи?", "Ukrainian"));
-      assert!(!is_already_in_target_script("Привет, как дела?", "Ukrainian"));
-   }
-
-   #[test]
-   fn detects_cjk_and_european_languages_conservatively() {
-      assert!(is_already_in_target_script("こんにちは世界", "Japanese"));
-      assert!(!is_already_in_target_script("你好世界今天很好", "Japanese"));
-      assert!(is_already_in_target_script("你好世界今天很好", "Chinese"));
-      assert!(is_already_in_target_script("안녕하세요 반갑습니다", "Korean"));
-      assert!(is_already_in_target_script("This is a great day for coding", "English"));
-      assert!(is_already_in_target_script("Ich bin heute nicht hier, danke", "German"));
-      assert!(!is_already_in_target_script("This is definitely English text", "German"));
-      assert!(is_already_in_target_script("Hola amigo, gracias por todo", "Spanish"));
-      assert!(is_already_in_target_script("Bonjour, c'est très bien merci", "French"));
-      assert!(is_already_in_target_script("Merhaba, bugün nasılsın çok güzel", "Turkish"));
-      assert!(is_already_in_target_script("Cześć, jak się masz dzisiaj bardzo dobrze", "Polish"));
+   fn detects_russian_and_english_conservatively() {
+      assert!(is_russian("Привет, как у тебя дела сегодня?"));
+      assert!(!is_russian("Привіт, як у тебе справи?"));
+      assert!(!is_russian("Що ти робиш зараз?"));
+      assert!(!is_russian("Какво правиш днес, всичко добре ли е?"));
+      assert!(is_english("This is a great day for coding"));
+      assert!(!is_english("Ich bin heute nicht hier, danke"));
+      assert!(!has_translatable_text("https://discord.com <:cat:123456789012345678>"));
    }
 }

@@ -1,5 +1,5 @@
 //! Lightweight plugin state: RAM-only LRU cache, RAM-only cooldowns, persisted channel
-//! toggles & model list, per-channel dialogue ring buffer, and deferred outgoing queue.
+//! toggles & model list, per-channel dialogue ring buffer, and live UI node handles.
 
 use std::{
    cell::RefCell,
@@ -35,26 +35,49 @@ const STORAGE_PINNED_MODEL: &str = "pinned_model_v2";
 const MAX_NOTES: usize = 500;
 const MAX_CHANNEL_HISTORY: usize = 32;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoteTone {
+   Normal,
+   Loading,
+   Error,
+}
+
 #[derive(Debug, Clone)]
 pub struct RenderedNote {
-   pub text:     String,
-   pub is_error: bool,
+   pub text: String,
+   pub tone: NoteTone,
 }
 
 #[derive(Debug, Clone)]
 pub struct PendingOutgoing {
-   pub channel_id:  u64,
-   pub text:        String,
-   pub target_lang: String,
+   pub channel_id: u64,
+   pub text:       String,
+}
+
+pub enum ToggleNode {
+   Checkbox(Node),
+   Switch(Node),
+}
+
+impl ToggleNode {
+   pub fn node(&self) -> &Node {
+      match self {
+         Self::Checkbox(n) | Self::Switch(n) => n,
+      }
+   }
 }
 
 pub struct DashboardNodes {
-   pub _dialog:         Mounted,
-   pub channel_id:      Option<u64>,
-   pub status_node:     Node,
-   pub auto_toggle:     Option<Node>,
-   pub outgoing_toggle: Option<Node>,
-   pub model_select:    Option<Node>,
+   pub _page:          Mounted,
+   pub channel_id:     Option<u64>,
+   pub badge_node:     Node,
+   pub status_node:    Node,
+   pub feedback_node:  Node,
+   pub auto_check:     Option<ToggleNode>,
+   pub outgoing_check: Option<ToggleNode>,
+   pub model_select:   Option<Node>,
+   pub refresh_btn:    Option<Node>,
+   pub speed_btn:      Option<Node>,
 }
 
 #[derive(Default)]
@@ -224,9 +247,9 @@ impl PluginState {
       )
    }
 
-   pub fn set_note(&mut self, message_id: u64, text: String, is_error: bool) {
+   pub fn set_note(&mut self, message_id: u64, text: String, tone: NoteTone) {
       self.notes.retain(|(id, _)| *id != message_id);
-      self.notes.push((message_id, RenderedNote { text, is_error }));
+      self.notes.push((message_id, RenderedNote { text, tone }));
       if self.notes.len() > MAX_NOTES {
          self.notes.remove(0);
       }

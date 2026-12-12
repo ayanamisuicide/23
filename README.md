@@ -1,6 +1,12 @@
-# Gemini Translate (`v2.1.0` · Rust WASM for Discord Phoenix)
+# Gemini Translate (`v2.2.0` · Rust WASM for Discord Phoenix)
 
-Lean, cross-platform **Sunbird** plugin for **Discord Phoenix** (Discord's native Rust client), written in pure Rust and compiled into a single WebAssembly (`.wasm`) component for **iOS, Android, Windows, macOS, and Linux**.
+![Gemini Translate](assets/banner.png)
+
+Native, cross-platform **Sunbird** plugin for **Discord Phoenix** (Discord's native Rust client), written in pure Rust and compiled into a single WebAssembly (`.wasm`) component for **iOS, Android, Windows, macOS, and Linux**.
+
+Strictly tuned for **RU ↔ EN**:
+- **Incoming messages** → always **Russian** (`RU`).
+- **Outgoing messages** → always **English** (`EN`).
 
 ---
 
@@ -19,22 +25,20 @@ Lean, cross-platform **Sunbird** plugin for **Discord Phoenix** (Discord's nativ
 
 ## Features
 
-- **Single Cross-Platform Rust WASM Component:** runs natively on iOS, Android, Windows, macOS, and Linux with zero external dependencies in `core`.
-- **Clean Native Settings & Control Panel:**
-  - Native `Select` pickers for Incoming, Secondary, and Outgoing languages + a dynamically populated Gemini model selector.
-  - Chat header button opens the **Control Panel** (`ui::open_dialog`) with per-channel auto-translate toggles, live model switcher, Refresh Models, Speed Test, Reset Cooldowns, and Clear Cache.
-  - Desktop right-click channel menu for instant Incoming / Outgoing auto-translate toggles.
-- **Incoming Translation:**
-  - **Translate (Gemini)** and conditional **Clear Translation** message actions.
-  - Inline rendering below messages (`MessageContentMarkup` / `MessageContent`) with optional model & latency tag.
-  - **Smart Two-Way:** manually translating a message already in your Incoming Language automatically translates it to Secondary Language.
-  - Auto-translate incoming messages and **edits** per channel (always skips bots in auto-translate), including **embeds** and **forwarded snapshots**.
+- **Native iOS-First UI (`ui::open_page`):**
+  - Retina chat header icon (`assets/icon-header.png`) & full-screen native Discord Phoenix page with frosted-glass hero banner (`assets/banner.png`), color-coded live status badge, dark rounded status card, native grouped settings cards, symmetric 2×2 action grid with verified Discord Mana icons, and live colored feedback strip.
+  - Zero language clutter: incoming is hardcoded to **Russian**, outgoing is hardcoded to **English**.
+- **Incoming Translation (→ Russian):**
+  - **Перевести (RU ↔ EN)** and conditional **Убрать перевод** message actions with native Mana icons.
+  - Inline rendering below messages (`MessageContentMarkup` / `MessageContent`) with Blurple loading indicator (`✦ Перевожу…`), error highlighting, and optional compact model & latency tag.
+  - **Smart Two-Way:** manually translating a Russian message automatically translates it to English.
+  - Auto-translate incoming messages and **edits** per channel (always skips bots and already-Russian messages), including **embeds** and **forwarded snapshots**.
 - **7-Message Dialogue Context + Replies:** includes recent chat messages and replied-to messages for natural slang, pronouns, and references.
-- **Cross-Platform Outgoing Translation (Works on iOS too):**
-  - Per-channel outgoing auto-translate with optional **Confirm Before Sending** preview dialog (`Send Translation / Send Original / Cancel`).
+- **Cross-Platform Outgoing Translation (→ English, works on iOS):**
+  - Per-channel outgoing auto-translate with optional confirmation sheet before sending (`Отправить перевод / Отправить оригинал / Отмена`).
   - Automatically translates edits to your own outgoing messages.
 - **Smart Gemini Engine:**
-  - API key pool rotation (`apiKey` + `extraApiKeys`), automatic model ranking (`Flash → Flash-Lite → Pro → Gemma`), always-on fast thinking config with automatic fallback, lightweight in-memory cooldowns & RAM LRU cache.
+  - API key pool rotation (`apiKey` + `extraApiKeys`), automatic model ranking (`Flash → Flash-Lite → Pro → Gemma`), always-on fast thinking config with automatic fallback, lightweight RAM-only cooldowns & 500-entry LRU cache.
   - Discord token guard (`text_guard`) preserving code blocks, inline code, custom emojis, mentions, channels, timestamps, and URLs.
   - Customizable **System Prompt**, **Glossary Rules**, and optional **Custom API Base URL**.
 
@@ -43,13 +47,16 @@ Lean, cross-platform **Sunbird** plugin for **Discord Phoenix** (Discord's nativ
 ## Workspace Architecture
 
 ```text
+├── assets/
+│   ├── banner.png             # 2x Retina frosted-glass dark hero banner (680×382)
+│   └── icon-header.png        # 2x Retina Gemini sparkle header icon (64×64)
 ├── Cargo.toml                 # Workspace & sunbird-sdk pin (opt-level = "z", LTO)
 ├── rust-toolchain.toml        # Nightly toolchain with rust-src + wasm32-unknown-unknown
 ├── .cargo/config.toml         # WASM target & build-std size optimization
 ├── core/                      # Zero-dependency pure Rust translation engine + unit tests
 │   └── src/
-│       ├── lib.rs             # Gemini API payload helpers & error classifier
-│       ├── text_guard.rs      # Discord token masking + conservative language detection
+│       ├── lib.rs             # Gemini API payload helpers, RU/EN constants & error classifier
+│       ├── text_guard.rs      # Discord token masking + RU/EN script detection
 │       ├── models.rs          # Key pool parser, model filtering/ranking/pinning, thinkingConfig
 │       ├── prompt.rs          # Glossary & dialogue-aware prompt builder
 │       ├── context.rs         # Embed/snapshot extraction & 7-message dialogue context
@@ -60,9 +67,9 @@ Lean, cross-platform **Sunbird** plugin for **Discord Phoenix** (Discord's nativ
     └── src/
         ├── lib.rs             # Plugin lifecycle, gateway, outgoing, message & channel menus
         ├── api.rs             # Async Gemini HTTP client over sunbird::plugin::http
-        ├── settings.rs        # Redesigned native Settings with language & model Select pickers
+        ├── settings.rs        # Clean Russian Sunbird settings (no language pickers)
         ├── state.rs           # RAM cache/cooldowns, dialogue ring buffer, channel toggles
-        └── ui_panel.rs        # Redesigned Control Panel dialog & chat header button
+        └── ui_panel.rs        # Native iOS-first open_page dashboard & Retina header button
 ```
 
 ---

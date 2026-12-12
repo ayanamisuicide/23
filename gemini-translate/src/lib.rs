@@ -1,5 +1,5 @@
-//! Gemini Translate v2.1.0 — Lean cross-platform Rust WASM plugin for Discord Phoenix (Sunbird).
-//! Runs natively on iOS, Android, Windows, macOS, and Linux from a single `.wasm` component.
+//! Gemini Translate v2.2.0 — Native iOS-first cross-platform Rust WASM plugin for Discord Phoenix (Sunbird).
+//! Strictly tuned for Russian (incoming) ↔ English (outgoing).
 
 mod api;
 mod settings;
@@ -13,7 +13,7 @@ use gemini_translate_core::{
    models::parse_api_keys,
    prompt::TranslationDirection,
    should_translate_outgoing,
-   text_guard::is_already_in_target_script,
+   text_guard::is_russian,
 };
 use sunbird::plugin::{
    discord_write::{Write, WriteMethod, send as discord_send},
@@ -24,7 +24,7 @@ use sunbird::plugin::{
    log::{Level, write as log_write},
    messages::hook_send,
    settings::Value as SettingValue,
-   types::Place,
+   types::{Icon, Place},
    ui::{
       Choice as UiChoice, MenuTarget, MessageAction, Piece, Rendered, add_menu_action,
       add_message_action, choose, decorate, toast,
@@ -35,12 +35,15 @@ use sunbird_sdk::{Decoration, Event};
 use crate::{
    api::{TranslationResult, fetch_and_filter_models, run_speed_test, translate_text},
    settings::{AUTO_MODEL_VALUE, BTN_OPEN_DASHBOARD, PluginOptions},
-   state::{PendingOutgoing, STATE},
+   state::{NoteTone, PendingOutgoing, STATE},
    ui_panel::{
-      load_current_options, mount_header_button, open_dashboard_dialog, refresh_dashboard_status,
+      COLOR_ERR, COLOR_LOADING, COLOR_OK, load_current_options, mount_header_button,
+      open_dashboard_page, refresh_dashboard_status, set_dashboard_feedback, set_refresh_busy,
+      set_speed_busy,
    },
 };
 
+const LOADING_COLOR_ARGB: u32 = 0xFF_8B_9B_FF;
 const ERROR_COLOR_ARGB: u32 = 0xFF_F2_3F_43;
 const DISCORD_MAX_MESSAGE_LEN: usize = 2000;
 
@@ -63,6 +66,7 @@ pub enum Hook {
    HeaderButton,
    DashboardRoot,
    DashboardStatus,
+   DashboardFeedback,
    DashboardStatic,
    ToggleAutoChannel,
    ToggleOutgoingChannel,
@@ -78,8 +82,8 @@ struct GeminiTranslate;
 #[sunbird_sdk::plugin(
    tags: Hook,
    grants: [gateway, discord_write, http, messages],
-   description: "Translate incoming and outgoing Discord messages via Gemini API with key pool rotation, 7-message dialogue context, and smart model selection.",
-   version: "2.1.0",
+   description: "Translate incoming Discord messages to Russian and outgoing messages to English via Gemini API with key pool rotation, 7-message dialogue context, and smart model selection.",
+   version: "2.2.0",
    author: "ayanami",
 )]
 impl Plugin for GeminiTranslate {
@@ -122,8 +126,8 @@ impl Plugin for GeminiTranslate {
          Hook::ActionTranslate.into(),
          &MessageAction {
             row:         UiChoice {
-               label:  "Translate (Gemini)".to_owned(),
-               icon:   None,
+               label:  "Перевести (RU ↔ EN)".to_owned(),
+               icon:   Some(Icon::Mana("MagnifyingGlass".to_owned())),
                danger: false,
             },
             priority:    0,
@@ -138,9 +142,9 @@ impl Plugin for GeminiTranslate {
          Hook::ActionClear.into(),
          &MessageAction {
             row:         UiChoice {
-               label:  "Clear Translation".to_owned(),
-               icon:   None,
-               danger: false,
+               label:  "Убрать перевод".to_owned(),
+               icon:   Some(Icon::Mana("Trash".to_owned())),
+               danger: true,
             },
             priority:    1,
             conditional: true,
@@ -157,19 +161,19 @@ impl Plugin for GeminiTranslate {
          &MessageAction {
             row:         UiChoice {
                label:  "Gemini Translate".to_owned(),
-               icon:   None,
+               icon:   Some(Icon::Mana("PuzzlePiecePlus".to_owned())),
                danger: false,
             },
             priority:    0,
             conditional: false,
             children:    vec![
                UiChoice {
-                  label:  "Toggle Auto-Translate Incoming".to_owned(),
+                  label:  "Автоперевод входящих → Русский".to_owned(),
                   icon:   None,
                   danger: false,
                },
                UiChoice {
-                  label:  "Toggle Auto-Translate Outgoing".to_owned(),
+                  label:  "Автоперевод исходящих → English".to_owned(),
                   icon:   None,
                   danger: false,
                },
@@ -228,36 +232,25 @@ impl Plugin for GeminiTranslate {
          return Verdict::Keep;
       }
 
-      let options = load_current_options();
-      let target_lang = if options.outgoing_lang.trim().is_empty() {
-         "English"
-      } else {
-         options.outgoing_lang.trim()
-      };
-
-      if !should_translate_outgoing(&text, target_lang) {
+      if !should_translate_outgoing(&text) {
          return Verdict::Keep;
       }
 
+      let options = load_current_options();
       if parse_api_keys(&options.api_key, &options.extra_api_keys).is_empty() {
-         toast("Set Gemini API Key in Settings → Sunbird → Gemini Translate");
+         toast("Укажи Gemini API Key в Настройки → Sunbird → Gemini Translate");
          return Verdict::Keep;
       }
 
       let seq = STATE.with_borrow_mut(|state| {
          let seq = state.next_outgoing_seq;
          state.next_outgoing_seq = state.next_outgoing_seq.wrapping_add(1).max(1);
-         state.pending_outgoing.insert(
-            seq,
-            PendingOutgoing {
-               channel_id,
-               text,
-               target_lang: target_lang.to_owned(),
-            },
-         );
+         state
+            .pending_outgoing
+            .insert(seq, PendingOutgoing { channel_id, text });
          seq
       });
-      toast("Translating…");
+      toast("✦ Перевожу на английский…");
       defer(Hook::DeferredOutgoing.into(), seq);
       Verdict::Drop
    }
@@ -312,17 +305,17 @@ impl Plugin for GeminiTranslate {
          Some(0) => {
             let enabled = STATE.with_borrow_mut(|s| s.toggle_auto_channel(id));
             toast(if enabled {
-               "Auto-translate incoming: ON"
+               "Автоперевод входящих (→ RU): ВКЛ"
             } else {
-               "Auto-translate incoming: OFF"
+               "Автоперевод входящих (→ RU): ВЫКЛ"
             });
          },
          Some(1) => {
             let enabled = STATE.with_borrow_mut(|s| s.toggle_outgoing_channel(id));
             toast(if enabled {
-               "Auto-translate outgoing: ON"
+               "Автоперевод исходящих (→ EN): ВКЛ"
             } else {
-               "Auto-translate outgoing: OFF"
+               "Автоперевод исходящих (→ EN): ВЫКЛ"
             });
          },
          _ => {},
@@ -339,10 +332,10 @@ impl Plugin for GeminiTranslate {
             .iter()
             .find(|(key, _)| *key == id)
             .map(|(_, note)| {
-               let color = if note.is_error {
-                  Some(ERROR_COLOR_ARGB)
-               } else {
-                  None
+               let color = match note.tone {
+                  NoteTone::Normal => None,
+                  NoteTone::Loading => Some(LOADING_COLOR_ARGB),
+                  NoteTone::Error => Some(ERROR_COLOR_ARGB),
                };
                Rendered {
                   pieces: vec![Piece {
@@ -367,14 +360,14 @@ impl Plugin for GeminiTranslate {
 
    async fn setting_pressed(key: String) {
       if key == BTN_OPEN_DASHBOARD {
-         open_dashboard_dialog(None);
+         open_dashboard_page(None);
       }
    }
 
    async fn ui_event(tag: Hook, event: UiEvent, place: Place) {
       match (tag, event) {
          (Hook::HeaderButton, UiEvent::Press) => {
-            open_dashboard_dialog(place.channel);
+            open_dashboard_page(place.channel);
          },
          (Hook::DashboardRoot, UiEvent::Dismissed) => {
             STATE.with_borrow_mut(|s| s.dashboard = None);
@@ -383,34 +376,40 @@ impl Plugin for GeminiTranslate {
             let cid = STATE.with_borrow(|s| s.dashboard.as_ref().and_then(|d| d.channel_id));
             if let Some(cid) = cid {
                let on = STATE.with_borrow_mut(|s| s.toggle_auto_channel(cid));
-               toast(if on {
-                  "Auto-translate incoming: ON"
+               let msg = if on {
+                  "● Автоперевод входящих (→ RU) включён"
                } else {
-                  "Auto-translate incoming: OFF"
-               });
+                  "Автоперевод входящих выключен"
+               };
                refresh_dashboard_status();
+               set_dashboard_feedback(msg, if on { Some(COLOR_OK) } else { None });
+               toast(msg);
             }
          },
          (Hook::ToggleOutgoingChannel, UiEvent::Toggled(_)) => {
             let cid = STATE.with_borrow(|s| s.dashboard.as_ref().and_then(|d| d.channel_id));
             if let Some(cid) = cid {
                let on = STATE.with_borrow_mut(|s| s.toggle_outgoing_channel(cid));
-               toast(if on {
-                  "Auto-translate outgoing: ON"
+               let msg = if on {
+                  "● Автоперевод исходящих (→ EN) включён"
                } else {
-                  "Auto-translate outgoing: OFF"
-               });
+                  "Автоперевод исходящих выключен"
+               };
                refresh_dashboard_status();
+               set_dashboard_feedback(msg, if on { Some(COLOR_OK) } else { None });
+               toast(msg);
             }
          },
          (Hook::SelectModel, UiEvent::Input(val)) => {
             STATE.with_borrow_mut(|s| s.set_pinned_override(val.clone()));
-            if val == AUTO_MODEL_VALUE {
-               toast("Model: Auto (Best Available)");
+            let msg = if val == AUTO_MODEL_VALUE {
+               "● Модель: Auto (лучшая доступная)".to_owned()
             } else {
-               toast(&format!("Pinned model: {val}"));
-            }
+               format!("● Закреплена модель: {val}")
+            };
             refresh_dashboard_status();
+            set_dashboard_feedback(&msg, Some(COLOR_OK));
+            toast(&msg);
          },
          (Hook::BtnRefreshModels, UiEvent::Press) => {
             handle_refresh_models().await;
@@ -447,15 +446,10 @@ async fn handle_gateway_message(msg: &Message, is_update: bool) {
    let me = current_user();
    let is_mine = me.is_some() && record.author_id == me;
 
-   // 1. Outgoing edit translation (cross-platform, including iOS).
+   // 1. Outgoing edit translation (always -> English, cross-platform including iOS).
    if is_update && is_mine {
       let outgoing_on = STATE.with_borrow(|s| s.outgoing_channels.contains(&record.channel_id));
-      let target_lang = if options.outgoing_lang.trim().is_empty() {
-         "English"
-      } else {
-         options.outgoing_lang.trim()
-      };
-      if outgoing_on && should_translate_outgoing(&record.content, target_lang) {
+      if outgoing_on && should_translate_outgoing(&record.content) {
          let already_ours = STATE.with_borrow(|s| {
             s.translated_edits
                .get(&record.id)
@@ -474,11 +468,10 @@ async fn handle_gateway_message(msg: &Message, is_update: bool) {
             if let Ok(res) = translate_text(
                &record.content,
                &options,
-               Some(target_lang),
-               true,
+               TranslationDirection::Outgoing,
+               false,
                &ctx.lines,
                ctx.reply_line.as_deref(),
-               TranslationDirection::Outgoing,
                false,
             )
             .await
@@ -527,12 +520,8 @@ async fn handle_gateway_message(msg: &Message, is_update: bool) {
    if extracted.text.is_empty() {
       return;
    }
-   let target_lang = if options.target_lang.trim().is_empty() {
-      "Russian"
-   } else {
-      options.target_lang.trim()
-   };
-   if !is_update && is_already_in_target_script(&extracted.text, target_lang) {
+   // Incoming auto-translate always targets Russian; skip messages already in Russian.
+   if !is_update && is_russian(&extracted.text) {
       return;
    }
 
@@ -548,7 +537,7 @@ async fn translate_message_record(
    let extracted = extract_message_text(record);
    if extracted.text.is_empty() {
       if !quiet {
-         toast("No translatable text in this message.");
+         toast("В этом сообщении нет текста для перевода.");
       }
       return;
    }
@@ -561,7 +550,7 @@ async fn translate_message_record(
    let options = load_current_options();
    if !quiet {
       STATE.with_borrow_mut(|s| {
-         s.set_note(record.id, "✦ Translating…".to_owned(), false);
+         s.set_note(record.id, "✦ Перевожу…".to_owned(), NoteTone::Loading);
       });
    }
 
@@ -578,11 +567,10 @@ async fn translate_message_record(
    let outcome = translate_text(
       &extracted.text,
       &options,
-      None,
-      quiet,
+      TranslationDirection::Incoming,
+      !quiet,
       &ctx.lines,
       ctx.reply_line.as_deref(),
-      TranslationDirection::Incoming,
       false,
    )
    .await;
@@ -598,7 +586,7 @@ async fn translate_message_record(
          }
          let rendered = format_inline_note(&res, options.show_model_tag);
          STATE.with_borrow_mut(|s| {
-            s.set_note(record.id, rendered, false);
+            s.set_note(record.id, rendered, NoteTone::Normal);
          });
       },
       Err(err) => {
@@ -609,7 +597,7 @@ async fn translate_message_record(
             );
          } else {
             STATE.with_borrow_mut(|s| {
-               s.set_note(record.id, format!("Translation failed: {err}"), true);
+               s.set_note(record.id, format!("Ошибка перевода: {err}"), NoteTone::Error);
             });
          }
       },
@@ -625,11 +613,10 @@ async fn process_deferred_outgoing(pending: PendingOutgoing) {
    match translate_text(
       &pending.text,
       &options,
-      Some(&pending.target_lang),
-      true,
+      TranslationDirection::Outgoing,
+      false,
       &ctx.lines,
       ctx.reply_line.as_deref(),
-      TranslationDirection::Outgoing,
       false,
    )
    .await
@@ -638,28 +625,27 @@ async fn process_deferred_outgoing(pending: PendingOutgoing) {
          let mut to_send = clip_discord_message(&res.translated);
          if options.outgoing_confirm {
             let preview = format!(
-               "Original:\n{}\n\nTranslation ({} · {}):\n{}",
+               "Оригинал:\n{}\n\nПеревод (EN · {}):\n{}",
                pending.text,
-               res.target_lang,
                format_meta_badge(&res),
                to_send
             );
             let picked = choose(
-               Some("Send Translation?".to_owned()),
+               Some("Отправить перевод?".to_owned()),
                Some(preview),
                vec![
                   UiChoice {
-                     label:  "Send Translation".to_owned(),
+                     label:  "Отправить перевод".to_owned(),
+                     icon:   Some(Icon::Mana("CheckmarkLarge".to_owned())),
+                     danger: false,
+                  },
+                  UiChoice {
+                     label:  "Отправить оригинал".to_owned(),
                      icon:   None,
                      danger: false,
                   },
                   UiChoice {
-                     label:  "Send Original".to_owned(),
-                     icon:   None,
-                     danger: false,
-                  },
-                  UiChoice {
-                     label:  "Cancel".to_owned(),
+                     label:  "Отмена".to_owned(),
                      icon:   None,
                      danger: true,
                   },
@@ -671,7 +657,7 @@ async fn process_deferred_outgoing(pending: PendingOutgoing) {
                Some(0) => {},
                Some(1) => to_send = clip_discord_message(&pending.text),
                _ => {
-                  toast("Cancelled");
+                  toast("Отменено");
                   return;
                },
             }
@@ -680,18 +666,18 @@ async fn process_deferred_outgoing(pending: PendingOutgoing) {
          send_channel_message(pending.channel_id, &to_send).await;
       },
       Err(err) => {
-         toast(&format!("Outgoing translation failed: {err}"));
+         toast(&format!("Ошибка перевода: {err}"));
          let picked = choose(
-            Some("Translation Failed".to_owned()),
-            Some(format!("{err}\n\nSend original text instead?")),
+            Some("Не удалось перевести".to_owned()),
+            Some(format!("{err}\n\nОтправить оригинальный текст?")),
             vec![
                UiChoice {
-                  label:  "Send Original".to_owned(),
+                  label:  "Отправить оригинал".to_owned(),
                   icon:   None,
                   danger: false,
                },
                UiChoice {
-                  label:  "Cancel".to_owned(),
+                  label:  "Отмена".to_owned(),
                   icon:   None,
                   danger: true,
                },
@@ -716,37 +702,55 @@ async fn send_channel_message(channel_id: u64, content: &str) {
    {
       Ok(resp) if (200..300).contains(&resp.status) => {},
       Ok(resp) => {
-         toast(&format!("Discord rejected message (HTTP {})", resp.status));
+         toast(&format!("Discord отклонил отправку (HTTP {})", resp.status));
       },
       Err(err) => {
-         toast(&format!("Failed to send message: {err:?}"));
+         toast(&format!("Не удалось отправить: {err:?}"));
       },
    }
 }
 
 async fn handle_refresh_models() {
    let options = load_current_options();
-   toast("Refreshing Gemini models…");
-   match fetch_and_filter_models(&options, true).await {
+   set_refresh_busy(true);
+   set_dashboard_feedback("✦ Загружаю модели Gemini…", Some(COLOR_LOADING));
+   let res = fetch_and_filter_models(&options, true).await;
+   set_refresh_busy(false);
+   match res {
       Ok(models) => {
          let top = models.first().map_or("none", |m| m.short_id.as_str());
-         toast(&format!("Loaded {} models (top: {top})", models.len()));
+         let msg = format!("● Загружено {} моделей · топ: {top}", models.len());
+         set_dashboard_feedback(&msg, Some(COLOR_OK));
+         toast(&msg);
       },
-      Err(err) => toast(&format!("Refresh failed: {err}")),
+      Err(err) => {
+         let msg = format!("● Ошибка обновления: {err}");
+         set_dashboard_feedback(&msg, Some(COLOR_ERR));
+         toast(&msg);
+      },
    }
 }
 
 async fn handle_speed_test() {
    let options = load_current_options();
-   toast("Running speed test…");
-   match run_speed_test(&options).await {
+   set_speed_busy(true);
+   set_dashboard_feedback("✦ Тестирую скорость Gemini…", Some(COLOR_LOADING));
+   let res = run_speed_test(&options).await;
+   set_speed_busy(false);
+   match res {
       Ok(res) => {
-         toast(&format!(
-            "OK · {} · {}ms → {}",
+         let msg = format!(
+            "● OK · {} · {} мс → {}",
             res.used_model, res.latency_ms, res.translated
-         ));
+         );
+         set_dashboard_feedback(&msg, Some(COLOR_OK));
+         toast(&msg);
       },
-      Err(err) => toast(&format!("Speed test failed: {err}")),
+      Err(err) => {
+         let msg = format!("● Ошибка теста: {err}");
+         set_dashboard_feedback(&msg, Some(COLOR_ERR));
+         toast(&msg);
+      },
    }
 }
 
@@ -755,7 +759,9 @@ fn handle_reset_cooldowns() {
       state.cooldowns.reset_all();
       state.thinking_prefs.clear();
    });
-   toast("Cooldowns reset");
+   let msg = "● Кулдауны и лимиты сессии сброшены";
+   set_dashboard_feedback(msg, Some(COLOR_OK));
+   toast(msg);
 }
 
 fn handle_clear_cache() {
@@ -763,7 +769,9 @@ fn handle_clear_cache() {
       state.cache.clear();
       state.clear_all_notes();
    });
-   toast("Session cache & overlays cleared");
+   let msg = "● Кэш сессии и переводы очищены";
+   set_dashboard_feedback(msg, Some(COLOR_OK));
+   toast(msg);
 }
 
 fn format_meta_badge(res: &TranslationResult) -> String {
@@ -772,9 +780,9 @@ fn format_meta_badge(res: &TranslationResult) -> String {
       .strip_prefix("gemini-")
       .unwrap_or(&res.used_model);
    if res.cached {
-      format!("{short_model} · cached")
+      format!("{short_model} · кэш")
    } else {
-      format!("{short_model} · {}ms", res.latency_ms)
+      format!("{short_model} · {} мс", res.latency_ms)
    }
 }
 

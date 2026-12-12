@@ -14,9 +14,11 @@ pub mod text_guard;
 use crate::json_util::{JsonValue, json_str, parse_json};
 use crate::models::{ModelInfo, RawModel, ThinkingConfig, filter_raw_gemini_models};
 use crate::quota::extract_retry_after_ms;
-use crate::text_guard::{has_translatable_text, is_already_in_target_script};
+use crate::text_guard::{has_translatable_text, is_english};
 
 pub const DEFAULT_API_BASE: &str = "https://generativelanguage.googleapis.com/v1beta";
+pub const INCOMING_LANG: &str = "Russian";
+pub const OUTGOING_LANG: &str = "English";
 
 #[must_use]
 pub fn normalize_api_base(raw: &str) -> String {
@@ -72,14 +74,14 @@ pub fn build_generate_content_body(prompt: &str, thinking: Option<ThinkingConfig
    )
 }
 
-/// Decides whether an outgoing message in an outgoing-enabled channel should be auto-translated.
+/// Decides whether an outgoing message should be auto-translated into English.
 #[must_use]
-pub fn should_translate_outgoing(raw_content: &str, target_lang: &str) -> bool {
+pub fn should_translate_outgoing(raw_content: &str) -> bool {
    let trimmed = raw_content.trim();
    if trimmed.is_empty() || trimmed.starts_with('/') {
       return false;
    }
-   has_translatable_text(trimmed) && !is_already_in_target_script(trimmed, target_lang)
+   has_translatable_text(trimmed) && !is_english(trimmed)
 }
 
 #[must_use]
@@ -325,14 +327,13 @@ mod tests {
    }
 
    #[test]
-   fn decides_outgoing_translation_without_prefixes() {
-      assert!(should_translate_outgoing("Привет, как дела?", "English"));
+   fn decides_outgoing_translation_into_english() {
+      assert!(should_translate_outgoing("Привет, как дела?"));
       assert!(!should_translate_outgoing(
-         "This is what you have for the chat",
-         "English"
+         "This is what you have for the chat"
       ));
-      assert!(!should_translate_outgoing("/help", "English"));
-      assert!(!should_translate_outgoing("https://discord.com", "English"));
+      assert!(!should_translate_outgoing("/help"));
+      assert!(!should_translate_outgoing("https://discord.com"));
    }
 
    #[test]
