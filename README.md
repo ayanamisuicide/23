@@ -7,13 +7,13 @@ Lean, cross-platform **Sunbird** plugin for **Discord Phoenix** (Discord's nativ
 ## Install in Sunbird (All 5 Platforms)
 
 1. Install **Sunbird** from [sunbird.tools](https://sunbird.tools/) (iOS IPA patcher, Android APK/Morphe, Windows, macOS, Linux).
-2. Open Discord Phoenix → **Settings → Sunbird → Repositories**.
-3. Add repository:
-   ```text
-   ayanamisuicide/23
-   ```
-   *(Or install `gemini-translate.wasm` directly from the [latest GitHub Release](https://github.com/ayanamisuicide/23/releases/latest).)*
-4. Enable **Gemini Translate**, open its settings, and paste your [Google AI Studio](https://aistudio.google.com/apikey) Gemini API key.
+2. Open Discord Phoenix → **Settings → Sunbird**:
+   - **iOS / Android (`From a URL`):** paste:
+     ```text
+     https://raw.githubusercontent.com/ayanamisuicide/23/dev/dist/gemini-translate.wasm
+     ```
+   - **Desktop (`Repositories`):** add repository `ayanamisuicide/23` (uses `external.json` from the [latest GitHub Release](https://github.com/ayanamisuicide/23/releases/latest) with SHA-256 verification and auto-updates).
+3. Enable **Gemini Translate**, open its settings, and paste your [Google AI Studio](https://aistudio.google.com/apikey) Gemini API key.
 
 ---
 

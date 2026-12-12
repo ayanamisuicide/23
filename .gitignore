@@ -1,4 +1,4 @@
 /target/
-/dist/
-*.wasm
+/dist/*
+!/dist/gemini-translate.wasm
 .DS_Store
