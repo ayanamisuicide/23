@@ -1,4 +1,4 @@
-//! Gemini Translate v2.0.0 — Cross-platform Rust WASM plugin for Discord Phoenix (Sunbird).
+//! Gemini Translate v2.1.0 — Lean cross-platform Rust WASM plugin for Discord Phoenix (Sunbird).
 //! Runs natively on iOS, Android, Windows, macOS, and Linux from a single `.wasm` component.
 
 mod api;
@@ -9,18 +9,13 @@ mod ui_panel;
 use exports::sunbird::plugin::{messages_handler::Verdict, ui_handler::Event as UiEvent};
 use gemini_translate_core::{
    context::{EmbedData, EmbedFieldData, MessageRecord, SnapshotData, extract_message_text},
-   json_util::{JsonValue, json_str, parse_json},
+   json_util::json_str,
    models::parse_api_keys,
-   outgoing::{OutgoingParseOptions, OutgoingParseResult, parse_outgoing_message},
    prompt::TranslationDirection,
-   text_guard::{has_translatable_text, is_already_in_target_script},
+   should_translate_outgoing,
+   text_guard::is_already_in_target_script,
 };
 use sunbird::plugin::{
-   commands::{
-      Branch, CommandOption, CommandShape, Invocation, OptionKind, OptionValue, Outcome,
-      Subcommand, declare_command,
-   },
-   discord,
    discord_write::{Write, WriteMethod, send as discord_send},
    entities::Message,
    gateway::{Filter, Payload, subscribe},
@@ -28,31 +23,25 @@ use sunbird::plugin::{
    json::Value as HostJson,
    log::{Level, write as log_write},
    messages::hook_send,
-   types::{Place, Snowflake},
+   settings::Value as SettingValue,
+   types::Place,
    ui::{
       Choice as UiChoice, MenuTarget, MessageAction, Piece, Rendered, add_menu_action,
-      add_message_action, choose, copy, decorate, toast,
+      add_message_action, choose, decorate, toast,
    },
 };
 use sunbird_sdk::{Decoration, Event};
 
 use crate::{
-   api::{
-      TranslationResult, fetch_and_filter_models, run_speed_test, translate_batch, translate_text,
-   },
-   settings::{
-      BTN_CLEAR_CACHE, BTN_OPEN_DASHBOARD, BTN_REFRESH_MODELS, BTN_RESET_COOLDOWNS, BTN_SPEED_TEST,
-      PluginOptions,
-   },
+   api::{TranslationResult, fetch_and_filter_models, run_speed_test, translate_text},
+   settings::{AUTO_MODEL_VALUE, BTN_OPEN_DASHBOARD, PluginOptions},
    state::{PendingOutgoing, STATE},
    ui_panel::{
-      build_status_summary, mount_header_button, open_dashboard_dialog,
-      open_translation_result_dialog, refresh_dashboard_status,
+      load_current_options, mount_header_button, open_dashboard_dialog, refresh_dashboard_status,
    },
 };
 
 const ERROR_COLOR_ARGB: u32 = 0xFF_F2_3F_43;
-const ACCENT_META_ARGB: u32 = 0xFF_94_9B_A4;
 const DISCORD_MAX_MESSAGE_LEN: usize = 2000;
 
 #[derive(Clone, Copy, PartialEq, Eq, sunbird_sdk::Tag)]
@@ -65,28 +54,23 @@ pub enum Hook {
    MessageNote,
    ActionTranslate,
    ActionClear,
-   // Desktop channel menu
+   // Desktop channel context menu
    MenuChannel,
-   // Outgoing send hook + deferred work
+   // Outgoing send hook + deferred async work
    SendIntercept,
    DeferredOutgoing,
-   // Slash commands
-   CmdTr,
-   CmdGt,
-   // UI nodes
+   // Control Panel UI nodes
    HeaderButton,
    DashboardRoot,
    DashboardStatus,
    DashboardStatic,
    ToggleAutoChannel,
    ToggleOutgoingChannel,
-   BtnTranslateHistory,
+   SelectModel,
    BtnRefreshModels,
    BtnSpeedTest,
    BtnResetCooldowns,
    BtnClearCache,
-   ResultRoot,
-   BtnCopyResult,
 }
 
 struct GeminiTranslate;
@@ -95,12 +79,16 @@ struct GeminiTranslate;
    tags: Hook,
    grants: [gateway, discord_write, http, messages],
    description: "Translate incoming and outgoing Discord messages via Gemini API with key pool rotation, 7-message dialogue context, and smart model selection.",
-   version: "2.0.0",
+   version: "2.1.0",
    author: "ayanami",
 )]
 impl Plugin for GeminiTranslate {
    async fn init() -> Result<(), String> {
-      PluginOptions::define();
+      let cached_models = STATE.with_borrow_mut(|state| {
+         state.hydrate();
+         state.models.clone()
+      });
+      PluginOptions::define_with_models(&cached_models);
 
       let (decorator, uses_markup) =
          match decorate(Hook::MessageNote.into(), Decoration::MessageContentMarkup.name(), 0) {
@@ -185,35 +173,20 @@ impl Plugin for GeminiTranslate {
                   icon:   None,
                   danger: false,
                },
-               UiChoice {
-                  label:  "Translate Last 20 Messages".to_owned(),
-                  icon:   None,
-                  danger: false,
-               },
             ],
          },
       ) {
          actions.push(act);
       }
 
-      let mut commands = Vec::new();
-      if let Ok(cmd) = register_tr_command() {
-         commands.push(cmd);
-      }
-      if let Ok(cmd) = register_gt_command() {
-         commands.push(cmd);
-      }
-
       let send_hook = hook_send(Hook::SendIntercept.into());
       let header_mount = mount_header_button();
 
       STATE.with_borrow_mut(|state| {
-         state.hydrate();
          state.decorator = Some(decorator);
          state.uses_markup = uses_markup;
          state.subscriptions = subscriptions;
          state.actions = actions;
-         state.commands = commands;
          state.send_hook = Some(send_hook);
          state.header_mount = header_mount;
       });
@@ -250,46 +223,43 @@ impl Plugin for GeminiTranslate {
       let Some(channel_id) = place.channel else {
          return Verdict::Keep;
       };
-      let options = PluginOptions::load();
       let channel_enabled = STATE.with_borrow(|s| s.outgoing_channels.contains(&channel_id));
-
-      match parse_outgoing_message(
-         &text,
-         &OutgoingParseOptions {
-            channel_enabled,
-            prefix_enabled: options.outgoing_prefix_enabled,
-            outgoing_lang: &options.outgoing_lang,
-         },
-      ) {
-         OutgoingParseResult::Passthrough(_) => Verdict::Keep,
-         OutgoingParseResult::Raw(stripped) => Verdict::Replace(stripped),
-         OutgoingParseResult::Translate {
-            text: body,
-            target_lang,
-            ..
-         } => {
-            if parse_api_keys(&options.api_key, &options.extra_api_keys).is_empty() {
-               toast("Gemini API Key is not set in Settings → Sunbird → Gemini Translate");
-               return Verdict::Keep;
-            }
-            let seq = STATE.with_borrow_mut(|state| {
-               let seq = state.next_outgoing_seq;
-               state.next_outgoing_seq = state.next_outgoing_seq.wrapping_add(1).max(1);
-               state.pending_outgoing.insert(
-                  seq,
-                  PendingOutgoing {
-                     channel_id,
-                     text: body,
-                     target_lang,
-                  },
-               );
-               seq
-            });
-            toast("Translating message…");
-            defer(Hook::DeferredOutgoing.into(), seq);
-            Verdict::Drop
-         },
+      if !channel_enabled {
+         return Verdict::Keep;
       }
+
+      let options = load_current_options();
+      let target_lang = if options.outgoing_lang.trim().is_empty() {
+         "English"
+      } else {
+         options.outgoing_lang.trim()
+      };
+
+      if !should_translate_outgoing(&text, target_lang) {
+         return Verdict::Keep;
+      }
+
+      if parse_api_keys(&options.api_key, &options.extra_api_keys).is_empty() {
+         toast("Set Gemini API Key in Settings → Sunbird → Gemini Translate");
+         return Verdict::Keep;
+      }
+
+      let seq = STATE.with_borrow_mut(|state| {
+         let seq = state.next_outgoing_seq;
+         state.next_outgoing_seq = state.next_outgoing_seq.wrapping_add(1).max(1);
+         state.pending_outgoing.insert(
+            seq,
+            PendingOutgoing {
+               channel_id,
+               text,
+               target_lang: target_lang.to_owned(),
+            },
+         );
+         seq
+      });
+      toast("Translating…");
+      defer(Hook::DeferredOutgoing.into(), seq);
+      Verdict::Drop
    }
 
    async fn deferred(tag: Hook, id: u64) {
@@ -308,7 +278,9 @@ impl Plugin for GeminiTranslate {
             let record = message_to_record(message);
             !extract_message_text(&record).text.is_empty()
          },
-         Hook::ActionClear => message.id().is_some_and(|id| STATE.with_borrow(|s| s.has_note(id))),
+         Hook::ActionClear => message
+            .id()
+            .is_some_and(|id| STATE.with_borrow(|s| s.has_note(id))),
          _ => false,
       }
    }
@@ -340,21 +312,18 @@ impl Plugin for GeminiTranslate {
          Some(0) => {
             let enabled = STATE.with_borrow_mut(|s| s.toggle_auto_channel(id));
             toast(if enabled {
-               "Auto-translate incoming: ON for channel"
+               "Auto-translate incoming: ON"
             } else {
-               "Auto-translate incoming: OFF for channel"
+               "Auto-translate incoming: OFF"
             });
          },
          Some(1) => {
             let enabled = STATE.with_borrow_mut(|s| s.toggle_outgoing_channel(id));
             toast(if enabled {
-               "Auto-translate outgoing: ON for channel"
+               "Auto-translate outgoing: ON"
             } else {
-               "Auto-translate outgoing: OFF for channel"
+               "Auto-translate outgoing: OFF"
             });
-         },
-         Some(2) => {
-            translate_channel_history(id, 20).await;
          },
          _ => {},
       }
@@ -387,22 +356,18 @@ impl Plugin for GeminiTranslate {
       })
    }
 
-   async fn invoked(tag: Hook, invocation: Invocation, place: Place) -> Outcome {
-      match tag {
-         Hook::CmdTr => handle_tr_command(invocation, place).await,
-         Hook::CmdGt => handle_gt_command(invocation, place).await,
-         _ => Outcome::None,
+   async fn setting_changed(key: String, value: SettingValue) {
+      if key == "preferredModel"
+         && let SettingValue::Text(model) = value
+      {
+         STATE.with_borrow_mut(|s| s.set_pinned_override(model));
+         refresh_dashboard_status();
       }
    }
 
    async fn setting_pressed(key: String) {
-      match key.as_str() {
-         BTN_OPEN_DASHBOARD => open_dashboard_dialog(None),
-         BTN_REFRESH_MODELS => handle_refresh_models().await,
-         BTN_SPEED_TEST => handle_speed_test().await,
-         BTN_RESET_COOLDOWNS => handle_reset_cooldowns(),
-         BTN_CLEAR_CACHE => handle_clear_cache(),
-         _ => {},
+      if key == BTN_OPEN_DASHBOARD {
+         open_dashboard_dialog(None);
       }
    }
 
@@ -413,16 +378,6 @@ impl Plugin for GeminiTranslate {
          },
          (Hook::DashboardRoot, UiEvent::Dismissed) => {
             STATE.with_borrow_mut(|s| s.dashboard = None);
-         },
-         (Hook::ResultRoot, UiEvent::Dismissed) => {
-            STATE.with_borrow_mut(|s| s.result_dialog = None);
-         },
-         (Hook::BtnCopyResult, UiEvent::Press) => {
-            let text = STATE.with_borrow(|s| s.last_tr_result.clone());
-            if !text.is_empty() {
-               copy(&text);
-               toast("Translation copied");
-            }
          },
          (Hook::ToggleAutoChannel, UiEvent::Toggled(_)) => {
             let cid = STATE.with_borrow(|s| s.dashboard.as_ref().and_then(|d| d.channel_id));
@@ -448,12 +403,14 @@ impl Plugin for GeminiTranslate {
                refresh_dashboard_status();
             }
          },
-         (Hook::BtnTranslateHistory, UiEvent::Press) => {
-            let cid = STATE.with_borrow(|s| s.dashboard.as_ref().and_then(|d| d.channel_id));
-            STATE.with_borrow_mut(|s| s.dashboard = None);
-            if let Some(cid) = cid {
-               translate_channel_history(cid, 20).await;
+         (Hook::SelectModel, UiEvent::Input(val)) => {
+            STATE.with_borrow_mut(|s| s.set_pinned_override(val.clone()));
+            if val == AUTO_MODEL_VALUE {
+               toast("Model: Auto (Best Available)");
+            } else {
+               toast(&format!("Pinned model: {val}"));
             }
+            refresh_dashboard_status();
          },
          (Hook::BtnRefreshModels, UiEvent::Press) => {
             handle_refresh_models().await;
@@ -476,247 +433,6 @@ impl Plugin for GeminiTranslate {
    }
 }
 
-fn register_tr_command() -> Result<sunbird::plugin::commands::Command, sunbird::plugin::commands::DeclareError> {
-   declare_command(
-      Hook::CmdTr.into(),
-      "tr",
-      "Translate text with Gemini API",
-      None,
-      &CommandShape::Options(vec![
-         CommandOption {
-            name:          "text".to_owned(),
-            description:   "Text to translate".to_owned(),
-            kind:          OptionKind::Text,
-            required:      true,
-            choices:       vec![],
-            min_value:     None,
-            max_value:     None,
-            min_length:    Some(1),
-            max_length:    Some(2000),
-            channel_types: vec![],
-            autocomplete:  false,
-         },
-         CommandOption {
-            name:          "lang".to_owned(),
-            description:   "Target language (optional, defaults to Outgoing Language)".to_owned(),
-            kind:          OptionKind::Text,
-            required:      false,
-            choices:       vec![],
-            min_value:     None,
-            max_value:     None,
-            min_length:    None,
-            max_length:    Some(64),
-            channel_types: vec![],
-            autocomplete:  false,
-         },
-         CommandOption {
-            name:          "send".to_owned(),
-            description:   "Send the translated message directly to this channel".to_owned(),
-            kind:          OptionKind::Boolean,
-            required:      false,
-            choices:       vec![],
-            min_value:     None,
-            max_value:     None,
-            min_length:    None,
-            max_length:    None,
-            channel_types: vec![],
-            autocomplete:  false,
-         },
-      ]),
-   )
-}
-
-fn register_gt_command() -> Result<sunbird::plugin::commands::Command, sunbird::plugin::commands::DeclareError> {
-   declare_command(
-      Hook::CmdGt.into(),
-      "gt",
-      "Gemini Translate controls (auto, out, history, status, refresh, clear)",
-      None,
-      &CommandShape::Subcommands(vec![
-         Branch::Subcommand(Subcommand {
-            name:        "auto".to_owned(),
-            description: "Toggle auto-translate for incoming messages in this channel".to_owned(),
-            options:     vec![],
-         }),
-         Branch::Subcommand(Subcommand {
-            name:        "out".to_owned(),
-            description: "Toggle auto-translate for outgoing messages in this channel".to_owned(),
-            options:     vec![],
-         }),
-         Branch::Subcommand(Subcommand {
-            name:        "history".to_owned(),
-            description: "Batch-translate recent messages in this channel".to_owned(),
-            options:     vec![CommandOption {
-               name:          "count".to_owned(),
-               description:   "Number of messages to translate (1-50, default 20)".to_owned(),
-               kind:          OptionKind::Integer,
-               required:      false,
-               choices:       vec![],
-               min_value:     Some(1.0),
-               max_value:     Some(50.0),
-               min_length:    None,
-               max_length:    None,
-               channel_types: vec![],
-               autocomplete:  false,
-            }],
-         }),
-         Branch::Subcommand(Subcommand {
-            name:        "status".to_owned(),
-            description: "Open the Gemini Translate Control Panel & quota status".to_owned(),
-            options:     vec![],
-         }),
-         Branch::Subcommand(Subcommand {
-            name:        "refresh".to_owned(),
-            description: "Refresh available Gemini models and reset cooldowns".to_owned(),
-            options:     vec![],
-         }),
-         Branch::Subcommand(Subcommand {
-            name:        "clear".to_owned(),
-            description: "Clear translation cache and active inline overlays".to_owned(),
-            options:     vec![],
-         }),
-      ]),
-   )
-}
-
-async fn handle_tr_command(invocation: Invocation, place: Place) -> Outcome {
-   let mut text = String::new();
-   let mut lang: Option<String> = None;
-   let mut should_send = false;
-
-   for arg in invocation.arguments {
-      match (arg.name.as_str(), arg.value) {
-         ("text", OptionValue::Text(v)) => text = v,
-         ("lang", OptionValue::Text(v)) => lang = Some(v),
-         ("send", OptionValue::Boolean(v)) => should_send = v,
-         _ => {},
-      }
-   }
-
-   let trimmed = text.trim();
-   if trimmed.is_empty() {
-      return Outcome::Reply("Nothing to translate.".to_owned());
-   }
-
-   let options = PluginOptions::load();
-   let target_lang = lang
-      .as_deref()
-      .map(str::trim)
-      .filter(|s| !s.is_empty())
-      .unwrap_or_else(|| {
-         if options.outgoing_lang.trim().is_empty() {
-            "English"
-         } else {
-            options.outgoing_lang.trim()
-         }
-      });
-
-   let ctx = place
-      .channel
-      .map(|cid| STATE.with_borrow(|s| s.build_context(cid, None, None, None, current_user())))
-      .unwrap_or_default();
-
-   match translate_text(
-      trimmed,
-      &options,
-      Some(target_lang),
-      true,
-      &ctx.lines,
-      ctx.reply_line.as_deref(),
-      TranslationDirection::Outgoing,
-      false,
-   )
-   .await
-   {
-      Ok(res) => {
-         if should_send {
-            let final_text = clip_discord_message(&res.translated);
-            if let Some(cid) = place.channel {
-               STATE.with_borrow_mut(|s| s.remember_sent_content(cid, final_text.clone()));
-            }
-            Outcome::Send(final_text)
-         } else {
-            if options.auto_copy {
-               copy(&res.translated);
-            }
-            let meta = format_meta_badge(&res);
-            open_translation_result_dialog(
-               &format!("Translated → {}", res.target_lang),
-               &meta,
-               &res.translated,
-            );
-            Outcome::None
-         }
-      },
-      Err(err) => Outcome::Reply(format!("Gemini Translate error: {err}")),
-   }
-}
-
-async fn handle_gt_command(invocation: Invocation, place: Place) -> Outcome {
-   let sub = invocation
-      .path
-      .first()
-      .map(String::as_str)
-      .unwrap_or("status");
-
-   match sub {
-      "auto" => {
-         let Some(cid) = place.channel else {
-            return Outcome::Reply("Open a channel first.".to_owned());
-         };
-         let enabled = STATE.with_borrow_mut(|s| s.toggle_auto_channel(cid));
-         Outcome::Reply(if enabled {
-            "Auto-translate incoming: ON for this channel.".to_owned()
-         } else {
-            "Auto-translate incoming: OFF for this channel.".to_owned()
-         })
-      },
-      "out" => {
-         let Some(cid) = place.channel else {
-            return Outcome::Reply("Open a channel first.".to_owned());
-         };
-         let enabled = STATE.with_borrow_mut(|s| s.toggle_outgoing_channel(cid));
-         Outcome::Reply(if enabled {
-            "Auto-translate outgoing: ON for this channel.".to_owned()
-         } else {
-            "Auto-translate outgoing: OFF for this channel.".to_owned()
-         })
-      },
-      "history" => {
-         let Some(cid) = place.channel else {
-            return Outcome::Reply("Open a channel first.".to_owned());
-         };
-         let mut count = 20usize;
-         for arg in invocation.arguments {
-            if arg.name == "count" {
-               if let OptionValue::Integer(n) = arg.value {
-                  count = n.clamp(1, 50) as usize;
-               }
-            }
-         }
-         translate_channel_history(cid, count).await;
-         Outcome::None
-      },
-      "status" => {
-         open_dashboard_dialog(place.channel);
-         let options = PluginOptions::load();
-         let summary = build_status_summary(&options, place.channel);
-         Outcome::Reply(summary)
-      },
-      "refresh" => {
-         handle_refresh_models().await;
-         Outcome::None
-      },
-      "clear" => {
-         handle_clear_cache();
-         Outcome::Reply("Translation cache and overlays cleared.".to_owned())
-      },
-      _ => Outcome::Reply(
-         "Usage: /gt auto | out | history [count] | status | refresh | clear".to_owned(),
-      ),
-   }
-}
-
 async fn handle_gateway_message(msg: &Message, is_update: bool) {
    let record = message_to_record(msg);
    if record.id == 0 || record.channel_id == 0 {
@@ -727,68 +443,58 @@ async fn handle_gateway_message(msg: &Message, is_update: bool) {
       state.record_message(record.clone());
    });
 
-   let options = PluginOptions::load();
+   let options = load_current_options();
    let me = current_user();
    let is_mine = me.is_some() && record.author_id == me;
 
-   // 1. Outgoing edit translation (cross-platform, works on iOS too!).
+   // 1. Outgoing edit translation (cross-platform, including iOS).
    if is_update && is_mine {
       let outgoing_on = STATE.with_borrow(|s| s.outgoing_channels.contains(&record.channel_id));
-      if outgoing_on && !record.content.trim().is_empty() {
+      let target_lang = if options.outgoing_lang.trim().is_empty() {
+         "English"
+      } else {
+         options.outgoing_lang.trim()
+      };
+      if outgoing_on && should_translate_outgoing(&record.content, target_lang) {
          let already_ours = STATE.with_borrow(|s| {
             s.translated_edits
                .get(&record.id)
                .is_some_and(|prev| prev == &record.content)
          });
-         if !already_ours {
-            let parsed = parse_outgoing_message(
+         if !already_ours && !parse_api_keys(&options.api_key, &options.extra_api_keys).is_empty() {
+            let ctx = STATE.with_borrow(|s| {
+               s.build_context(
+                  record.channel_id,
+                  Some(record.id),
+                  record.reply_to,
+                  None,
+                  me,
+               )
+            });
+            if let Ok(res) = translate_text(
                &record.content,
-               &OutgoingParseOptions {
-                  channel_enabled: true,
-                  prefix_enabled:  options.outgoing_prefix_enabled,
-                  outgoing_lang:   &options.outgoing_lang,
-               },
-            );
-            if let OutgoingParseResult::Translate {
-               text, target_lang, ..
-            } = parsed
+               &options,
+               Some(target_lang),
+               true,
+               &ctx.lines,
+               ctx.reply_line.as_deref(),
+               TranslationDirection::Outgoing,
+               false,
+            )
+            .await
             {
-               if !parse_api_keys(&options.api_key, &options.extra_api_keys).is_empty() {
-                  let ctx = STATE.with_borrow(|s| {
-                     s.build_context(
-                        record.channel_id,
-                        Some(record.id),
-                        record.reply_to,
-                        None,
-                        me,
-                     )
+               let patched = clip_discord_message(&res.translated);
+               if patched != record.content {
+                  STATE.with_borrow_mut(|s| {
+                     s.translated_edits.insert(record.id, patched.clone());
                   });
-                  if let Ok(res) = translate_text(
-                     &text,
-                     &options,
-                     Some(&target_lang),
-                     true,
-                     &ctx.lines,
-                     ctx.reply_line.as_deref(),
-                     TranslationDirection::Outgoing,
-                     false,
-                  )
-                  .await
-                  {
-                     let patched = clip_discord_message(&res.translated);
-                     if patched != record.content {
-                        STATE.with_borrow_mut(|s| {
-                           s.translated_edits.insert(record.id, patched.clone());
-                        });
-                        let body = format!(r#"{{"content":{}}}"#, json_str(&patched));
-                        let _ = discord_send(Write {
-                           method: WriteMethod::Patch,
-                           path:   format!("/channels/{}/messages/{}", record.channel_id, record.id),
-                           body:   Some(body),
-                        })
-                        .await;
-                     }
-                  }
+                  let body = format!(r#"{{"content":{}}}"#, json_str(&patched));
+                  let _ = discord_send(Write {
+                     method: WriteMethod::Patch,
+                     path:   format!("/channels/{}/messages/{}", record.channel_id, record.id),
+                     body:   Some(body),
+                  })
+                  .await;
                }
             }
          }
@@ -796,16 +502,12 @@ async fn handle_gateway_message(msg: &Message, is_update: bool) {
       return;
    }
 
-   // Skip our own newly sent messages in incoming auto-translate.
    if is_mine {
-      STATE.with_borrow_mut(|s| {
-         let _ = s.take_sent_content_match(record.channel_id, &record.content);
-      });
       return;
    }
 
-   let is_bot = msg.author().is_some_and(|u| u.bot());
-   if options.skip_bot_messages && is_bot {
+   // Always skip bots in auto-translate (manual Translate still works on bot messages).
+   if msg.author().is_some_and(|u| u.bot()) {
       return;
    }
 
@@ -856,7 +558,7 @@ async fn translate_message_record(
       return;
    }
 
-   let options = PluginOptions::load();
+   let options = load_current_options();
    if !quiet {
       STATE.with_borrow_mut(|s| {
          s.set_note(record.id, "✦ Translating…".to_owned(), false);
@@ -894,9 +596,6 @@ async fn translate_message_record(
          if quiet && res.translated.trim().eq_ignore_ascii_case(extracted.text.trim()) {
             return;
          }
-         if !quiet && options.auto_copy {
-            copy(&res.translated);
-         }
          let rendered = format_inline_note(&res, options.show_model_tag);
          STATE.with_borrow_mut(|s| {
             s.set_note(record.id, rendered, false);
@@ -918,7 +617,7 @@ async fn translate_message_record(
 }
 
 async fn process_deferred_outgoing(pending: PendingOutgoing) {
-   let options = PluginOptions::load();
+   let options = load_current_options();
    let ctx = STATE.with_borrow(|s| {
       s.build_context(pending.channel_id, None, None, None, current_user())
    });
@@ -982,7 +681,6 @@ async fn process_deferred_outgoing(pending: PendingOutgoing) {
       },
       Err(err) => {
          toast(&format!("Outgoing translation failed: {err}"));
-         // Offer fallback to send original text so the user never loses their message.
          let picked = choose(
             Some("Translation Failed".to_owned()),
             Some(format!("{err}\n\nSend original text instead?")),
@@ -1008,9 +706,6 @@ async fn process_deferred_outgoing(pending: PendingOutgoing) {
 }
 
 async fn send_channel_message(channel_id: u64, content: &str) {
-   STATE.with_borrow_mut(|s| {
-      s.remember_sent_content(channel_id, content.to_owned());
-   });
    let body = format!(r#"{{"content":{}}}"#, json_str(content));
    match discord_send(Write {
       method: WriteMethod::Post,
@@ -1029,91 +724,12 @@ async fn send_channel_message(channel_id: u64, content: &str) {
    }
 }
 
-async fn translate_channel_history(channel_id: u64, limit: usize) {
-   let options = PluginOptions::load();
-   if parse_api_keys(&options.api_key, &options.extra_api_keys).is_empty() {
-      toast("Set Gemini API Key in Settings first.");
-      return;
-   }
-
-   toast(&format!("Translating last {limit} messages…"));
-
-   let resp = match discord::get(format!("/channels/{channel_id}/messages?limit={limit}")).await {
-      Ok(r) if (200..300).contains(&r.status) => r,
-      Ok(r) => {
-         toast(&format!("Failed to load channel history (HTTP {})", r.status));
-         return;
-      },
-      Err(err) => {
-         toast(&format!("Failed to load channel history: {err:?}"));
-         return;
-      },
-   };
-
-   let Some(JsonValue::Array(raw_messages)) = parse_json(&resp.body) else {
-      toast("Could not parse channel history.");
-      return;
-   };
-
-   let me = current_user();
-   let mut items: Vec<(u64, String)> = Vec::new();
-
-   // Discord returns newest first; reverse to chronological order for better batch context.
-   for raw in raw_messages.iter().rev() {
-      let record = json_to_message_record(raw, channel_id);
-      if record.id == 0 {
-         continue;
-      }
-      STATE.with_borrow_mut(|s| s.record_message(record.clone()));
-
-      if me.is_some() && record.author_id == me {
-         continue;
-      }
-      let is_bot = raw
-         .get("author")
-         .and_then(|a| a.get("bot"))
-         .and_then(JsonValue::as_bool)
-         .unwrap_or(false);
-      if options.skip_bot_messages && is_bot {
-         continue;
-      }
-      let extracted = extract_message_text(&record);
-      if !extracted.text.is_empty() && has_translatable_text(&extracted.text) {
-         items.push((record.id, extracted.text));
-      }
-   }
-
-   let target_lang = if options.target_lang.trim().is_empty() {
-      "Russian"
-   } else {
-      options.target_lang.trim()
-   };
-
-   match translate_batch(&items, &options, target_lang).await {
-      Ok(map) => {
-         let count = map.len();
-         STATE.with_borrow_mut(|state| {
-            for (id, res) in map {
-               let rendered = format_inline_note(&res, options.show_model_tag);
-               state.set_note(id, rendered, false);
-            }
-         });
-         toast(&format!("Translated {count} message(s)"));
-      },
-      Err(err) => {
-         toast(&format!("History translation failed: {err}"));
-      },
-   }
-}
-
 async fn handle_refresh_models() {
-   let options = PluginOptions::load();
+   let options = load_current_options();
    toast("Refreshing Gemini models…");
    match fetch_and_filter_models(&options, true).await {
       Ok(models) => {
-         let top = models
-            .first()
-            .map_or("none", |m| m.short_id.as_str());
+         let top = models.first().map_or("none", |m| m.short_id.as_str());
          toast(&format!("Loaded {} models (top: {top})", models.len()));
       },
       Err(err) => toast(&format!("Refresh failed: {err}")),
@@ -1121,8 +737,8 @@ async fn handle_refresh_models() {
 }
 
 async fn handle_speed_test() {
-   let options = PluginOptions::load();
-   toast("Running Gemini speed test…");
+   let options = load_current_options();
+   toast("Running speed test…");
    match run_speed_test(&options).await {
       Ok(res) => {
          toast(&format!(
@@ -1136,20 +752,18 @@ async fn handle_speed_test() {
 
 fn handle_reset_cooldowns() {
    STATE.with_borrow_mut(|state| {
-      state.quota.reset_all_cooldowns();
+      state.cooldowns.reset_all();
       state.thinking_prefs.clear();
-      state.persist_quota();
    });
-   toast("Model cooldowns and quota flags reset");
+   toast("Cooldowns reset");
 }
 
 fn handle_clear_cache() {
    STATE.with_borrow_mut(|state| {
       state.cache.clear();
-      state.persist_cache();
       state.clear_all_notes();
    });
-   toast("Translation cache cleared");
+   toast("Session cache & overlays cleared");
 }
 
 fn format_meta_badge(res: &TranslationResult) -> String {
@@ -1165,7 +779,6 @@ fn format_meta_badge(res: &TranslationResult) -> String {
 }
 
 fn format_inline_note(res: &TranslationResult, show_tag: bool) -> String {
-   let _ = ACCENT_META_ARGB;
    if !show_tag {
       return res.translated.clone();
    }
@@ -1179,9 +792,7 @@ fn format_inline_note(res: &TranslationResult, show_tag: bool) -> String {
 }
 
 fn clip_discord_message(text: &str) -> String {
-   let mut chars = text.chars();
-   let clipped: String = chars.by_ref().take(DISCORD_MAX_MESSAGE_LEN).collect();
-   clipped
+   text.chars().take(DISCORD_MAX_MESSAGE_LEN).collect()
 }
 
 fn message_to_record(msg: &Message) -> MessageRecord {
@@ -1224,10 +835,7 @@ fn extract_embeds_from_host_json(val: &HostJson) -> Vec<EmbedData> {
    };
    let mut out = Vec::new();
    for item in embeds_val.items() {
-      let title = item
-         .get("title")
-         .and_then(|v| v.text())
-         .unwrap_or_default();
+      let title = item.get("title").and_then(|v| v.text()).unwrap_or_default();
       let description = item
          .get("description")
          .and_then(|v| v.text())
@@ -1243,114 +851,6 @@ fn extract_embeds_from_host_json(val: &HostJson) -> Vec<EmbedData> {
             fields.push(EmbedFieldData {
                name:  f.get("name").and_then(|v| v.text()).unwrap_or_default(),
                value: f.get("value").and_then(|v| v.text()).unwrap_or_default(),
-            });
-         }
-      }
-      out.push(EmbedData {
-         title,
-         description,
-         fields,
-         footer,
-      });
-   }
-   out
-}
-
-fn json_to_message_record(val: &JsonValue, fallback_channel: Snowflake) -> MessageRecord {
-   let id = val.get("id").and_then(JsonValue::as_u64).unwrap_or(0);
-   let channel_id = val
-      .get("channel_id")
-      .and_then(JsonValue::as_u64)
-      .unwrap_or(fallback_channel);
-   let author_id = val
-      .get("author")
-      .and_then(|a| a.get("id"))
-      .and_then(JsonValue::as_u64);
-   let author_name = val
-      .get("author")
-      .and_then(|a| {
-         a.get("global_name")
-            .and_then(JsonValue::as_str)
-            .or_else(|| a.get("username").and_then(JsonValue::as_str))
-      })
-      .unwrap_or("User")
-      .to_owned();
-   let content = val
-      .get("content")
-      .and_then(JsonValue::as_str)
-      .unwrap_or_default()
-      .to_owned();
-   let reply_to = val
-      .get("message_reference")
-      .and_then(|r| r.get("message_id"))
-      .and_then(JsonValue::as_u64);
-
-   let embeds = extract_embeds_from_json(val);
-   let mut snapshots = Vec::new();
-   if let Some(snaps) = val.get("message_snapshots").and_then(JsonValue::as_array) {
-      for s in snaps {
-         if let Some(inner) = s.get("message") {
-            snapshots.push(SnapshotData {
-               content: inner
-                  .get("content")
-                  .and_then(JsonValue::as_str)
-                  .unwrap_or_default()
-                  .to_owned(),
-               embeds:  extract_embeds_from_json(inner),
-            });
-         }
-      }
-   }
-
-   MessageRecord {
-      id,
-      channel_id,
-      author_id,
-      author_name,
-      content,
-      embeds,
-      snapshots,
-      timestamp_ms: None,
-      reply_to,
-   }
-}
-
-fn extract_embeds_from_json(val: &JsonValue) -> Vec<EmbedData> {
-   let Some(arr) = val.get("embeds").and_then(JsonValue::as_array) else {
-      return Vec::new();
-   };
-   let mut out = Vec::new();
-   for item in arr {
-      let title = item
-         .get("title")
-         .and_then(JsonValue::as_str)
-         .unwrap_or_default()
-         .to_owned();
-      let description = item
-         .get("description")
-         .and_then(JsonValue::as_str)
-         .unwrap_or_default()
-         .to_owned();
-      let footer = item
-         .get("footer")
-         .and_then(|f| f.get("text"))
-         .and_then(JsonValue::as_str)
-         .unwrap_or_default()
-         .to_owned();
-      let mut fields = Vec::new();
-      if let Some(farr) = item.get("fields").and_then(JsonValue::as_array) {
-         for f in farr {
-            fields.push(EmbedFieldData {
-               name:  f
-                  .get("name")
-                  .and_then(JsonValue::as_str)
-                  .unwrap_or_default()
-                  .to_owned(),
-               value: f
-                  .get("value")
-                  .and_then(JsonValue::as_str)
-                  .unwrap_or_default()
-                  .to_owned(),
             });
          }
       }

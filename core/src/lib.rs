@@ -7,7 +7,6 @@ pub mod cache;
 pub mod context;
 pub mod json_util;
 pub mod models;
-pub mod outgoing;
 pub mod prompt;
 pub mod quota;
 pub mod text_guard;
@@ -15,6 +14,7 @@ pub mod text_guard;
 use crate::json_util::{JsonValue, json_str, parse_json};
 use crate::models::{ModelInfo, RawModel, ThinkingConfig, filter_raw_gemini_models};
 use crate::quota::extract_retry_after_ms;
+use crate::text_guard::{has_translatable_text, is_already_in_target_script};
 
 pub const DEFAULT_API_BASE: &str = "https://generativelanguage.googleapis.com/v1beta";
 
@@ -58,19 +58,11 @@ pub fn build_generate_content_url(api_base: &str, short_id: &str) -> String {
 }
 
 #[must_use]
-pub fn build_generate_content_body(
-   prompt: &str,
-   thinking: Option<ThinkingConfig>,
-   response_mime_type: Option<&str>,
-) -> String {
+pub fn build_generate_content_body(prompt: &str, thinking: Option<ThinkingConfig>) -> String {
    let mut gen_cfg = String::from(r#"{"temperature":0.2"#);
    if let Some(cfg) = thinking {
       gen_cfg.push_str(r#","thinkingConfig":"#);
       gen_cfg.push_str(cfg.to_json_fragment());
-   }
-   if let Some(mime) = response_mime_type {
-      gen_cfg.push_str(r#","responseMimeType":"#);
-      gen_cfg.push_str(&json_str(mime));
    }
    gen_cfg.push('}');
 
@@ -78,6 +70,16 @@ pub fn build_generate_content_body(
       r#"{{"contents":[{{"parts":[{{"text":{}}}]}}],"generationConfig":{gen_cfg}}}"#,
       json_str(prompt)
    )
+}
+
+/// Decides whether an outgoing message in an outgoing-enabled channel should be auto-translated.
+#[must_use]
+pub fn should_translate_outgoing(raw_content: &str, target_lang: &str) -> bool {
+   let trimmed = raw_content.trim();
+   if trimmed.is_empty() || trimmed.starts_with('/') {
+      return false;
+   }
+   has_translatable_text(trimmed) && !is_already_in_target_script(trimmed, target_lang)
 }
 
 #[must_use]
@@ -146,15 +148,15 @@ pub fn extract_gemini_response_text(body: &str) -> Option<String> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParsedApiError {
-   pub status:            u16,
-   pub detail:            String,
-   pub is_no_quota:       bool,
-   pub is_daily_limit:    bool,
-   pub is_rate_limited:   bool,
-   pub is_overloaded:     bool,
-   pub is_invalid_key:    bool,
-   pub is_config_error:   bool,
-   pub retry_after_ms:    Option<u64>,
+   pub status:          u16,
+   pub detail:          String,
+   pub is_no_quota:     bool,
+   pub is_daily_limit:  bool,
+   pub is_rate_limited: bool,
+   pub is_overloaded:   bool,
+   pub is_invalid_key:  bool,
+   pub is_config_error: bool,
+   pub retry_after_ms:  Option<u64>,
 }
 
 #[must_use]
@@ -164,29 +166,31 @@ pub fn classify_gemini_error(status: u16, body: &str) -> ParsedApiError {
    let mut quota_ids = Vec::new();
 
    if let Some(val) = parse_json(body)
-      && let Some(err) = val.get("error") {
-         if let Some(m) = err.get("message").and_then(JsonValue::as_str) {
-            message = m.to_owned();
-         }
-         if let Some(details) = err.get("details").and_then(JsonValue::as_array) {
-            for d in details {
-               if let Some(rd) = d.get("retryDelay").and_then(JsonValue::as_str) {
-                  delays.push(rd.to_owned());
-               }
-               if let Some(violations) = d.get("violations").and_then(JsonValue::as_array) {
-                  for v in violations {
-                     if let Some(qid) = v.get("quotaId").and_then(JsonValue::as_str) {
-                        quota_ids.push(qid.to_ascii_lowercase());
-                     }
-                     if let Some(qval) = v.get("quotaValue").and_then(JsonValue::as_str)
-                        && qval == "0" {
-                           quota_ids.push("limit:0".to_owned());
-                        }
+      && let Some(err) = val.get("error")
+   {
+      if let Some(m) = err.get("message").and_then(JsonValue::as_str) {
+         message = m.to_owned();
+      }
+      if let Some(details) = err.get("details").and_then(JsonValue::as_array) {
+         for d in details {
+            if let Some(rd) = d.get("retryDelay").and_then(JsonValue::as_str) {
+               delays.push(rd.to_owned());
+            }
+            if let Some(violations) = d.get("violations").and_then(JsonValue::as_array) {
+               for v in violations {
+                  if let Some(qid) = v.get("quotaId").and_then(JsonValue::as_str) {
+                     quota_ids.push(qid.to_ascii_lowercase());
+                  }
+                  if let Some(qval) = v.get("quotaValue").and_then(JsonValue::as_str)
+                     && qval == "0"
+                  {
+                     quota_ids.push("limit:0".to_owned());
                   }
                }
             }
          }
       }
+   }
 
    let lower = message.to_ascii_lowercase();
    let is_invalid_key = status == 401
@@ -198,7 +202,7 @@ pub fn classify_gemini_error(status: u16, body: &str) -> ParsedApiError {
    let is_no_quota = lower.contains("limit: 0")
       || lower.contains("limit:0")
       || quota_ids.iter().any(|q| q == "limit:0")
-      || lower.contains("free_tier") && lower.contains("limit: 0");
+      || (lower.contains("free_tier") && lower.contains("limit: 0"));
 
    let is_daily_limit = !is_no_quota
       && (lower.contains("perday")
@@ -219,15 +223,12 @@ pub fn classify_gemini_error(status: u16, body: &str) -> ParsedApiError {
       || lower.contains("rate limit");
 
    let is_config_error = status == 400
-      && ((lower.contains("thinking")
-         && (lower.contains("budget")
-            || lower.contains("level")
-            || lower.contains("config")
-            || lower.contains("not supported")
-            || lower.contains("invalid")))
-         || lower.contains("responsemimetype")
-         || lower.contains("response_mime_type")
-         || lower.contains("json mode"));
+      && lower.contains("thinking")
+      && (lower.contains("budget")
+         || lower.contains("level")
+         || lower.contains("config")
+         || lower.contains("not supported")
+         || lower.contains("invalid"));
 
    let retry_after_ms = extract_retry_after_ms(&delays, &message);
 
@@ -300,7 +301,10 @@ mod tests {
    #[test]
    fn extracts_non_thought_parts_from_gemini_response() {
       let body = r#"{"candidates":[{"content":{"parts":[{"thought":true,"text":"hmm"},{"text":"Привет, мир!"}]}}]}"#;
-      assert_eq!(extract_gemini_response_text(body).as_deref(), Some("Привет, мир!"));
+      assert_eq!(
+         extract_gemini_response_text(body).as_deref(),
+         Some("Привет, мир!")
+      );
    }
 
    #[test]
@@ -321,19 +325,28 @@ mod tests {
    }
 
    #[test]
+   fn decides_outgoing_translation_without_prefixes() {
+      assert!(should_translate_outgoing("Привет, как дела?", "English"));
+      assert!(!should_translate_outgoing(
+         "This is what you have for the chat",
+         "English"
+      ));
+      assert!(!should_translate_outgoing("/help", "English"));
+      assert!(!should_translate_outgoing("https://discord.com", "English"));
+   }
+
+   #[test]
    fn builds_valid_generate_content_json_body() {
-      let body = build_generate_content_body(
-         "Hello \"world\"\nline2",
-         Some(ThinkingConfig::Budget(0)),
-         Some("application/json"),
-      );
+      let body =
+         build_generate_content_body("Hello \"world\"\nline2", Some(ThinkingConfig::Budget(0)));
       let parsed = parse_json(&body).expect("body must be valid JSON");
       assert_eq!(
          parsed
             .get("generationConfig")
-            .and_then(|g| g.get("responseMimeType"))
-            .and_then(JsonValue::as_str),
-         Some("application/json")
+            .and_then(|g| g.get("thinkingConfig"))
+            .and_then(|t| t.get("thinkingBudget"))
+            .and_then(JsonValue::as_u64),
+         Some(0)
       );
    }
 }

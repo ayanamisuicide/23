@@ -1,54 +1,96 @@
-//! Declarative Sunbird Settings page + typed option reader.
+//! Clean, redesigned Sunbird Settings schema with native `Select` language pickers
+//! and dynamically populated Gemini model selector (zero duplicate diagnostic buttons).
 
-use gemini_translate_core::prompt::DEFAULT_CUSTOM_PROMPT;
+use gemini_translate_core::{models::ModelInfo, prompt::DEFAULT_CUSTOM_PROMPT};
 
-use crate::sunbird::plugin::settings::{self, Kind, Spec, SwitchSpec, Value};
+use crate::sunbird::plugin::settings::{self, Choice, Kind, Select, Spec, SwitchSpec, Value};
 
 pub const BTN_OPEN_DASHBOARD: &str = "btnOpenDashboard";
-pub const BTN_REFRESH_MODELS: &str = "btnRefreshModels";
-pub const BTN_SPEED_TEST: &str = "btnSpeedTest";
-pub const BTN_CLEAR_CACHE: &str = "btnClearCache";
-pub const BTN_RESET_COOLDOWNS: &str = "btnResetCooldowns";
+pub const AUTO_MODEL_VALUE: &str = "__auto__";
+
+pub const LANGUAGES: &[(&str, &str)] = &[
+   ("Russian", "Russian — Русский"),
+   ("English", "English"),
+   ("Ukrainian", "Ukrainian — Українська"),
+   ("German", "German — Deutsch"),
+   ("Spanish", "Spanish — Español"),
+   ("French", "French — Français"),
+   ("Italian", "Italian — Italiano"),
+   ("Portuguese", "Portuguese — Português"),
+   ("Polish", "Polish — Polski"),
+   ("Turkish", "Turkish — Türkçe"),
+   ("Japanese", "Japanese — 日本語"),
+   ("Korean", "Korean — 한국어"),
+   ("Chinese", "Chinese — 中文"),
+];
 
 #[derive(Debug, Clone)]
 pub struct PluginOptions {
-   pub api_key:                 String,
-   pub extra_api_keys:          String,
-   pub api_base_url:            String,
-   pub target_lang:             String,
-   pub smart_two_way:           bool,
-   pub secondary_lang:          String,
-   pub outgoing_lang:           String,
-   pub outgoing_confirm:        bool,
-   pub outgoing_prefix_enabled: bool,
-   pub context_enabled:         bool,
-   pub skip_bot_messages:       bool,
-   pub fast_mode:               bool,
-   pub show_model_tag:          bool,
-   pub auto_copy:               bool,
-   pub preferred_model:         String,
-   pub disabled_models:         String,
-   pub glossary:                String,
-   pub custom_prompt:           String,
+   pub api_key:          String,
+   pub extra_api_keys:   String,
+   pub api_base_url:     String,
+   pub target_lang:      String,
+   pub smart_two_way:    bool,
+   pub secondary_lang:   String,
+   pub outgoing_lang:    String,
+   pub outgoing_confirm: bool,
+   pub context_enabled:  bool,
+   pub show_model_tag:   bool,
+   pub preferred_model:  String,
+   pub glossary:         String,
+   pub custom_prompt:    String,
+}
+
+fn language_choices() -> Vec<Choice> {
+   LANGUAGES
+      .iter()
+      .map(|(value, label)| Choice {
+         value: (*value).to_owned(),
+         label: (*label).to_owned(),
+      })
+      .collect()
+}
+
+fn model_choices(models: &[ModelInfo]) -> Vec<Choice> {
+   let mut out = vec![Choice {
+      value: AUTO_MODEL_VALUE.to_owned(),
+      label: "Auto (Best Available)".to_owned(),
+   }];
+   for m in models {
+      let label = if m.display_name.is_empty() || m.display_name == m.short_id {
+         m.short_id.clone()
+      } else {
+         format!("{} ({})", m.display_name, m.short_id)
+      };
+      out.push(Choice {
+         value: m.short_id.clone(),
+         label,
+      });
+   }
+   out
 }
 
 impl PluginOptions {
-   pub fn define() {
+   /// Registers or refreshes the settings page. Calling again dynamically updates
+   /// the `Model` picker once Gemini models have been fetched.
+   pub fn define_with_models(models: &[ModelInfo]) {
       settings::define(&[
          Spec {
             key:         BTN_OPEN_DASHBOARD.to_owned(),
-            title:       "Open Control Panel & Quotas".to_owned(),
+            title:       "✦ Open Control Panel".to_owned(),
             description: Some(
-               "Channel toggles, batch history translate, key pool status, and diagnostics"
+               "Channel auto-translate toggles, live model picker, speed test, and cache controls"
                   .to_owned(),
             ),
             kind:        Kind::Button(None),
          },
+         // — API & Models —
          Spec {
             key:         "apiKey".to_owned(),
             title:       "Gemini API Key".to_owned(),
             description: Some(
-               "Primary Google AI Studio API key (masked & redacted from logs)".to_owned(),
+               "Primary Google AI Studio key (masked & automatically redacted from logs)"
+                  .to_owned(),
             ),
             kind:        Kind::Secret(String::new()),
          },
@@ -56,33 +98,46 @@ impl PluginOptions {
             key:         "extraApiKeys".to_owned(),
             title:       "Extra API Keys (Pool)".to_owned(),
             description: Some(
-               "Additional keys separated by new lines or commas for automatic quota rotation"
+               "Optional backup keys (new line or comma separated) for automatic rotation"
                   .to_owned(),
             ),
             kind:        Kind::Multiline(String::new()),
          },
          Spec {
+            key:         "preferredModel".to_owned(),
+            title:       "Model".to_owned(),
+            description: Some(
+               "Auto picks the fastest healthy model (Flash → Lite → Pro → Gemma). Refresh models in Control Panel to populate list."
+                  .to_owned(),
+            ),
+            kind:        Kind::Select(Select {
+               options: model_choices(models),
+               default: AUTO_MODEL_VALUE.to_owned(),
+            }),
+         },
+         Spec {
             key:         "apiBaseUrl".to_owned(),
             title:       "Custom API Base URL".to_owned(),
             description: Some(
-               "Optional proxy endpoint (leave empty for Google Gemini v1beta)".to_owned(),
+               "Optional proxy URL (leave blank for official Google Gemini v1beta)".to_owned(),
             ),
             kind:        Kind::Text(String::new()),
          },
+         // — Languages —
          Spec {
             key:         "targetLang".to_owned(),
-            title:       "Target Language".to_owned(),
-            description: Some(
-               "Default language for incoming translations (e.g. Russian, English, Japanese)"
-                  .to_owned(),
-            ),
-            kind:        Kind::Text("Russian".to_owned()),
+            title:       "Incoming Language".to_owned(),
+            description: Some("Target language for incoming messages".to_owned()),
+            kind:        Kind::Select(Select {
+               options: language_choices(),
+               default: "Russian".to_owned(),
+            }),
          },
          Spec {
             key:         "smartTwoWay".to_owned(),
-            title:       "Smart Two-Way Translation".to_owned(),
+            title:       "Smart Two-Way".to_owned(),
             description: Some(
-               "When manually translating a message already in Target Language, translate to Secondary Language instead"
+               "When manually translating a message already in Incoming Language, translate to Secondary Language"
                   .to_owned(),
             ),
             kind:        Kind::Switch(SwitchSpec {
@@ -93,34 +148,28 @@ impl PluginOptions {
          Spec {
             key:         "secondaryLang".to_owned(),
             title:       "Secondary Language".to_owned(),
-            description: Some("Fallback target for Smart Two-Way translation".to_owned()),
-            kind:        Kind::Text("English".to_owned()),
+            description: Some("Fallback target for Smart Two-Way".to_owned()),
+            kind:        Kind::Select(Select {
+               options: language_choices(),
+               default: "English".to_owned(),
+            }),
          },
          Spec {
             key:         "outgoingLang".to_owned(),
             title:       "Outgoing Language".to_owned(),
-            description: Some(
-               "Default language when translating messages you send (and !tr prefix)".to_owned(),
-            ),
-            kind:        Kind::Text("English".to_owned()),
-         },
-         Spec {
-            key:         "outgoingPrefixEnabled".to_owned(),
-            title:       "Outgoing Prefixes (!en, !ru, !tr, !raw)".to_owned(),
-            description: Some(
-               "Trigger one-off outgoing translation with !<lang> or bypass auto-translate with !raw"
-                  .to_owned(),
-            ),
-            kind:        Kind::Switch(SwitchSpec {
-               default: true,
-               holds:   None,
+            description: Some("Target language when auto-translating your messages".to_owned()),
+            kind:        Kind::Select(Select {
+               options: language_choices(),
+               default: "English".to_owned(),
             }),
          },
+         // — Behavior & Prompt —
          Spec {
             key:         "outgoingConfirm".to_owned(),
-            title:       "Confirm Outgoing Translation".to_owned(),
+            title:       "Confirm Before Sending".to_owned(),
             description: Some(
-               "Show a preview prompt before sending translated outgoing messages".to_owned(),
+               "Show a preview dialog (Send Translation / Original / Cancel) before posting"
+                  .to_owned(),
             ),
             kind:        Kind::Switch(SwitchSpec {
                default: false,
@@ -129,33 +178,9 @@ impl PluginOptions {
          },
          Spec {
             key:         "contextEnabled".to_owned(),
-            title:       "Dialogue Context (7 Messages + Replies)".to_owned(),
+            title:       "Dialogue Context (7 Messages)".to_owned(),
             description: Some(
-               "Include recent chat messages and replied message as context for better slang & pronouns"
-                  .to_owned(),
-            ),
-            kind:        Kind::Switch(SwitchSpec {
-               default: true,
-               holds:   None,
-            }),
-         },
-         Spec {
-            key:         "skipBotMessages".to_owned(),
-            title:       "Skip Bot Messages in Auto-Translate".to_owned(),
-            description: Some(
-               "Do not auto-translate messages sent by bots (manual translate still works)"
-                  .to_owned(),
-            ),
-            kind:        Kind::Switch(SwitchSpec {
-               default: true,
-               holds:   None,
-            }),
-         },
-         Spec {
-            key:         "fastMode".to_owned(),
-            title:       "Fast Mode (Minimal Thinking)".to_owned(),
-            description: Some(
-               "Disables or minimizes Gemini thinking budget for lower translation latency"
+               "Include recent chat messages and replied message for accurate slang and pronouns"
                   .to_owned(),
             ),
             kind:        Kind::Switch(SwitchSpec {
@@ -167,8 +192,7 @@ impl PluginOptions {
             key:         "showModelTag".to_owned(),
             title:       "Show Model & Latency Tag".to_owned(),
             description: Some(
-               "Display model short name, latency, and cache badge next to inline translations"
-                  .to_owned(),
+               "Display model short name, latency, and cache badge below translations".to_owned(),
             ),
             kind:        Kind::Switch(SwitchSpec {
                default: true,
@@ -176,109 +200,51 @@ impl PluginOptions {
             }),
          },
          Spec {
-            key:         "autoCopy".to_owned(),
-            title:       "Auto-Copy Manual Translations".to_owned(),
-            description: Some(
-               "Automatically copy manually translated text to clipboard".to_owned(),
-            ),
-            kind:        Kind::Switch(SwitchSpec {
-               default: false,
-               holds:   None,
-            }),
-         },
-         Spec {
-            key:         "preferredModel".to_owned(),
-            title:       "Pinned Model (Optional)".to_owned(),
-            description: Some(
-               "Force a specific model first, e.g. gemini-2.5-flash (empty = automatic ranking)"
-                  .to_owned(),
-            ),
-            kind:        Kind::Text(String::new()),
-         },
-         Spec {
-            key:         "disabledModels".to_owned(),
-            title:       "Disabled Models".to_owned(),
-            description: Some("Comma-separated model IDs to skip during rotation".to_owned()),
-            kind:        Kind::Text(String::new()),
-         },
-         Spec {
             key:         "glossary".to_owned(),
             title:       "Glossary Rules".to_owned(),
             description: Some(
-               "One per line or semicolon: term (keep untranslated) or source => target"
-                  .to_owned(),
+               "One per line or semicolon: term (keep as-is) or source => target".to_owned(),
             ),
             kind:        Kind::Multiline(String::new()),
          },
          Spec {
             key:         "customPrompt".to_owned(),
             title:       "System Prompt".to_owned(),
-            description: Some("Instructions sent to Gemini for every translation".to_owned()),
-            kind:        Kind::Multiline(DEFAULT_CUSTOM_PROMPT.to_owned()),
-         },
-         Spec {
-            key:         BTN_REFRESH_MODELS.to_owned(),
-            title:       "Refresh Gemini Models".to_owned(),
-            description: Some("Fetch available text models from Gemini API now".to_owned()),
-            kind:        Kind::Button(None),
-         },
-         Spec {
-            key:         BTN_SPEED_TEST.to_owned(),
-            title:       "Run Speed Test".to_owned(),
-            description: Some("Test active API key & top model latency".to_owned()),
-            kind:        Kind::Button(None),
-         },
-         Spec {
-            key:         BTN_RESET_COOLDOWNS.to_owned(),
-            title:       "Reset Model Cooldowns".to_owned(),
             description: Some(
-               "Clear rate-limit cooldowns, daily exhausted flags, and no-quota markers"
+               "Custom instructions sent to Gemini (leave default for natural Discord chat tone)"
                   .to_owned(),
             ),
-            kind:        Kind::Button(None),
-         },
-         Spec {
-            key:         BTN_CLEAR_CACHE.to_owned(),
-            title:       "Clear Translation Cache".to_owned(),
-            description: Some(
-               "Delete cached translations and remove active inline overlays".to_owned(),
-            ),
-            kind:        Kind::Button(None),
+            kind:        Kind::Multiline(DEFAULT_CUSTOM_PROMPT.to_owned()),
          },
       ]);
    }
 
    #[must_use]
-   pub fn load() -> Self {
-      Self {
-         api_key:                 get_text("apiKey", ""),
-         extra_api_keys:          get_text("extraApiKeys", ""),
-         api_base_url:            get_text("apiBaseUrl", ""),
-         target_lang:             get_text("targetLang", "Russian"),
-         smart_two_way:           get_bool("smartTwoWay", true),
-         secondary_lang:          get_text("secondaryLang", "English"),
-         outgoing_lang:           get_text("outgoingLang", "English"),
-         outgoing_confirm:        get_bool("outgoingConfirm", false),
-         outgoing_prefix_enabled: get_bool("outgoingPrefixEnabled", true),
-         context_enabled:         get_bool("contextEnabled", true),
-         skip_bot_messages:       get_bool("skipBotMessages", true),
-         fast_mode:               get_bool("fastMode", true),
-         show_model_tag:          get_bool("showModelTag", true),
-         auto_copy:               get_bool("autoCopy", false),
-         preferred_model:         get_text("preferredModel", ""),
-         disabled_models:         get_text("disabledModels", ""),
-         glossary:                get_text("glossary", ""),
-         custom_prompt:           get_text("customPrompt", DEFAULT_CUSTOM_PROMPT),
-      }
-   }
+   pub fn load(pinned_override: Option<&str>) -> Self {
+      let raw_model = pinned_override
+         .map(str::to_owned)
+         .unwrap_or_else(|| get_text("preferredModel", AUTO_MODEL_VALUE));
+      let preferred_model = if raw_model == AUTO_MODEL_VALUE {
+         String::new()
+      } else {
+         raw_model
+      };
 
-   #[must_use]
-   pub fn disabled_model_set(&self) -> std::collections::HashSet<String> {
-      self.disabled_models
-         .split([',', ';', '\n', '\r'])
-         .map(|s| s.trim().trim_start_matches("models/").to_owned())
-         .filter(|s| !s.is_empty())
-         .collect()
+      Self {
+         api_key: get_text("apiKey", ""),
+         extra_api_keys: get_text("extraApiKeys", ""),
+         api_base_url: get_text("apiBaseUrl", ""),
+         target_lang: get_text("targetLang", "Russian"),
+         smart_two_way: get_bool("smartTwoWay", true),
+         secondary_lang: get_text("secondaryLang", "English"),
+         outgoing_lang: get_text("outgoingLang", "English"),
+         outgoing_confirm: get_bool("outgoingConfirm", false),
+         context_enabled: get_bool("contextEnabled", true),
+         show_model_tag: get_bool("showModelTag", true),
+         preferred_model,
+         glossary: get_text("glossary", ""),
+         custom_prompt: get_text("customPrompt", DEFAULT_CUSTOM_PROMPT),
+      }
    }
 }
 

@@ -1,7 +1,5 @@
-//! Async Gemini API client with key pool rotation, model ranking/pinning,
-//! thinkingConfig fallback, batch JSON history translation, and quota tracking.
-
-use std::collections::HashMap;
+//! Lean async Gemini API client: key pool rotation, automatic model ranking/pinning,
+//! always-on fast thinkingConfig with fallback, and RAM-only cache/cooldowns.
 
 use gemini_translate_core::{
    build_generate_content_body, build_generate_content_url, build_models_url,
@@ -13,9 +11,8 @@ use gemini_translate_core::{
    },
    parse_models_page,
    prompt::{
-      BATCH_MAX_CHARS, BATCH_MAX_ITEMS, PreparedBatchItem, SinglePromptInput, TranslationDirection,
-      build_batch_translation_prompt, build_glossary_rules, build_single_translation_prompt,
-      build_translation_cache_key, chunk_batch_items, parse_batch_json,
+      SinglePromptInput, TranslationDirection, build_glossary_rules,
+      build_single_translation_prompt, build_translation_cache_key,
    },
    quota::{get_key_fingerprint, make_key_cooldown_key, make_scoped_cooldown_key},
    text_guard::{is_already_in_target_script, protect_discord_tokens, restore_discord_tokens},
@@ -77,13 +74,14 @@ pub async fn fetch_and_filter_models(
             }
             STATE.with_borrow_mut(|state| {
                if reset_cooldowns {
-                  state.quota.reset_all_cooldowns();
-                  state.persist_quota();
+                  state.cooldowns.reset_all();
                }
                state.models = ranked.clone();
                state.models_updated_ms = now();
                state.persist_models();
             });
+            // Dynamically refresh the Settings model Select picker with fresh models.
+            PluginOptions::define_with_models(&ranked);
             return Ok(ranked);
          },
          Err(err) => {
@@ -115,8 +113,7 @@ async fn fetch_models_with_key(
 
       let body = String::from_utf8_lossy(&resp.body);
       if resp.status < 200 || resp.status >= 300 {
-         let parsed = classify_gemini_error(resp.status, &body);
-         return Err(parsed.detail);
+         return Err(classify_gemini_error(resp.status, &body).detail);
       }
 
       let Some((page, next)) = parse_models_page(&body) else {
@@ -158,18 +155,8 @@ async fn get_available_attempts(options: &PluginOptions) -> Result<Vec<ModelAtte
    }
 
    let ordered = apply_preferred_model(&pool, &options.preferred_model);
-   let disabled = options.disabled_model_set();
-   let active_models: Vec<ModelInfo> = ordered
-      .into_iter()
-      .filter(|m| !disabled.contains(&m.short_id))
-      .collect();
-
-   if active_models.is_empty() {
-      return Err("All Gemini models are disabled in settings.".to_owned());
-   }
 
    STATE.with_borrow_mut(|state| {
-      state.quota.ensure_day(now_ms);
       let key_pairs: Vec<(String, String)> = keys
          .iter()
          .map(|k| (k.clone(), get_key_fingerprint(k)))
@@ -177,13 +164,13 @@ async fn get_available_attempts(options: &PluginOptions) -> Result<Vec<ModelAtte
 
       let active_keys: Vec<(String, String)> = key_pairs
          .iter()
-         .filter(|(_, fp)| !state.quota.is_on_cooldown(&make_key_cooldown_key(fp), now_ms))
+         .filter(|(_, fp)| !state.cooldowns.is_on_cooldown(&make_key_cooldown_key(fp), now_ms))
          .cloned()
          .collect();
 
       let candidate_keys = if active_keys.is_empty() {
          for (_, fp) in &key_pairs {
-            state.quota.clear_cooldown(&make_key_cooldown_key(fp));
+            state.cooldowns.clear_cooldown(&make_key_cooldown_key(fp));
          }
          key_pairs
       } else {
@@ -193,10 +180,10 @@ async fn get_available_attempts(options: &PluginOptions) -> Result<Vec<ModelAtte
       let mut eligible = Vec::new();
       let mut ready = Vec::new();
 
-      // Priority: preferred > Flash > Lite > Pro > Gemma; rotate keys before downgrading model.
-      for model in &active_models {
+      // Priority: pinned > Flash > Lite > Pro > Gemma; rotate keys before downgrading model.
+      for model in &ordered {
          for (api_key, key_fp) in &candidate_keys {
-            if state.quota.is_no_quota(key_fp, &model.short_id) {
+            if state.cooldowns.is_exhausted(key_fp, &model.short_id) {
                continue;
             }
             let cooldown_key = make_scoped_cooldown_key(&model.short_id, key_fp);
@@ -206,7 +193,7 @@ async fn get_available_attempts(options: &PluginOptions) -> Result<Vec<ModelAtte
                key_fp:       key_fp.clone(),
                cooldown_key: cooldown_key.clone(),
             };
-            if !state.quota.is_on_cooldown(&cooldown_key, now_ms) {
+            if !state.cooldowns.is_on_cooldown(&cooldown_key, now_ms) {
                ready.push(attempt.clone());
             }
             eligible.push(attempt);
@@ -214,29 +201,29 @@ async fn get_available_attempts(options: &PluginOptions) -> Result<Vec<ModelAtte
       }
 
       if eligible.is_empty() {
-         return Err("All configured models have no free-tier quota on your keys.".to_owned());
+         return Err(
+            "All models exhausted for this session. Use Reset Cooldowns in Control Panel."
+               .to_owned(),
+         );
       }
 
       if !ready.is_empty() {
          return Ok(ready);
       }
 
-      // Every model/key pair is on cooldown: pick the one expiring soonest.
-      eligible.sort_by_key(|a| state.quota.cooldown_until(&a.cooldown_key));
+      eligible.sort_by_key(|a| state.cooldowns.cooldown_until(&a.cooldown_key));
       let earliest = eligible.remove(0);
-      state.quota.clear_cooldown(&earliest.cooldown_key);
+      state.cooldowns.clear_cooldown(&earliest.cooldown_key);
       Ok(vec![earliest])
    })
 }
 
-fn resolve_thinking(short_id: &str, fast_mode: bool) -> Option<ThinkingConfig> {
-   if !fast_mode {
-      return None;
-   }
+fn resolve_thinking(short_id: &str) -> Option<ThinkingConfig> {
    STATE.with_borrow(|state| {
       if let Some(pref) = state.thinking_prefs.get(short_id) {
          return *pref;
       }
+      // Fast mode is always enabled for snappy chat translation.
       build_thinking_config(short_id, true)
    })
 }
@@ -245,15 +232,13 @@ async fn call_generate_content(
    options: &PluginOptions,
    attempt: &ModelAttempt,
    prompt: &str,
-   response_mime: Option<&str>,
-) -> Result<(String, u64), (String, bool)> {
+) -> Result<(String, u64), String> {
    let url = build_generate_content_url(&options.api_base_url, &attempt.model.short_id);
-   let mut thinking = resolve_thinking(&attempt.model.short_id, options.fast_mode);
-   let mut mime = response_mime;
+   let mut thinking = resolve_thinking(&attempt.model.short_id);
    let mut tried_alt_thinking = false;
 
    for _ in 0..3 {
-      let body = build_generate_content_body(prompt, thinking, mime);
+      let body = build_generate_content_body(prompt, thinking);
       let started = now();
       let resp = match fetch(HttpRequest {
          method:  Method::Post,
@@ -271,10 +256,10 @@ async fn call_generate_content(
             let now_ms = now();
             STATE.with_borrow_mut(|state| {
                state
-                  .quota
+                  .cooldowns
                   .set_cooldown(&attempt.cooldown_key, OVERLOADED_COOLDOWN_MS, now_ms);
             });
-            return Err((format!("Network error: {err:?}"), true));
+            return Err(format!("Network error: {err:?}"));
          },
       };
 
@@ -283,78 +268,77 @@ async fn call_generate_content(
 
       if (200..300).contains(&resp.status) {
          if let Some(text) = extract_gemini_response_text(&resp_text) {
-            let now_ms = now();
             STATE.with_borrow_mut(|state| {
                state
-                  .quota
-                  .record_success(&attempt.key_fp, &attempt.model.short_id, now_ms);
-               state.persist_quota();
+                  .cooldowns
+                  .record_success(&attempt.key_fp, &attempt.model.short_id);
             });
             return Ok((text, latency));
          }
-         return Err(("Gemini returned an empty response.".to_owned(), true));
+         return Err("Gemini returned an empty response.".to_owned());
       }
 
       let err = classify_gemini_error(resp.status, &resp_text);
-      if err.is_config_error {
-         if mime.is_some() {
-            mime = None;
-            continue;
-         }
-         if let Some(curr) = thinking {
-            if !tried_alt_thinking {
-               tried_alt_thinking = true;
-               let alt = curr.alternative();
-               thinking = Some(alt);
-               STATE.with_borrow_mut(|s| {
-                  s.thinking_prefs
-                     .insert(attempt.model.short_id.clone(), Some(alt));
-               });
-               continue;
-            }
-            thinking = None;
+      if err.is_config_error
+         && let Some(curr) = thinking
+      {
+         if !tried_alt_thinking {
+            tried_alt_thinking = true;
+            let alt = curr.alternative();
+            thinking = Some(alt);
             STATE.with_borrow_mut(|s| {
                s.thinking_prefs
-                  .insert(attempt.model.short_id.clone(), None);
+                  .insert(attempt.model.short_id.clone(), Some(alt));
             });
             continue;
          }
+         thinking = None;
+         STATE.with_borrow_mut(|s| {
+            s.thinking_prefs
+               .insert(attempt.model.short_id.clone(), None);
+         });
+         continue;
       }
 
       let now_ms = now();
       STATE.with_borrow_mut(|state| {
          if err.is_invalid_key {
-            state.quota.set_cooldown(
+            state.cooldowns.set_cooldown(
                &make_key_cooldown_key(&attempt.key_fp),
                KEY_ERROR_COOLDOWN_MS,
                now_ms,
             );
-         } else if err.is_no_quota {
+         } else if err.is_no_quota || err.is_daily_limit {
             state
-               .quota
-               .mark_no_quota(&attempt.key_fp, &attempt.model.short_id);
-         } else if err.is_daily_limit {
-            state
-               .quota
-               .mark_daily_exhausted(&attempt.key_fp, &attempt.model.short_id, now_ms);
+               .cooldowns
+               .mark_session_exhausted(&attempt.key_fp, &attempt.model.short_id);
          } else if err.is_overloaded {
-            let cd = err.retry_after_ms.unwrap_or(OVERLOADED_COOLDOWN_MS).max(45_000);
-            state.quota.set_cooldown(&attempt.cooldown_key, cd, now_ms);
+            let cd = err
+               .retry_after_ms
+               .unwrap_or(OVERLOADED_COOLDOWN_MS)
+               .max(45_000);
+            state
+               .cooldowns
+               .set_cooldown(&attempt.cooldown_key, cd, now_ms);
          } else if err.is_rate_limited {
-            let cd = err.retry_after_ms.unwrap_or(RATE_LIMIT_COOLDOWN_MS).max(15_000);
-            state.quota.set_cooldown(&attempt.cooldown_key, cd, now_ms);
+            let cd = err
+               .retry_after_ms
+               .unwrap_or(RATE_LIMIT_COOLDOWN_MS)
+               .max(15_000);
+            state
+               .cooldowns
+               .set_cooldown(&attempt.cooldown_key, cd, now_ms);
          } else {
             state
-               .quota
+               .cooldowns
                .set_cooldown(&attempt.cooldown_key, ERROR_COOLDOWN_MS, now_ms);
          }
-         state.persist_quota();
       });
 
-      return Err((err.detail, true));
+      return Err(err.detail);
    }
 
-   Err(("Failed after generationConfig fallbacks.".to_owned(), true))
+   Err("Failed after thinkingConfig fallbacks.".to_owned())
 }
 
 pub async fn translate_text(
@@ -430,23 +414,21 @@ pub async fn translate_text(
       trimmed,
    );
 
-   if !bypass_cache {
-      if let Some(hit) = STATE.with_borrow_mut(|s| s.cache.get(&cache_key)) {
-         return Ok(TranslationResult {
-            translated:  hit.translated,
-            used_model:  hit.used_model,
-            target_lang: hit.target_lang,
-            latency_ms:  0,
-            cached:      true,
-         });
-      }
+   if !bypass_cache && let Some(hit) = STATE.with_borrow_mut(|s| s.cache.get(&cache_key)) {
+      return Ok(TranslationResult {
+         translated:  hit.translated,
+         used_model:  hit.used_model,
+         target_lang: hit.target_lang,
+         latency_ms:  0,
+         cached:      true,
+      });
    }
 
    let attempts = get_available_attempts(options).await?;
    let mut last_error = String::from("All Gemini models failed.");
 
    for attempt in &attempts {
-      match call_generate_content(options, attempt, &built.prompt, None).await {
+      match call_generate_content(options, attempt, &built.prompt).await {
          Ok((raw_translated, latency_ms)) => {
             let restored = restore_discord_tokens(&raw_translated, &protected.tokens);
             let final_text = restored.trim().to_owned();
@@ -463,7 +445,6 @@ pub async fn translate_text(
                      target_lang: target_lang.to_owned(),
                   },
                );
-               state.persist_cache();
             });
             return Ok(TranslationResult {
                translated:  final_text,
@@ -473,124 +454,13 @@ pub async fn translate_text(
                cached:      false,
             });
          },
-         Err((detail, _retryable)) => {
+         Err(detail) => {
             last_error = format!("{}: {detail}", attempt.model.short_id);
          },
       }
    }
 
    Err(last_error)
-}
-
-pub async fn translate_batch(
-   items: &[(u64, String)],
-   options: &PluginOptions,
-   target_lang: &str,
-) -> Result<HashMap<u64, TranslationResult>, String> {
-   let mut results: HashMap<u64, TranslationResult> = HashMap::new();
-   let mut pending: Vec<PreparedBatchItem> = Vec::new();
-
-   for (id, raw_text) in items {
-      let trimmed = raw_text.trim();
-      if trimmed.is_empty() || is_already_in_target_script(trimmed, target_lang) {
-         continue;
-      }
-      let protected = protect_discord_tokens(trimmed);
-      if !protected.has_translatable {
-         continue;
-      }
-      let glossary_block = build_glossary_rules(&options.glossary, trimmed);
-      let cache_key = build_translation_cache_key(
-         target_lang,
-         options.custom_prompt.trim(),
-         &glossary_block,
-         "",
-         trimmed,
-      );
-      if let Some(hit) = STATE.with_borrow_mut(|s| s.cache.get(&cache_key)) {
-         results.insert(
-            *id,
-            TranslationResult {
-               translated:  hit.translated,
-               used_model:  hit.used_model,
-               target_lang: hit.target_lang,
-               latency_ms:  0,
-               cached:      true,
-            },
-         );
-         continue;
-      }
-      pending.push(PreparedBatchItem {
-         id:        id.to_string(),
-         text:      trimmed.to_owned(),
-         cache_key,
-         masked:    protected.masked,
-         tokens:    protected.tokens,
-      });
-   }
-
-   if pending.is_empty() {
-      return Ok(results);
-   }
-
-   let chunks = chunk_batch_items(&pending, BATCH_MAX_ITEMS, BATCH_MAX_CHARS);
-   for chunk in chunks {
-      let attempts = get_available_attempts(options).await?;
-      let prompt = build_batch_translation_prompt(
-         &options.custom_prompt,
-         target_lang,
-         &chunk,
-         &options.glossary,
-      );
-
-      let mut chunk_parsed: Option<(HashMap<String, String>, String, u64)> = None;
-      for attempt in &attempts {
-         if let Ok((raw, latency)) =
-            call_generate_content(options, attempt, &prompt, Some("application/json")).await
-         {
-            if let Some(parsed) = parse_batch_json(&raw) {
-               chunk_parsed = Some((parsed, attempt.model.short_id.clone(), latency));
-               break;
-            }
-         }
-      }
-
-      if let Some((parsed, model_id, latency)) = chunk_parsed {
-         STATE.with_borrow_mut(|state| {
-            for (i, item) in chunk.iter().enumerate() {
-               if let Some(raw_tr) = parsed.get(&i.to_string()) {
-                  let restored = restore_discord_tokens(raw_tr, &item.tokens);
-                  let final_text = restored.trim().to_owned();
-                  if !final_text.is_empty() {
-                     state.cache.insert(
-                        item.cache_key.clone(),
-                        CachedTranslation {
-                           translated:  final_text.clone(),
-                           used_model:  model_id.clone(),
-                           target_lang: target_lang.to_owned(),
-                        },
-                     );
-                     if let Ok(mid) = item.id.parse::<u64>() {
-                        results.insert(
-                           mid,
-                           TranslationResult {
-                              translated:  final_text,
-                              used_model:  model_id.clone(),
-                              target_lang: target_lang.to_owned(),
-                              latency_ms:  latency,
-                              cached:      false,
-                           },
-                        );
-                     }
-                  }
-               }
-            }
-            state.persist_cache();
-         });
-      }
-   }
-
-   Ok(results)
 }
 
 pub async fn run_speed_test(options: &PluginOptions) -> Result<TranslationResult, String> {
@@ -616,13 +486,11 @@ pub async fn run_speed_test(options: &PluginOptions) -> Result<TranslationResult
 pub fn active_top_model_label(options: &PluginOptions) -> String {
    STATE.with_borrow(|state| {
       if state.models.is_empty() {
-         return "not fetched yet".to_owned();
+         return "auto (not loaded yet)".to_owned();
       }
       let ordered = apply_preferred_model(&state.models, &options.preferred_model);
-      let disabled = options.disabled_model_set();
       ordered
-         .into_iter()
-         .find(|m| !disabled.contains(&m.short_id))
-         .map_or_else(|| "all disabled".to_owned(), |m| m.short_id)
+         .first()
+         .map_or_else(|| "none".to_owned(), |m| m.short_id.clone())
    })
 }

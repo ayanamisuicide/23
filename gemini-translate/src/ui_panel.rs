@@ -1,26 +1,23 @@
-//! Native cross-platform Sunbird UI dialogs (Control Panel & Translation Viewer)
-//! and header button mount.
+//! Redesigned cross-platform Sunbird Control Panel (`ui::open_dialog`) and chat header button.
 
-use gemini_translate_core::{
-   models::parse_api_keys,
-   quota::{format_duration_ms, format_usage_badge, get_ms_until_pacific_midnight},
-};
+use gemini_translate_core::models::parse_api_keys;
+use sunbird_sdk::Slot;
 
 use crate::{
    Hook,
    api::active_top_model_label,
-   settings::PluginOptions,
+   settings::{AUTO_MODEL_VALUE, PluginOptions},
    state::{DashboardNodes, STATE},
    sunbird::plugin::{
       host::now,
       types::Icon,
       ui::{
-         Align, Button, ButtonStyle, Component, Dialog, DialogSize, Mounted, Node, Space, Stack,
-         Text, TextStyle, Toggle, current_place, mount, open_dialog, toast,
+         Align, Button, ButtonStyle, Component, Dialog, DialogSize, Mounted, Node, Select,
+         SelectEntry, Space, Stack, Text, TextStyle, Toggle, current_place, mount, open_dialog,
+         toast,
       },
    },
 };
-use sunbird_sdk::Slot;
 
 const HEADER_ICON_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>"#;
 
@@ -40,27 +37,46 @@ pub fn mount_header_button() -> Option<Mounted> {
    mount(Slot::HeaderActions.name(), &btn).ok()
 }
 
+fn build_model_select_spec(options: &PluginOptions) -> Select {
+   let mut entries = vec![SelectEntry {
+      value: AUTO_MODEL_VALUE.to_owned(),
+      label: "Auto (Best Available)".to_owned(),
+   }];
+   STATE.with_borrow(|state| {
+      for m in &state.models {
+         let label = if m.display_name.is_empty() || m.display_name == m.short_id {
+            m.short_id.clone()
+         } else {
+            format!("{} ({})", m.display_name, m.short_id)
+         };
+         entries.push(SelectEntry {
+            value: m.short_id.clone(),
+            label,
+         });
+      }
+   });
+   let selected = if options.preferred_model.is_empty() {
+      Some(AUTO_MODEL_VALUE.to_owned())
+   } else {
+      Some(options.preferred_model.clone())
+   };
+   Select { entries, selected }
+}
+
 #[must_use]
 pub fn build_status_summary(options: &PluginOptions, channel_id: Option<u64>) -> String {
    let keys = parse_api_keys(&options.api_key, &options.extra_api_keys);
    let top_model = active_top_model_label(options);
    let now_ms = now();
-   let reset_in = format_duration_ms(get_ms_until_pacific_midnight(now_ms));
 
-   STATE.with_borrow_mut(|state| {
-      let used_total = state.quota.total_used_today(now_ms);
-      let top_used = if state.models.is_empty() {
-         0
+   STATE.with_borrow(|state| {
+      let cd_count = state.cooldowns.active_cooldown_count(now_ms);
+      let key_status = if keys.is_empty() {
+         "No API key set".to_owned()
       } else {
-         state.quota.model_used_today(&top_model, now_ms)
+         format!("{} key(s) in pool", keys.len())
       };
-      let badge = format_usage_badge(&top_model, top_used);
-      let model_line = if badge.is_empty() {
-         top_model.clone()
-      } else {
-         format!("{top_model} ({badge})")
-      };
-      let ch_status = match channel_id {
+      let ch_line = match channel_id {
          Some(cid) => {
             let inc = if state.auto_channels.contains(&cid) {
                "ON"
@@ -72,30 +88,31 @@ pub fn build_status_summary(options: &PluginOptions, channel_id: Option<u64>) ->
             } else {
                "OFF"
             };
-            format!(
-               "Channel: incoming {inc} · outgoing {out}\nLanguages: in → {} | out → {}",
-               options.target_lang, options.outgoing_lang
-            )
+            format!("Channel: in {inc} · out {out}")
          },
          None => format!(
-            "Auto channels: {} in · {} out\nLanguages: in → {} | out → {}",
+            "Active channels: {} in · {} out",
             state.auto_channels.len(),
-            state.outgoing_channels.len(),
-            options.target_lang,
-            options.outgoing_lang
+            state.outgoing_channels.len()
          ),
       };
       format!(
-         "{ch_status}\nAPI Keys: {} · Top model: {model_line}\nRequests today: {used_total} · Reset in {reset_in}\nCache: {} entries · Active overlays: {}",
-         keys.len(),
+         "{key_status} · Active: {top_model}\n{ch_line} · {} → {}\nCooldowns: {cd_count} · RAM cache: {} · Overlays: {}",
+         options.target_lang,
+         options.outgoing_lang,
          state.cache.len(),
          state.notes.len()
       )
    })
 }
 
+pub fn load_current_options() -> PluginOptions {
+   let pinned = STATE.with_borrow(|s| s.pinned_override.clone());
+   PluginOptions::load(pinned.as_deref())
+}
+
 pub fn open_dashboard_dialog(channel_override: Option<u64>) {
-   let options = PluginOptions::load();
+   let options = load_current_options();
    let channel_id = channel_override.or_else(|| current_place().channel);
 
    let Ok(root) = Node::create(
@@ -110,21 +127,8 @@ pub fn open_dashboard_dialog(channel_override: Option<u64>) {
       return;
    };
 
-   let summary = build_status_summary(&options, channel_id);
-   let Ok(status_node) = Node::create(
-      Hook::DashboardStatus.into(),
-      &Component::Text(Text {
-         value: summary.clone(),
-         style: TextStyle::Body,
-         color: None,
-      }),
-   ) else {
-      return;
-   };
-   root.insert(&status_node, None);
-
+   // Section 1: Current Channel toggles
    let (mut auto_toggle, mut outgoing_toggle) = (None, None);
-
    if let Some(cid) = channel_id {
       let (inc_on, out_on) = STATE.with_borrow(|s| {
          (
@@ -133,14 +137,21 @@ pub fn open_dashboard_dialog(channel_override: Option<u64>) {
          )
       });
 
-      if let Ok(div) = Node::create(Hook::DashboardStatic.into(), &Component::Divider) {
-         root.insert(&div, None);
+      if let Ok(hdr) = Node::create(
+         Hook::DashboardStatic.into(),
+         &Component::Text(Text {
+            value: "This Channel".to_owned(),
+            style: TextStyle::Heading,
+            color: None,
+         }),
+      ) {
+         root.insert(&hdr, None);
       }
 
       if let Ok(t) = Node::create(
          Hook::ToggleAutoChannel.into(),
          &Component::Toggle(Toggle {
-            label: format!("Auto-translate incoming (→ {})", options.target_lang),
+            label: format!("Auto-translate incoming → {}", options.target_lang),
             on:    inc_on,
          }),
       ) {
@@ -151,7 +162,7 @@ pub fn open_dashboard_dialog(channel_override: Option<u64>) {
       if let Ok(t) = Node::create(
          Hook::ToggleOutgoingChannel.into(),
          &Component::Toggle(Toggle {
-            label: format!("Auto-translate outgoing (→ {})", options.outgoing_lang),
+            label: format!("Auto-translate outgoing → {}", options.outgoing_lang),
             on:    out_on,
          }),
       ) {
@@ -159,96 +170,95 @@ pub fn open_dashboard_dialog(channel_override: Option<u64>) {
          outgoing_toggle = Some(t);
       }
 
-      if let Ok(btn_hist) = Node::create(
-         Hook::BtnTranslateHistory.into(),
-         &Component::Button(Button {
-            label:    "Translate Last 20 Messages".to_owned(),
-            icon:     None,
-            style:    ButtonStyle::Primary,
-            active:   false,
-            disabled: false,
-         }),
-      ) {
-         root.insert(&btn_hist, None);
+      if let Ok(div) = Node::create(Hook::DashboardStatic.into(), &Component::Divider) {
+         root.insert(&div, None);
       }
    }
 
-   if let Ok(div) = Node::create(Hook::DashboardStatic.into(), &Component::Divider) {
-      root.insert(&div, None);
+   // Section 2: Model & Pool status + live Select picker
+   if let Ok(hdr) = Node::create(
+      Hook::DashboardStatic.into(),
+      &Component::Text(Text {
+         value: "Engine & Model".to_owned(),
+         style: TextStyle::Heading,
+         color: None,
+      }),
+   ) {
+      root.insert(&hdr, None);
    }
 
-   if let Ok(row1) = Node::create(
+   let summary = build_status_summary(&options, channel_id);
+   let Ok(status_node) = Node::create(
+      Hook::DashboardStatus.into(),
+      &Component::Text(Text {
+         value: summary.clone(),
+         style: TextStyle::Muted,
+         color: None,
+      }),
+   ) else {
+      return;
+   };
+   root.insert(&status_node, None);
+
+   let model_select = Node::create_select(
+      Hook::SelectModel.into(),
+      &build_model_select_spec(&options),
+   )
+   .ok();
+   if let Some(sel) = &model_select {
+      root.insert(sel, None);
+   }
+
+   // Section 3: Footer diagnostics actions
+   let footer = Node::create(
       Hook::DashboardStatic.into(),
       &Component::Row(Stack {
          gap:   Space::Sm,
          align: Align::Center,
          wrap:  true,
       }),
-   ) {
-      if let Ok(btn) = Node::create(
-         Hook::BtnRefreshModels.into(),
-         &Component::Button(Button {
-            label:    "Refresh Models".to_owned(),
-            icon:     None,
-            style:    ButtonStyle::Secondary,
-            active:   false,
-            disabled: false,
-         }),
-      ) {
-         row1.insert(&btn, None);
+   )
+   .ok();
+
+   if let Some(row) = &footer {
+      for (hook, label, style) in [
+         (Hook::BtnRefreshModels, "Refresh Models", ButtonStyle::Primary),
+         (Hook::BtnSpeedTest, "Speed Test", ButtonStyle::Secondary),
+         (
+            Hook::BtnResetCooldowns,
+            "Reset Cooldowns",
+            ButtonStyle::Secondary,
+         ),
+         (Hook::BtnClearCache, "Clear Cache", ButtonStyle::Danger),
+      ] {
+         if let Ok(btn) = Node::create(
+            hook.into(),
+            &Component::Button(Button {
+               label:    label.to_owned(),
+               icon:     None,
+               style,
+               active:   false,
+               disabled: false,
+            }),
+         ) {
+            row.insert(&btn, None);
+         }
       }
-      if let Ok(btn) = Node::create(
-         Hook::BtnSpeedTest.into(),
-         &Component::Button(Button {
-            label:    "Speed Test".to_owned(),
-            icon:     None,
-            style:    ButtonStyle::Secondary,
-            active:   false,
-            disabled: false,
-         }),
-      ) {
-         row1.insert(&btn, None);
-      }
-      if let Ok(btn) = Node::create(
-         Hook::BtnResetCooldowns.into(),
-         &Component::Button(Button {
-            label:    "Reset Cooldowns".to_owned(),
-            icon:     None,
-            style:    ButtonStyle::Secondary,
-            active:   false,
-            disabled: false,
-         }),
-      ) {
-         row1.insert(&btn, None);
-      }
-      if let Ok(btn) = Node::create(
-         Hook::BtnClearCache.into(),
-         &Component::Button(Button {
-            label:    "Clear Cache".to_owned(),
-            icon:     None,
-            style:    ButtonStyle::Danger,
-            active:   false,
-            disabled: false,
-         }),
-      ) {
-         row1.insert(&btn, None);
-      }
-      root.insert(&row1, None);
    }
 
    let subtitle = Some(format!(
-      "v{} · Rust WASM · Sunbird Cross-Platform",
+      "v{} · Rust WASM · Discord Phoenix",
       env!("CARGO_PKG_VERSION")
    ));
 
    match open_dialog(
       &Dialog {
-         title: "Gemini Translate".to_owned(),
+         title: "✦ Gemini Translate".to_owned(),
          subtitle,
          size: DialogSize::Medium,
       },
       &root,
-      None,
+      footer.as_ref(),
    ) {
       Ok(dialog) => {
          STATE.with_borrow_mut(|state| {
@@ -258,6 +268,7 @@ pub fn open_dashboard_dialog(channel_override: Option<u64>) {
                status_node,
                auto_toggle,
                outgoing_toggle,
+               model_select,
             });
          });
       },
@@ -268,85 +279,33 @@ pub fn open_dashboard_dialog(channel_override: Option<u64>) {
 }
 
 pub fn refresh_dashboard_status() {
-   let options = PluginOptions::load();
+   let options = load_current_options();
    let channel_id = STATE.with_borrow(|s| s.dashboard.as_ref().and_then(|d| d.channel_id));
    let summary = build_status_summary(&options, channel_id);
+   let select_spec = build_model_select_spec(&options);
+
    STATE.with_borrow(|state| {
       if let Some(dash) = &state.dashboard {
          let _ = dash.status_node.update(&Component::Text(Text {
             value: summary,
-            style: TextStyle::Body,
+            style: TextStyle::Muted,
             color: None,
          }));
          if let (Some(cid), Some(toggle)) = (dash.channel_id, &dash.auto_toggle) {
             let _ = toggle.update(&Component::Toggle(Toggle {
-               label: format!("Auto-translate incoming (→ {})", options.target_lang),
+               label: format!("Auto-translate incoming → {}", options.target_lang),
                on:    state.auto_channels.contains(&cid),
             }));
          }
          if let (Some(cid), Some(toggle)) = (dash.channel_id, &dash.outgoing_toggle) {
             let _ = toggle.update(&Component::Toggle(Toggle {
-               label: format!("Auto-translate outgoing (→ {})", options.outgoing_lang),
+               label: format!("Auto-translate outgoing → {}", options.outgoing_lang),
                on:    state.outgoing_channels.contains(&cid),
             }));
          }
+         if let Some(sel) = &dash.model_select {
+            let _ = sel.update_select(&select_spec);
+         }
       }
    });
-}
-
-pub fn open_translation_result_dialog(title: &str, subtitle: &str, translated: &str) {
-   STATE.with_borrow_mut(|state| {
-      state.last_tr_result = translated.to_owned();
-   });
-
-   let Ok(root) = Node::create(
-      Hook::ResultRoot.into(),
-      &Component::Column(Stack {
-         gap:   Space::Md,
-         align: Align::Stretch,
-         wrap:  false,
-      }),
-   ) else {
-      toast(translated);
-      return;
-   };
-
-   if let Ok(txt) = Node::create(
-      Hook::DashboardStatic.into(),
-      &Component::Text(Text {
-         value: translated.to_owned(),
-         style: TextStyle::Body,
-         color: None,
-      }),
-   ) {
-      root.insert(&txt, None);
-   }
-
-   let footer = Node::create(
-      Hook::BtnCopyResult.into(),
-      &Component::Button(Button {
-         label:    "Copy Translation".to_owned(),
-         icon:     None,
-         style:    ButtonStyle::Primary,
-         active:   false,
-         disabled: false,
-      }),
-   )
-   .ok();
-
-   if let Ok(mounted) = open_dialog(
-      &Dialog {
-         title:    title.to_owned(),
-         subtitle: Some(subtitle.to_owned()),
-         size:     DialogSize::Medium,
-      },
-      &root,
-      footer.as_ref(),
-   ) {
-      STATE.with_borrow_mut(|state| {
-         state.result_dialog = Some(mounted);
-      });
-   } else {
-      toast(translated);
-   }
 }
