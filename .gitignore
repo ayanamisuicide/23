@@ -1,6 +1,4 @@
-node_modules/
-dist/
-*.log
+/target/
+/dist/
+*.wasm
 .DS_Store
-src/unbound-i18n.d.ts
-src/unbound-settings.d.ts

@@ -1,0 +1,112 @@
+name: Build & Release Sunbird WASM Plugin
+
+on:
+  push:
+    branches: [dev]
+    tags: ["v*"]
+  pull_request:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  BINARYEN: version_133
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchains (nightly for WASM + stable for host tests)
+        run: |
+          rustup show
+          rustup toolchain install stable --profile minimal --component clippy
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run core unit tests
+        run: cargo +stable test -p gemini-translate-core --target x86_64-unknown-linux-gnu
+
+      - name: Run Clippy on core
+        run: cargo +stable clippy -p gemini-translate-core --target x86_64-unknown-linux-gnu --all-targets -- -D warnings
+
+      - name: Install wasm-opt (Binaryen)
+        run: |
+          cd "$RUNNER_TEMP"
+          name="binaryen-$BINARYEN-x86_64-linux.tar.gz"
+          curl -fsSLO "https://github.com/WebAssembly/binaryen/releases/download/$BINARYEN/$name"
+          curl -fsSLO "https://github.com/WebAssembly/binaryen/releases/download/$BINARYEN/$name.sha256"
+          sha256sum -c "$name.sha256"
+          tar xzf "$name"
+          echo "$RUNNER_TEMP/binaryen-$BINARYEN/bin" >> "$GITHUB_PATH"
+
+      - name: Install Sunbird plugin-pack
+        run: |
+          rev=$(grep -oP 'sunbird-sdk\s*=.*rev = "\K[0-9a-f]{40}' Cargo.toml)
+          cd "$RUNNER_TEMP"
+          cargo +stable install --locked --git https://github.com/sunbird-tools/sunbird --rev "$rev" plugin-pack
+
+      - name: Build & pack cross-platform WASM component
+        run: |
+          plugin-pack gemini-translate --out dist
+          ls -lh dist/gemini-translate.wasm
+
+      - name: Generate Sunbird external.json repository index
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, pathlib, re
+
+          wasm = pathlib.Path("dist/gemini-translate.wasm")
+          sha256 = hashlib.sha256(wasm.read_bytes()).hexdigest()
+          cargo = pathlib.Path("Cargo.toml").read_text(encoding="utf-8")
+          m = re.search(r'^version\s*=\s*"([^"]+)"', cargo, re.M)
+          version = m.group(1) if m else "2.0.0"
+
+          index = [
+              {
+                  "name": "gemini-translate",
+                  "description": "Translate incoming and outgoing Discord messages via Gemini API with key pool rotation, 7-message dialogue context, and smart model selection.",
+                  "format": "wasm",
+                  "url": "gemini-translate.wasm",
+                  "sha256": sha256,
+              }
+          ]
+          pathlib.Path("dist/external.json").write_text(
+              json.dumps(index, indent=2) + "\n", encoding="utf-8"
+          )
+          print(f"Generated dist/external.json for v{version} (sha256={sha256})")
+          PY
+          cat dist/external.json
+
+      - name: Upload WASM build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemini-translate-sunbird-wasm
+          path: |
+            dist/gemini-translate.wasm
+            dist/external.json
+
+      - name: Publish GitHub Release for Sunbird repository auto-install
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/dev' || startsWith(github.ref, 'refs/tags/v'))
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(grep -oP '^version\s*=\s*"\K[^"]+' Cargo.toml | head -n 1)
+          tag="v${version}"
+          title="Gemini Translate ${tag} (Sunbird Rust WASM)"
+          notes="Cross-platform Sunbird WASM component for Discord Phoenix (iOS, Android, Windows, macOS, Linux). Add \`${GITHUB_REPOSITORY}\` in **Settings → Sunbird → Repositories** to install and receive automatic SHA-256 verified updates."
+
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/gemini-translate.wasm dist/external.json --clobber
+          else
+            gh release create "$tag" dist/gemini-translate.wasm dist/external.json \
+              --target "$GITHUB_SHA" \
+              --title "$title" \
+              --notes "$notes" \
+              --latest
+          fi
