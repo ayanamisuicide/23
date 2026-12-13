@@ -12,16 +12,17 @@ pub const AUTO_MODEL_VALUE: &str = "__auto__";
 
 #[derive(Debug, Clone)]
 pub struct PluginOptions {
-   pub api_key:          String,
-   pub extra_api_keys:   String,
-   pub api_base_url:     String,
-   pub smart_two_way:    bool,
-   pub outgoing_confirm: bool,
-   pub context_enabled:  bool,
-   pub show_model_tag:   bool,
-   pub preferred_model:  String,
-   pub glossary:         String,
-   pub custom_prompt:    String,
+   pub api_key:                   String,
+   pub extra_api_keys:            String,
+   pub api_base_url:              String,
+   pub smart_two_way:             bool,
+   pub outgoing_confirm:          bool,
+   pub seamless_desktop_outgoing: bool,
+   pub context_enabled:           bool,
+   pub show_model_tag:            bool,
+   pub preferred_model:           String,
+   pub glossary:                  String,
+   pub custom_prompt:             String,
 }
 
 fn model_choices(models: &[ModelInfo]) -> Vec<Choice> {
@@ -52,7 +53,7 @@ impl PluginOptions {
             key:         BTN_OPEN_DASHBOARD.to_owned(),
             title:       "✦ Открыть панель Gemini Translate".to_owned(),
             description: Some(
-               "Автоперевод чата (входящие → RU, исходящие → EN), выбор модели и диагностика"
+               "Автоперевод чата (входящие → RU, исходящие → EN), перевод истории и диагностика"
                   .to_owned(),
             ),
             kind:        Kind::Button(Some(Icon::Mana("PuzzlePiecePlus".to_owned()))),
@@ -90,6 +91,18 @@ impl PluginOptions {
             title:       "Умный RU ↔ EN при ручном переводе".to_owned(),
             description: Some(
                "Если вручную перевести русское сообщение — переведёт на английский".to_owned(),
+            ),
+            kind:        Kind::Switch(SwitchSpec {
+               default: true,
+               holds:   None,
+            }),
+         },
+         Spec {
+            key:         "seamlessDesktopOutgoing".to_owned(),
+            title:       "Бесшовная отправка на ПК (без плашки ошибки)".to_owned(),
+            description: Some(
+               "На Desktop переводит через мгновенное редактирование вместо отмены запроса, чтобы не мигала красная ошибка «не отправлено»"
+                  .to_owned(),
             ),
             kind:        Kind::Switch(SwitchSpec {
                default: true,
@@ -177,6 +190,7 @@ impl PluginOptions {
          api_base_url: get_text("apiBaseUrl", ""),
          smart_two_way: get_bool("smartTwoWay", true),
          outgoing_confirm: get_bool("outgoingConfirm", false),
+         seamless_desktop_outgoing: get_bool("seamlessDesktopOutgoing", true),
          context_enabled: get_bool("contextEnabled", true),
          show_model_tag: get_bool("showModelTag", true),
          preferred_model,

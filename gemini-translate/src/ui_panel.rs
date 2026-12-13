@@ -1,4 +1,4 @@
-//! Native iOS-first Sunbird UI (`ui::open_page`) and Retina chat header button.
+//! Native iOS-first Sunbird UI (`ui::open_page`), Retina chat header button, and Desktop live activity panel.
 
 use gemini_translate_core::models::parse_api_keys;
 use sunbird_sdk::Slot;
@@ -12,9 +12,9 @@ use crate::{
       host::now,
       types::Icon,
       ui::{
-         Align, Button, ButtonStyle, Checkbox, Component, Image, Mounted, Node, Scroll, Select,
-         SelectEntry, Space, Stack, Text, TextStyle, Toggle, current_place, mount, open_page,
-         toast,
+         Align, Button, ButtonStyle, Checkbox, Component, Image, Mounted, Node, Panel, PanelButton,
+         PanelProgress, Scroll, Select, SelectEntry, Space, Stack, Text, TextStyle, Toggle,
+         current_place, mount, open_page, toast,
       },
    },
 };
@@ -30,20 +30,25 @@ pub const COLOR_WARN: u32 = 0xF0_B2_32;
 pub const COLOR_ERR: u32 = 0xF2_3F_43;
 pub const COLOR_LOADING: u32 = 0x8B_9B_FF;
 
-pub fn mount_header_button() -> Option<Mounted> {
+fn make_header_button_component(active: bool) -> Component {
+   Component::Button(Button {
+      label:    "Gemini Translate".to_owned(),
+      icon:     Some(Icon::Url(HEADER_ICON_URL.to_owned())),
+      style:    ButtonStyle::Icon,
+      active,
+      disabled: false,
+   })
+}
+
+pub fn mount_header_button() -> Option<(Mounted, Node)> {
    let btn = Node::create(
       Hook::HeaderButton.into(),
-      &Component::Button(Button {
-         label:    "Gemini Translate".to_owned(),
-         icon:     Some(Icon::Url(HEADER_ICON_URL.to_owned())),
-         style:    ButtonStyle::Icon,
-         active:   false,
-         disabled: false,
-      }),
+      &make_header_button_component(false),
    )
    .ok()?;
 
-   mount(Slot::HeaderActions.name(), &btn).ok()
+   let mounted = mount(Slot::HeaderActions.name(), &btn).ok()?;
+   Some((mounted, btn))
 }
 
 fn build_model_select_spec(options: &PluginOptions) -> Select {
@@ -80,9 +85,32 @@ fn build_status_badge(options: &PluginOptions) -> (String, u32) {
          COLOR_WARN,
       );
    }
+   let active_badge = STATE.with_borrow(|s| {
+      if let Some(job) = &s.history_job {
+         if job.total > 0 {
+            return Some(format!("● Перевод чата: {} / {}", job.done, job.total));
+         }
+         return Some("● Загрузка сообщений чата…".to_owned());
+      }
+      let total = s.active_process_count();
+      if total > 0 {
+         return Some(format!(
+            "● Перевожу… (входящих: {} · исходящих: {})",
+            s.in_flight_messages.len(),
+            s.active_outgoing
+         ));
+      }
+      None
+   });
+   if let Some(text) = active_badge {
+      return (text, COLOR_LOADING);
+   }
    if let Some(upd) = STATE.with_borrow(|s| s.update_available.clone()) {
       return (
-         format!("● Доступно обновление {}  ·  Входящие → RU  ·  Исходящие → EN", upd.tag),
+         format!(
+            "● Доступно обновление {}  ·  Входящие → RU  ·  Исходящие → EN",
+            upd.tag
+         ),
          COLOR_LOADING,
       );
    }
@@ -125,8 +153,24 @@ pub fn build_status_summary(options: &PluginOptions, channel_id: Option<u64>) ->
             state.outgoing_channels.len()
          ),
       };
+      let proc_line = if let Some(job) = &state.history_job {
+         if job.total > 0 {
+            format!("Процессы: перевод чата {}/{}", job.done, job.total)
+         } else {
+            "Процессы: загрузка истории чата…".to_owned()
+         }
+      } else if state.active_process_count() > 0 {
+         format!(
+            "Процессы: в работе {} (вх: {} · исх: {})",
+            state.active_process_count(),
+            state.in_flight_messages.len(),
+            state.active_outgoing
+         )
+      } else {
+         "Процессы: ожидание".to_owned()
+      };
       format!(
-         "Ключи:    {key_status}\nМодель:   {top_model}\n{ch_line}\nКэш RAM:  {} · Переводов: {} · Лимиты: {cd_count}",
+         "Ключи:    {key_status}\nМодель:   {top_model}\n{ch_line}\n{proc_line}\nКэш RAM:  {} · Переводов: {} · Лимиты: {cd_count}",
          state.cache.len(),
          state.notes.len()
       )
@@ -173,6 +217,32 @@ fn update_toggle_node(toggle: &ToggleNode, label: &str, on: bool) {
             on,
          }));
       },
+   }
+}
+
+fn make_history_button_component() -> Component {
+   let running = STATE.with_borrow(|s| s.history_job.clone());
+   if let Some(job) = running {
+      let label = if job.total > 0 {
+         format!("Остановить перевод чата ({}/{})", job.done, job.total)
+      } else {
+         "Остановить загрузку чата".to_owned()
+      };
+      Component::Button(Button {
+         label,
+         icon: Some(Icon::Mana("Trash".to_owned())),
+         style: ButtonStyle::Danger,
+         active: false,
+         disabled: job.cancel_requested,
+      })
+   } else {
+      Component::Button(Button {
+         label:    "Перевести весь чат (последние 30)".to_owned(),
+         icon:     Some(Icon::Mana("MagnifyingGlass".to_owned())),
+         style:    ButtonStyle::Primary,
+         active:   false,
+         disabled: false,
+      })
    }
 }
 
@@ -268,7 +338,7 @@ pub fn open_dashboard_page(channel_override: Option<u64>) {
       root.insert(&hero_wrap, None);
    }
 
-   // 2. Color-coded live status badge.
+   // 2. Color-coded live status badge (shows active translation jobs in real time).
    let (badge_text, badge_color) = build_status_badge(&options);
    let Ok(badge_node) = Node::create(
       Hook::DashboardStatic.into(),
@@ -297,8 +367,8 @@ pub fn open_dashboard_page(channel_override: Option<u64>) {
    let _ = status_node.set_code_highlight(false);
    root.insert(&status_node, None);
 
-   // 4. Current channel grouped checkboxes (native Discord settings card on iOS).
-   let (mut auto_check, mut outgoing_check) = (None, None);
+   // 4. Current channel grouped checkboxes + Translate Entire Chat button.
+   let (mut auto_check, mut outgoing_check, mut history_btn) = (None, None, None);
    if let Some(cid) = channel_id {
       let (inc_on, out_on) = STATE.with_borrow(|s| {
          (
@@ -326,6 +396,13 @@ pub fn open_dashboard_page(channel_override: Option<u64>) {
       {
          root.insert(t.node(), None);
          outgoing_check = Some(t);
+      }
+      if let Ok(btn) = Node::create(
+         Hook::BtnTranslateChat.into(),
+         &make_history_button_component(),
+      ) {
+         root.insert(&btn, None);
+         history_btn = Some(btn);
       }
    }
 
@@ -422,7 +499,7 @@ pub fn open_dashboard_page(channel_override: Option<u64>) {
       root.insert(btn, None);
    }
 
-   // 8. Live inline feedback strip (shows colored results for Refresh / Speed Test / Reset / Clear / Updates).
+   // 8. Live inline feedback strip.
    let Ok(feedback_node) = Node::create(
       Hook::DashboardFeedback.into(),
       &Component::Text(Text {
@@ -446,6 +523,7 @@ pub fn open_dashboard_page(channel_override: Option<u64>) {
                feedback_node,
                auto_check,
                outgoing_check,
+               history_btn,
                model_select,
                refresh_btn,
                speed_btn,
@@ -465,6 +543,7 @@ pub fn refresh_dashboard_status() {
    let (badge_text, badge_color) = build_status_badge(&options);
    let summary = build_status_summary(&options, channel_id);
    let select_spec = build_model_select_spec(&options);
+   let history_comp = make_history_button_component();
    let update_comp = make_update_button_component(false);
 
    STATE.with_borrow(|state| {
@@ -490,6 +569,9 @@ pub fn refresh_dashboard_status() {
                state.outgoing_channels.contains(&cid),
             );
          }
+         if let Some(btn) = &dash.history_btn {
+            let _ = btn.update(&history_comp);
+         }
          if let Some(sel) = &dash.model_select {
             let _ = sel.update_select(&select_spec);
          }
@@ -498,6 +580,68 @@ pub fn refresh_dashboard_status() {
          }
       }
    });
+}
+
+/// Syncs all live activity indicators: header button highlight, Desktop `UserPanel` progress bar,
+/// and open dashboard status card.
+pub fn sync_activity_indicators() {
+   STATE.with_borrow(|state| {
+      let busy = state.active_process_count() > 0;
+      if let Some(btn) = &state.header_btn {
+         let _ = btn.update(&make_header_button_component(busy));
+      }
+
+      if let Some(panel) = &state.user_panel {
+         if let Some(job) = &state.history_job {
+            let (subtitle, progress) = if job.total > 0 {
+               let frac = (job.done as f32 / job.total as f32).clamp(0.0, 1.0);
+               (
+                  format!("Перевод чата: {} / {}", job.done, job.total),
+                  Some(PanelProgress {
+                     value: frac,
+                     start: job.done.to_string(),
+                     end:   job.total.to_string(),
+                  }),
+               )
+            } else {
+               ("Загрузка истории чата…".to_owned(), None)
+            };
+            panel.update(Some(&Panel {
+               image:    Some(HEADER_ICON_URL.to_owned()),
+               title:    "✦ Gemini Translate".to_owned(),
+               subtitle,
+               progress,
+               buttons:  vec![PanelButton {
+                  tag:    Hook::BtnTranslateChat.into(),
+                  label:  "Стоп".to_owned(),
+                  icon:   Some(Icon::Mana("Trash".to_owned())),
+                  active: false,
+               }],
+            }));
+         } else if busy {
+            let mut parts = Vec::new();
+            if !state.in_flight_messages.is_empty() {
+               parts.push(format!("вх: {}", state.in_flight_messages.len()));
+            }
+            if state.active_outgoing > 0 {
+               parts.push(format!("исх: {}", state.active_outgoing));
+            }
+            panel.update(Some(&Panel {
+               image:    Some(HEADER_ICON_URL.to_owned()),
+               title:    "✦ Gemini Translate".to_owned(),
+               subtitle: format!("Перевожу… ({})", parts.join(" · ")),
+               progress: None,
+               buttons:  vec![],
+            }));
+         } else {
+            panel.update(None);
+         }
+      }
+   });
+
+   if STATE.with_borrow(|s| s.dashboard.is_some()) {
+      refresh_dashboard_status();
+   }
 }
 
 pub fn set_dashboard_feedback(message: &str, color: Option<u32>) {

@@ -24,7 +24,7 @@ use crate::sunbird::plugin::{
    host::now,
    messages::SendHook,
    storage,
-   ui::{Action, Decorator, Mounted, Node},
+   ui::{Action, Decorator, Mounted, Node, UserPanel},
 };
 
 const STORAGE_MODELS: &str = "models_v2";
@@ -61,6 +61,20 @@ pub struct PendingOutgoing {
    pub text:       String,
 }
 
+#[derive(Debug, Clone)]
+pub struct SeamlessPending {
+   pub channel_id: u64,
+   pub text:       String,
+   pub created_ms: u64,
+}
+
+#[derive(Debug, Clone)]
+pub struct HistoryJob {
+   pub total:            usize,
+   pub done:             usize,
+   pub cancel_requested: bool,
+}
+
 pub enum ToggleNode {
    Checkbox(Node),
    Switch(Node),
@@ -82,6 +96,7 @@ pub struct DashboardNodes {
    pub feedback_node:  Node,
    pub auto_check:     Option<ToggleNode>,
    pub outgoing_check: Option<ToggleNode>,
+   pub history_btn:    Option<Node>,
    pub model_select:   Option<Node>,
    pub refresh_btn:    Option<Node>,
    pub speed_btn:      Option<Node>,
@@ -90,29 +105,34 @@ pub struct DashboardNodes {
 
 #[derive(Default)]
 pub struct PluginState {
-   pub cache:                TranslationCache,
-   pub cooldowns:            CooldownTracker,
-   pub models:               Vec<ModelInfo>,
-   pub models_updated_ms:    u64,
-   pub pinned_override:      Option<String>,
-   pub thinking_prefs:       HashMap<String, Option<ThinkingConfig>>,
-   pub auto_channels:        HashSet<u64>,
-   pub outgoing_channels:    HashSet<u64>,
-   pub notes:                Vec<(u64, RenderedNote)>,
-   pub channel_history:      HashMap<u64, VecDeque<MessageRecord>>,
-   pub pending_outgoing:     HashMap<u64, PendingOutgoing>,
-   pub next_outgoing_seq:    u64,
-   pub translated_edits:     HashMap<u64, String>,
-   pub in_flight_messages:   HashSet<u64>,
-   pub update_available:     Option<UpdateInfo>,
-   pub last_update_check_ms: u64,
-   pub decorator:            Option<Decorator>,
-   pub uses_markup:          bool,
-   pub subscriptions:        Vec<Subscription>,
-   pub actions:              Vec<Action>,
-   pub send_hook:            Option<SendHook>,
-   pub header_mount:         Option<Mounted>,
-   pub dashboard:            Option<DashboardNodes>,
+   pub cache:                  TranslationCache,
+   pub cooldowns:              CooldownTracker,
+   pub models:                 Vec<ModelInfo>,
+   pub models_updated_ms:      u64,
+   pub pinned_override:        Option<String>,
+   pub thinking_prefs:         HashMap<String, Option<ThinkingConfig>>,
+   pub auto_channels:          HashSet<u64>,
+   pub outgoing_channels:      HashSet<u64>,
+   pub notes:                  Vec<(u64, RenderedNote)>,
+   pub channel_history:        HashMap<u64, VecDeque<MessageRecord>>,
+   pub pending_outgoing:       HashMap<u64, PendingOutgoing>,
+   pub pending_seamless_sends: Vec<SeamlessPending>,
+   pub next_outgoing_seq:      u64,
+   pub translated_edits:       HashMap<u64, String>,
+   pub in_flight_messages:     HashSet<u64>,
+   pub active_outgoing:        usize,
+   pub history_job:            Option<HistoryJob>,
+   pub update_available:       Option<UpdateInfo>,
+   pub last_update_check_ms:   u64,
+   pub decorator:              Option<Decorator>,
+   pub uses_markup:            bool,
+   pub subscriptions:          Vec<Subscription>,
+   pub actions:                Vec<Action>,
+   pub send_hook:              Option<SendHook>,
+   pub header_mount:           Option<Mounted>,
+   pub header_btn:             Option<Node>,
+   pub user_panel:             Option<UserPanel>,
+   pub dashboard:              Option<DashboardNodes>,
 }
 
 thread_local! {
@@ -310,5 +330,40 @@ impl PluginState {
          .iter()
          .find(|(id, _)| *id == message_id)
          .and_then(|(_, note)| note.raw_translated.clone())
+   }
+
+   pub fn record_seamless_send(&mut self, channel_id: u64, text: String) {
+      let now_ms = now();
+      self
+         .pending_seamless_sends
+         .retain(|item| now_ms.saturating_sub(item.created_ms) < 20_000);
+      self.pending_seamless_sends.push(SeamlessPending {
+         channel_id,
+         text,
+         created_ms: now_ms,
+      });
+   }
+
+   pub fn take_seamless_send(&mut self, channel_id: u64, content: &str) -> bool {
+      let now_ms = now();
+      self
+         .pending_seamless_sends
+         .retain(|item| now_ms.saturating_sub(item.created_ms) < 20_000);
+      if let Some(pos) = self
+         .pending_seamless_sends
+         .iter()
+         .position(|item| item.channel_id == channel_id && item.text == content)
+      {
+         self.pending_seamless_sends.remove(pos);
+         true
+      } else {
+         false
+      }
+   }
+
+   #[must_use]
+   pub fn active_process_count(&self) -> usize {
+      let hist = usize::from(self.history_job.is_some());
+      self.in_flight_messages.len() + self.active_outgoing + hist
    }
 }

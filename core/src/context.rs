@@ -1,6 +1,9 @@
 //! Embed/snapshot text extraction and 7-message dialogue context formatting.
 
-use crate::text_guard::has_translatable_text;
+use crate::{
+   json_util::{JsonValue, parse_json},
+   text_guard::has_translatable_text,
+};
 
 pub const DEFAULT_CONTEXT_MESSAGES: usize = 7;
 pub const MAX_CONTEXT_LOOKBACK: usize = 16;
@@ -246,6 +249,153 @@ pub fn build_dialogue_context(
    DialogueContext { lines, reply_line }
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HistoryMessage {
+   pub record: MessageRecord,
+   pub is_bot: bool,
+}
+
+fn parse_embeds_json(val: &JsonValue) -> Vec<EmbedData> {
+   let Some(arr) = val.get("embeds").and_then(JsonValue::as_array) else {
+      return Vec::new();
+   };
+   arr.iter()
+      .map(|item| {
+         let title = item
+            .get("title")
+            .and_then(JsonValue::as_str)
+            .unwrap_or_default()
+            .to_owned();
+         let description = item
+            .get("description")
+            .and_then(JsonValue::as_str)
+            .unwrap_or_default()
+            .to_owned();
+         let footer = item
+            .get("footer")
+            .and_then(|f| f.get("text"))
+            .and_then(JsonValue::as_str)
+            .unwrap_or_default()
+            .to_owned();
+         let fields = item
+            .get("fields")
+            .and_then(JsonValue::as_array)
+            .map(|list| {
+               list
+                  .iter()
+                  .map(|f| EmbedFieldData {
+                     name:  f
+                        .get("name")
+                        .and_then(JsonValue::as_str)
+                        .unwrap_or_default()
+                        .to_owned(),
+                     value: f
+                        .get("value")
+                        .and_then(JsonValue::as_str)
+                        .unwrap_or_default()
+                        .to_owned(),
+                  })
+                  .collect()
+            })
+            .unwrap_or_default();
+         EmbedData {
+            title,
+            description,
+            fields,
+            footer,
+         }
+      })
+      .collect()
+}
+
+/// Parses Discord REST `GET /channels/{id}/messages` JSON array into chronological (oldest-first)
+/// `HistoryMessage` records.
+#[must_use]
+pub fn parse_discord_messages_json(body: &str) -> Vec<HistoryMessage> {
+   let Some(JsonValue::Array(items)) = parse_json(body) else {
+      return Vec::new();
+   };
+
+   let mut out = Vec::with_capacity(items.len());
+   for item in &items {
+      let Some(id) = item.get("id").and_then(JsonValue::as_u64) else {
+         continue;
+      };
+      let channel_id = item
+         .get("channel_id")
+         .and_then(JsonValue::as_u64)
+         .unwrap_or(0);
+      let author = item.get("author");
+      let author_id = author.and_then(|a| a.get("id")).and_then(JsonValue::as_u64);
+      let author_name = author
+         .and_then(|a| {
+            a.get("global_name")
+               .and_then(JsonValue::as_str)
+               .filter(|s| !s.is_empty())
+               .or_else(|| a.get("username").and_then(JsonValue::as_str))
+         })
+         .unwrap_or("User")
+         .to_owned();
+      let is_bot = author
+         .and_then(|a| a.get("bot"))
+         .and_then(JsonValue::as_bool)
+         .unwrap_or(false);
+      let content = item
+         .get("content")
+         .and_then(JsonValue::as_str)
+         .unwrap_or_default()
+         .to_owned();
+      let reply_to = item
+         .get("message_reference")
+         .and_then(|r| r.get("message_id"))
+         .and_then(JsonValue::as_u64)
+         .or_else(|| {
+            item.get("referenced_message")
+               .and_then(|r| r.get("id"))
+               .and_then(JsonValue::as_u64)
+         });
+      let embeds = parse_embeds_json(item);
+      let snapshots = item
+         .get("message_snapshots")
+         .and_then(JsonValue::as_array)
+         .map(|arr| {
+            arr.iter()
+               .filter_map(|snap| {
+                  let msg = snap.get("message")?;
+                  Some(SnapshotData {
+                     content: msg
+                        .get("content")
+                        .and_then(JsonValue::as_str)
+                        .unwrap_or_default()
+                        .to_owned(),
+                     embeds:  parse_embeds_json(msg),
+                  })
+               })
+               .collect()
+         })
+         .unwrap_or_default();
+
+      out.push(HistoryMessage {
+         record: MessageRecord {
+            id,
+            channel_id,
+            author_id,
+            author_name,
+            content,
+            embeds,
+            snapshots,
+            timestamp_ms: Some(snowflake_timestamp_ms(id)),
+            reply_to,
+         },
+         is_bot,
+      });
+   }
+
+   // Discord returns newest-first; sort oldest-first so dialogue context builds chronologically.
+   out.sort_by_key(|m| m.record.id);
+   out
+}
+
 #[cfg(test)]
 mod tests {
    use super::*;
@@ -313,5 +463,20 @@ mod tests {
       let ctx = build_dialogue_context(&msgs, None, Some(base_ts), 7, Some(42), Some(&msgs[1]));
       assert_eq!(ctx.lines, vec!["You: Are you coming?", "Alice: Yes, in 5 mins!"]);
       assert_eq!(ctx.reply_line.as_deref(), Some("You: Are you coming?"));
+   }
+
+   #[test]
+   fn parses_discord_channel_history_chronologically() {
+      let json = r#"[
+         {"id":"200","channel_id":"55","content":"Second msg","author":{"id":"2","username":"bob","bot":false},"message_reference":{"message_id":"100"}},
+         {"id":"100","channel_id":"55","content":"First msg","author":{"id":"1","username":"alice","bot":true}}
+      ]"#;
+      let parsed = parse_discord_messages_json(json);
+      assert_eq!(parsed.len(), 2);
+      assert_eq!(parsed[0].record.id, 100);
+      assert!(parsed[0].is_bot);
+      assert_eq!(parsed[1].record.id, 200);
+      assert!(!parsed[1].is_bot);
+      assert_eq!(parsed[1].record.reply_to, Some(100));
    }
 }
