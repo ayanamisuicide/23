@@ -11,11 +11,12 @@ use crate::{
    state::{DashboardNodes, STATE, ToggleNode},
    sunbird::plugin::{
       host::now,
+      log::{Level, write as log_write},
       types::Icon,
       ui::{
-         Align, Button, ButtonStyle, Checkbox, Component, Mounted, Node, Panel, PanelButton,
-         PanelProgress, Scroll, Select, SelectEntry, Space, Stack, Text, TextStyle, Toggle,
-         current_place, mount, open_page, toast,
+         Align, Button, ButtonStyle, Checkbox, Component, Dialog, DialogSize, Mounted, Node, Panel,
+         PanelButton, PanelProgress, Scroll, Select, SelectEntry, Space, Stack, Text, TextStyle,
+         Toggle, current_place, mount, open_dialog, open_page, toast,
       },
    },
 };
@@ -289,32 +290,47 @@ fn default_footer_caption() -> String {
 }
 
 pub fn open_dashboard_page(channel_override: Option<u64>) {
+   // Close any stale page handle outside RefCell borrow before opening a fresh page.
+   let prev = STATE.with_borrow_mut(|s| s.dashboard.take());
+   drop(prev);
+
    let options = load_current_options();
    let channel_id = channel_override.or_else(|| current_place().channel);
 
-   let Ok(root) = Node::create(
+   let root = match Node::create(
       Hook::DashboardRoot.into(),
       &Component::Column(Stack {
          gap:   Space::Md,
          align: Align::Stretch,
          wrap:  false,
       }),
-   ) else {
-      toast("Не удалось открыть панель на этой сборке.");
-      return;
+   ) {
+      Ok(n) => n,
+      Err(err) => {
+         let msg = format!("Не удалось создать панель: {err:?}");
+         log_write(Level::Error, &msg);
+         toast(&msg);
+         return;
+      },
    };
 
    // 1. Compact live status line at the top (zero layout shift, immediate state visibility).
    let (badge_text, badge_color) = build_status_badge(&options);
-   let Ok(badge_node) = Node::create(
+   let badge_node = match Node::create(
       Hook::DashboardStatic.into(),
       &Component::Text(Text {
          value: badge_text,
          style: TextStyle::Label,
          color: Some(badge_color),
       }),
-   ) else {
-      return;
+   ) {
+      Ok(n) => n,
+      Err(err) => {
+         let msg = format!("Ошибка создания статуса панели: {err:?}");
+         log_write(Level::Error, &msg);
+         toast(&msg);
+         return;
+      },
    };
    root.insert(&badge_node, None);
 
@@ -391,15 +407,21 @@ pub fn open_dashboard_page(channel_override: Option<u64>) {
    }
 
    let summary = build_status_summary(&options, channel_id);
-   let Ok(status_node) = Node::create(
+   let status_node = match Node::create(
       Hook::DashboardStatus.into(),
       &Component::Text(Text {
          value: summary.clone(),
          style: TextStyle::Code,
          color: None,
       }),
-   ) else {
-      return;
+   ) {
+      Ok(n) => n,
+      Err(err) => {
+         let msg = format!("Ошибка создания сводки панели: {err:?}");
+         log_write(Level::Error, &msg);
+         toast(&msg);
+         return;
+      },
    };
    let _ = status_node.set_code_highlight(false);
    root.insert(&status_node, None);
@@ -464,19 +486,41 @@ pub fn open_dashboard_page(channel_override: Option<u64>) {
       root.insert(btn, None);
    }
 
-   let Ok(feedback_node) = Node::create(
+   let feedback_node = match Node::create(
       Hook::DashboardFeedback.into(),
       &Component::Text(Text {
          value: default_footer_caption(),
          style: TextStyle::Muted,
          color: None,
       }),
-   ) else {
-      return;
+   ) {
+      Ok(n) => n,
+      Err(err) => {
+         let msg = format!("Ошибка создания футера панели: {err:?}");
+         log_write(Level::Error, &msg);
+         toast(&msg);
+         return;
+      },
    };
    root.insert(&feedback_node, None);
 
-   match open_page("Gemini Translate", &root) {
+   let opened = open_page("Gemini Translate", &root).or_else(|page_err| {
+      log_write(
+         Level::Warn,
+         &format!("gemini-translate: open_page failed ({page_err:?}), falling back to open_dialog"),
+      );
+      open_dialog(
+         &Dialog {
+            title:    "Gemini Translate".to_owned(),
+            subtitle: None,
+            size:     DialogSize::Medium,
+         },
+         &root,
+         None,
+      )
+   });
+
+   match opened {
       Ok(page) => {
          STATE.with_borrow_mut(|state| {
             state.dashboard = Some(DashboardNodes {
@@ -495,8 +539,10 @@ pub fn open_dashboard_page(channel_override: Option<u64>) {
             });
          });
       },
-      Err(_) => {
-         toast(&summary);
+      Err(err) => {
+         let msg = format!("Не удалось открыть панель ({err:?})");
+         log_write(Level::Error, &msg);
+         toast(&msg);
       },
    }
 }
