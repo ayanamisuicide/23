@@ -28,7 +28,7 @@ pub struct PluginOptions {
 fn model_choices(models: &[ModelInfo]) -> Vec<Choice> {
    let mut out = vec![Choice {
       value: AUTO_MODEL_VALUE.to_owned(),
-      label: "✦ Auto (Best Available)".to_owned(),
+      label: "Авто (быстрая)".to_owned(),
    }];
    for m in models {
       let label = if m.display_name.is_empty() || m.display_name == m.short_id {
@@ -51,10 +51,9 @@ impl PluginOptions {
       settings::define(&[
          Spec {
             key:         BTN_OPEN_DASHBOARD.to_owned(),
-            title:       "✦ Открыть панель Gemini Translate".to_owned(),
+            title:       "Открыть панель управления".to_owned(),
             description: Some(
-               "Автоперевод чата (входящие → RU, исходящие → EN), перевод истории и диагностика"
-                  .to_owned(),
+               "Автоперевод канала, перевод истории, выбор модели и диагностика".to_owned(),
             ),
             kind:        Kind::Button(Some(Icon::Mana("PuzzlePiecePlus".to_owned()))),
          },

@@ -1,4 +1,4 @@
-//! Gemini Translate v2.4.0 — Native cross-platform Rust WASM plugin for Discord Phoenix (Sunbird).
+//! Gemini Translate v2.5.0 — Native cross-platform Rust WASM plugin for Discord Phoenix (Sunbird).
 //! Strictly tuned for Russian (incoming) ↔ English (outgoing), with seamless Desktop outgoing,
 //! full-chat history translation, and live active-process indicators.
 
@@ -104,7 +104,7 @@ struct GeminiTranslate;
    tags: Hook,
    grants: [gateway, discord_read, discord_write, http, messages],
    description: "Translate incoming Discord messages (and chat history) to Russian and outgoing messages to English via Gemini API with key pool rotation, 7-message dialogue context, and live progress indicators.",
-   version: "2.4.0",
+   version: "2.5.0",
    author: "ayanami",
 )]
 impl Plugin for GeminiTranslate {
@@ -310,7 +310,7 @@ impl Plugin for GeminiTranslate {
             .insert(seq, PendingOutgoing { channel_id, text });
          seq
       });
-      toast("✦ Перевожу на английский…");
+      toast("Перевожу на английский…");
       defer(Hook::DeferredOutgoing.into(), seq);
       Verdict::Drop
    }
@@ -467,7 +467,7 @@ impl Plugin for GeminiTranslate {
             if let Some(cid) = cid {
                let on = STATE.with_borrow_mut(|s| s.toggle_auto_channel(cid));
                let msg = if on {
-                  "● Автоперевод входящих (→ RU) включён · перевожу чат…"
+                  "Автоперевод входящих (→ RU) включён · перевожу чат…"
                } else {
                   "Автоперевод входящих выключен"
                };
@@ -484,7 +484,7 @@ impl Plugin for GeminiTranslate {
             if let Some(cid) = cid {
                let on = STATE.with_borrow_mut(|s| s.toggle_outgoing_channel(cid));
                let msg = if on {
-                  "● Автоперевод исходящих (→ EN) включён"
+                  "Автоперевод исходящих (→ EN) включён"
                } else {
                   "Автоперевод исходящих выключен"
                };
@@ -503,7 +503,7 @@ impl Plugin for GeminiTranslate {
                }
             });
             if running {
-               set_dashboard_feedback("● Останавливаю перевод чата…", Some(COLOR_LOADING));
+               set_dashboard_feedback("Останавливаю перевод чата…", Some(COLOR_LOADING));
                sync_activity_indicators();
                toast("Останавливаю перевод чата…");
             } else {
@@ -520,9 +520,9 @@ impl Plugin for GeminiTranslate {
          (Hook::SelectModel, UiEvent::Input(val)) => {
             STATE.with_borrow_mut(|s| s.set_pinned_override(val.clone()));
             let msg = if val == AUTO_MODEL_VALUE {
-               "● Модель: Auto (лучшая доступная)".to_owned()
+               "Модель: Auto (лучшая доступная)".to_owned()
             } else {
-               format!("● Закреплена модель: {val}")
+               format!("Закреплена модель: {val}")
             };
             refresh_dashboard_status();
             set_dashboard_feedback(&msg, Some(COLOR_OK));
@@ -709,7 +709,7 @@ async fn translate_channel_history(channel_id: u64) {
       return;
    }
 
-   set_dashboard_feedback("✦ Загружаю сообщения чата…", Some(COLOR_LOADING));
+   set_dashboard_feedback("Загружаю сообщения чата…", Some(COLOR_LOADING));
    sync_activity_indicators();
 
    let path = format!("/channels/{channel_id}/messages?limit={HISTORY_FETCH_LIMIT}");
@@ -719,7 +719,7 @@ async fn translate_channel_history(channel_id: u64) {
       Ok(resp) => {
          STATE.with_borrow_mut(|s| s.history_job = None);
          sync_activity_indicators();
-         let msg = format!("● Не удалось загрузить чат (HTTP {})", resp.status);
+         let msg = format!("Не удалось загрузить чат (HTTP {})", resp.status);
          set_dashboard_feedback(&msg, Some(COLOR_ERR));
          toast(&msg);
          return;
@@ -727,7 +727,7 @@ async fn translate_channel_history(channel_id: u64) {
       Err(err) => {
          STATE.with_borrow_mut(|s| s.history_job = None);
          sync_activity_indicators();
-         let msg = format!("● Ошибка загрузки чата: {err:?}");
+         let msg = format!("Ошибка загрузки чата: {err:?}");
          set_dashboard_feedback(&msg, Some(COLOR_ERR));
          toast(&msg);
          return;
@@ -768,7 +768,7 @@ async fn translate_channel_history(channel_id: u64) {
    if targets.is_empty() {
       STATE.with_borrow_mut(|s| s.history_job = None);
       sync_activity_indicators();
-      let msg = "● В последних сообщениях нет новых фраз для перевода";
+      let msg = "В последних сообщениях нет новых фраз для перевода";
       set_dashboard_feedback(msg, Some(COLOR_OK));
       toast(msg);
       return;
@@ -780,7 +780,7 @@ async fn translate_channel_history(channel_id: u64) {
          job.total = total;
       }
    });
-   set_dashboard_feedback(&format!("✦ Перевожу чат: 0 / {total}…"), Some(COLOR_LOADING));
+   set_dashboard_feedback(&format!("Перевожу чат: 0 / {total}…"), Some(COLOR_LOADING));
    sync_activity_indicators();
 
    let mut translated_count = 0usize;
@@ -810,7 +810,7 @@ async fn translate_channel_history(channel_id: u64) {
          }
       });
       set_dashboard_feedback(
-         &format!("✦ Перевожу чат: {done} / {total}…"),
+         &format!("Перевожу чат: {done} / {total}…"),
          Some(COLOR_LOADING),
       );
       sync_activity_indicators();
@@ -820,9 +820,9 @@ async fn translate_channel_history(channel_id: u64) {
    sync_activity_indicators();
 
    let final_msg = if cancelled {
-      format!("● Перевод чата остановлен (переведено: {translated_count})")
+      format!("Перевод чата остановлен (переведено: {translated_count})")
    } else {
-      format!("● Чат переведён: {translated_count} из {total} сообщений")
+      format!("Чат переведён: {translated_count} из {total} сообщений")
    };
    set_dashboard_feedback(&final_msg, Some(COLOR_OK));
    toast(&final_msg);
@@ -851,7 +851,7 @@ async fn translate_message_record(
    let options = load_current_options();
    // Always show live Blurple loading indicator under the message so the user sees what's in flight.
    STATE.with_borrow_mut(|s| {
-      s.set_note(record.id, "✦ Перевожу…".to_owned(), None, NoteTone::Loading);
+      s.set_note(record.id, "Перевожу…".to_owned(), None, NoteTone::Loading);
    });
    sync_activity_indicators();
 
@@ -1047,18 +1047,18 @@ async fn send_channel_message(channel_id: u64, content: &str) {
 async fn handle_refresh_models() {
    let options = load_current_options();
    set_refresh_busy(true);
-   set_dashboard_feedback("✦ Загружаю модели Gemini…", Some(COLOR_LOADING));
+   set_dashboard_feedback("Загружаю модели Gemini…", Some(COLOR_LOADING));
    let res = fetch_and_filter_models(&options, true).await;
    set_refresh_busy(false);
    match res {
       Ok(models) => {
          let top = models.first().map_or("none", |m| m.short_id.as_str());
-         let msg = format!("● Загружено {} моделей · топ: {top}", models.len());
+         let msg = format!("Загружено {} моделей · топ: {top}", models.len());
          set_dashboard_feedback(&msg, Some(COLOR_OK));
          toast(&msg);
       },
       Err(err) => {
-         let msg = format!("● Ошибка обновления: {err}");
+         let msg = format!("Ошибка обновления: {err}");
          set_dashboard_feedback(&msg, Some(COLOR_ERR));
          toast(&msg);
       },
@@ -1068,20 +1068,20 @@ async fn handle_refresh_models() {
 async fn handle_speed_test() {
    let options = load_current_options();
    set_speed_busy(true);
-   set_dashboard_feedback("✦ Тестирую скорость Gemini…", Some(COLOR_LOADING));
+   set_dashboard_feedback("Тестирую скорость Gemini…", Some(COLOR_LOADING));
    let res = run_speed_test(&options).await;
    set_speed_busy(false);
    match res {
       Ok(res) => {
          let msg = format!(
-            "● OK · {} · {} мс → {}",
+            "OK · {} · {} мс → {}",
             res.used_model, res.latency_ms, res.translated
          );
          set_dashboard_feedback(&msg, Some(COLOR_OK));
          toast(&msg);
       },
       Err(err) => {
-         let msg = format!("● Ошибка теста: {err}");
+         let msg = format!("Ошибка теста: {err}");
          set_dashboard_feedback(&msg, Some(COLOR_ERR));
          toast(&msg);
       },
@@ -1093,7 +1093,7 @@ fn handle_reset_cooldowns() {
       state.cooldowns.reset_all();
       state.thinking_prefs.clear();
    });
-   let msg = "● Кулдауны и лимиты сессии сброшены";
+   let msg = "Кулдауны и лимиты сессии сброшены";
    set_dashboard_feedback(msg, Some(COLOR_OK));
    toast(msg);
 }
@@ -1103,7 +1103,7 @@ fn handle_clear_cache() {
       state.cache.clear();
       state.clear_all_notes();
    });
-   let msg = "● Кэш сессии и переводы очищены";
+   let msg = "Кэш сессии и переводы очищены";
    set_dashboard_feedback(msg, Some(COLOR_OK));
    toast(msg);
 }
@@ -1112,7 +1112,7 @@ async fn handle_update_button() {
    if let Some(upd) = STATE.with_borrow(|s| s.update_available.clone()) {
       copy(&upd.wasm_url);
       let msg = format!(
-         "● Ссылка на {} скопирована! Вставь в Sunbird → From a URL",
+         "Ссылка на {} скопирована! Вставь в Sunbird → From a URL",
          upd.tag
       );
       set_dashboard_feedback(&msg, Some(COLOR_OK));
@@ -1121,25 +1121,25 @@ async fn handle_update_button() {
    }
 
    set_update_busy(true);
-   set_dashboard_feedback("✦ Проверяю обновления на GitHub…", Some(COLOR_LOADING));
+   set_dashboard_feedback("Проверяю обновления на GitHub…", Some(COLOR_LOADING));
    let res = check_for_plugin_update(true).await;
    set_update_busy(false);
    match res {
       Ok(Some(upd)) => {
          let msg = format!(
-            "● Найдена {} — нажми кнопку выше, чтобы скопировать ссылку",
+            "Найдена {} — нажми кнопку выше, чтобы скопировать ссылку",
             upd.tag
          );
          set_dashboard_feedback(&msg, Some(COLOR_LOADING));
          toast(&msg);
       },
       Ok(None) => {
-         let msg = format!("● Установлена последняя версия v{}", env!("CARGO_PKG_VERSION"));
+         let msg = format!("Установлена последняя версия v{}", env!("CARGO_PKG_VERSION"));
          set_dashboard_feedback(&msg, Some(COLOR_OK));
          toast(&msg);
       },
       Err(err) => {
-         let msg = format!("● Не удалось проверить обновления: {err}");
+         let msg = format!("Не удалось проверить обновления: {err}");
          set_dashboard_feedback(&msg, Some(COLOR_ERR));
          toast(&msg);
       },
@@ -1165,9 +1165,9 @@ fn format_inline_note(res: &TranslationResult, show_tag: bool) -> String {
    let meta = format_meta_badge(res);
    let uses_markup = STATE.with_borrow(|s| s.uses_markup);
    if uses_markup {
-      format!("{}\n-# ✦ {meta}", res.translated)
+      format!("{}\n-# {meta}", res.translated)
    } else {
-      format!("{}  [✦ {meta}]", res.translated)
+      format!("{}  [{meta}]", res.translated)
    }
 }
 

@@ -1,4 +1,4 @@
-# Gemini Translate (`v2.4.0` · Rust WASM for Discord Phoenix)
+# Gemini Translate (`v2.5.0` · Rust WASM for Discord Phoenix)
 
 ![Gemini Translate](assets/banner.png)
 
@@ -25,8 +25,8 @@ Strictly tuned for **RU ↔ EN**:
 
 ## Features
 
-- **Native iOS-First UI (`ui::open_page`), Live Activity Indicators & In-Plugin Update Checker:**
-  - Retina chat header icon (`assets/icon-header.png`, highlights when translating) & full-screen native Discord Phoenix page with frosted-glass hero banner (`assets/banner.png`), color-coded live status badge, dark rounded status card with live active-process counter, native grouped settings cards, symmetric 2×2 action grid with verified Discord Mana icons, and live colored feedback strip.
+- **Action-First Native UI (`ui::open_page`, [`DESIGN.md`](DESIGN.md)) & Live Activity Indicators:**
+  - Retina chat header icon (`assets/icon-header.png`, highlights when translating) & action-first native page crafted with [Deft](https://usedeft.dev/) anti-slop rules: channel toggles and chat translation are immediately reachable on the first screen with zero layout shift.
   - **Desktop Live Activity Panel (`UserPanel`):** shows active incoming/outgoing counts and a native progress bar + **Stop** button while translating chat history, and auto-hides when idle.
   - Built-in GitHub Releases update checker (runs quietly at startup + on demand) with a one-tap **Copy Update Link (`From a URL`)** button for iOS.
   - Zero language clutter: incoming is hardcoded to **Russian**, outgoing is hardcoded to **English**.

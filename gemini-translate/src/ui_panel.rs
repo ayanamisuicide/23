@@ -1,4 +1,5 @@
-//! Native iOS-first Sunbird UI (`ui::open_page`), Retina chat header button, and Desktop live activity panel.
+//! Native action-first Sunbird UI (`ui::open_page`), Retina chat header button,
+//! and Desktop live activity panel — crafted per `DESIGN.md` (Deft UI rules).
 
 use gemini_translate_core::models::parse_api_keys;
 use sunbird_sdk::Slot;
@@ -12,7 +13,7 @@ use crate::{
       host::now,
       types::Icon,
       ui::{
-         Align, Button, ButtonStyle, Checkbox, Component, Image, Mounted, Node, Panel, PanelButton,
+         Align, Button, ButtonStyle, Checkbox, Component, Mounted, Node, Panel, PanelButton,
          PanelProgress, Scroll, Select, SelectEntry, Space, Stack, Text, TextStyle, Toggle,
          current_place, mount, open_page, toast,
       },
@@ -20,10 +21,9 @@ use crate::{
 };
 
 const HEADER_ICON_URL: &str = "https://raw.githubusercontent.com/ayanamisuicide/23/dev/assets/icon-header.png";
-const BANNER_URL: &str = "https://raw.githubusercontent.com/ayanamisuicide/23/dev/assets/banner.png";
 
-const LABEL_AUTO_INCOMING: &str = "Автоперевод входящих → Русский";
-const LABEL_AUTO_OUTGOING: &str = "Автоперевод исходящих → English";
+const LABEL_AUTO_INCOMING: &str = "Входящие → Русский";
+const LABEL_AUTO_OUTGOING: &str = "Исходящие → English";
 
 pub const COLOR_OK: u32 = 0x23_A5_5A;
 pub const COLOR_WARN: u32 = 0xF0_B2_32;
@@ -51,10 +51,14 @@ pub fn mount_header_button() -> Option<(Mounted, Node)> {
    Some((mounted, btn))
 }
 
+fn short_model_name(model: &str) -> &str {
+   model.strip_prefix("gemini-").unwrap_or(model)
+}
+
 fn build_model_select_spec(options: &PluginOptions) -> Select {
    let mut entries = vec![SelectEntry {
       value: AUTO_MODEL_VALUE.to_owned(),
-      label: "✦ Auto (лучшая доступная)".to_owned(),
+      label: "Авто (быстрая)".to_owned(),
    }];
    STATE.with_borrow(|state| {
       for m in &state.models {
@@ -81,21 +85,20 @@ fn build_status_badge(options: &PluginOptions) -> (String, u32) {
    let keys = parse_api_keys(&options.api_key, &options.extra_api_keys);
    if keys.is_empty() {
       return (
-         "● Нужен Gemini API Key в настройках плагина".to_owned(),
+         "Нужен Gemini API Key в настройках плагина".to_owned(),
          COLOR_WARN,
       );
    }
    let active_badge = STATE.with_borrow(|s| {
       if let Some(job) = &s.history_job {
          if job.total > 0 {
-            return Some(format!("● Перевод чата: {} / {}", job.done, job.total));
+            return Some(format!("Перевод чата: {} / {}", job.done, job.total));
          }
-         return Some("● Загрузка сообщений чата…".to_owned());
+         return Some("Загрузка истории чата…".to_owned());
       }
-      let total = s.active_process_count();
-      if total > 0 {
+      if s.active_process_count() > 0 {
          return Some(format!(
-            "● Перевожу… (входящих: {} · исходящих: {})",
+            "Перевожу… (вх: {} · исх: {})",
             s.in_flight_messages.len(),
             s.active_outgoing
          ));
@@ -106,16 +109,16 @@ fn build_status_badge(options: &PluginOptions) -> (String, u32) {
       return (text, COLOR_LOADING);
    }
    if let Some(upd) = STATE.with_borrow(|s| s.update_available.clone()) {
-      return (
-         format!(
-            "● Доступно обновление {}  ·  Входящие → RU  ·  Исходящие → EN",
-            upd.tag
-         ),
-         COLOR_LOADING,
-      );
+      return (format!("Доступно обновление {}", upd.tag), COLOR_LOADING);
    }
+   let top = active_top_model_label(options);
+   let model_label = if top.starts_with("auto") {
+      "авто"
+   } else {
+      short_model_name(&top)
+   };
    (
-      "● Готов  ·  Входящие → RU  ·  Исходящие → EN".to_owned(),
+      format!("Готов · {model_label} · RU ↔ EN"),
       COLOR_OK,
    )
 }
@@ -123,54 +126,40 @@ fn build_status_badge(options: &PluginOptions) -> (String, u32) {
 #[must_use]
 pub fn build_status_summary(options: &PluginOptions, channel_id: Option<u64>) -> String {
    let keys = parse_api_keys(&options.api_key, &options.extra_api_keys);
-   let top_model = active_top_model_label(options);
    let now_ms = now();
 
    STATE.with_borrow(|state| {
       let cd_count = state.cooldowns.active_cooldown_count(now_ms);
       let key_status = if keys.is_empty() {
-         "не задан".to_owned()
+         "ключ не задан".to_owned()
       } else {
-         format!("{} в пуле", keys.len())
+         format!("ключей: {}", keys.len())
       };
-      let ch_line = match channel_id {
+      let proc_status = if let Some(job) = &state.history_job {
+         if job.total > 0 {
+            format!("чат {}/{}", job.done, job.total)
+         } else {
+            "загрузка чата".to_owned()
+         }
+      } else if state.active_process_count() > 0 {
+         format!("в работе: {}", state.active_process_count())
+      } else {
+         "ожидание".to_owned()
+      };
+      let scope_status = match channel_id {
          Some(cid) => {
-            let inc = if state.auto_channels.contains(&cid) {
-               "ВКЛ"
-            } else {
-               "ВЫКЛ"
-            };
-            let out = if state.outgoing_channels.contains(&cid) {
-               "ВКЛ"
-            } else {
-               "ВЫКЛ"
-            };
-            format!("Канал:    входящие {inc} · исходящие {out}")
+            let inc = if state.auto_channels.contains(&cid) { "вкл" } else { "выкл" };
+            let out = if state.outgoing_channels.contains(&cid) { "вкл" } else { "выкл" };
+            format!("канал: вх {inc}, исх {out}")
          },
          None => format!(
-            "Каналы:   {} входящих · {} исходящих",
+            "каналов: {} вх, {} исх",
             state.auto_channels.len(),
             state.outgoing_channels.len()
          ),
       };
-      let proc_line = if let Some(job) = &state.history_job {
-         if job.total > 0 {
-            format!("Процессы: перевод чата {}/{}", job.done, job.total)
-         } else {
-            "Процессы: загрузка истории чата…".to_owned()
-         }
-      } else if state.active_process_count() > 0 {
-         format!(
-            "Процессы: в работе {} (вх: {} · исх: {})",
-            state.active_process_count(),
-            state.in_flight_messages.len(),
-            state.active_outgoing
-         )
-      } else {
-         "Процессы: ожидание".to_owned()
-      };
       format!(
-         "Ключи:    {key_status}\nМодель:   {top_model}\n{ch_line}\n{proc_line}\nКэш RAM:  {} · Переводов: {} · Лимиты: {cd_count}",
+         "{key_status} · {scope_status}\n{proc_status} · кэш {} · на экране {} · лимиты {cd_count}",
          state.cache.len(),
          state.notes.len()
       )
@@ -224,9 +213,9 @@ fn make_history_button_component() -> Component {
    let running = STATE.with_borrow(|s| s.history_job.clone());
    if let Some(job) = running {
       let label = if job.total > 0 {
-         format!("Остановить перевод чата ({}/{})", job.done, job.total)
+         format!("Остановить ({}/{})", job.done, job.total)
       } else {
-         "Остановить загрузку чата".to_owned()
+         "Остановить загрузку".to_owned()
       };
       Component::Button(Button {
          label,
@@ -237,7 +226,7 @@ fn make_history_button_component() -> Component {
       })
    } else {
       Component::Button(Button {
-         label:    "Перевести весь чат (последние 30)".to_owned(),
+         label:    "Перевести последние 30".to_owned(),
          icon:     Some(Icon::Mana("MagnifyingGlass".to_owned())),
          style:    ButtonStyle::Primary,
          active:   false,
@@ -250,7 +239,7 @@ fn make_refresh_button_component(busy: bool) -> Component {
    Component::Button(Button {
       label:    if busy { "Обновляю…" } else { "Модели" }.to_owned(),
       icon:     Some(Icon::Mana("PuzzlePieceRetry".to_owned())),
-      style:    ButtonStyle::Primary,
+      style:    ButtonStyle::Secondary,
       active:   false,
       disabled: busy,
    })
@@ -258,10 +247,10 @@ fn make_refresh_button_component(busy: bool) -> Component {
 
 fn make_speed_button_component(busy: bool) -> Component {
    Component::Button(Button {
-      label:    if busy { "Тестирую…" } else { "Тест скорости" }.to_owned(),
+      label:    if busy { "Тест…" } else { "Тест" }.to_owned(),
       icon:     Some(Icon::Mana("CheckmarkLarge".to_owned())),
-      style:    ButtonStyle::Pill,
-      active:   true,
+      style:    ButtonStyle::Secondary,
+      active:   false,
       disabled: busy,
    })
 }
@@ -278,7 +267,7 @@ fn make_update_button_component(busy: bool) -> Component {
    }
    if let Some(upd) = STATE.with_borrow(|s| s.update_available.clone()) {
       Component::Button(Button {
-         label:    format!("Скопировать ссылку на {} (From a URL)", upd.tag),
+         label:    format!("Скопировать ссылку на {}", upd.tag),
          icon:     Some(Icon::Mana("PuzzlePieceRetry".to_owned())),
          style:    ButtonStyle::Primary,
          active:   false,
@@ -296,10 +285,7 @@ fn make_update_button_component(busy: bool) -> Component {
 }
 
 fn default_footer_caption() -> String {
-   format!(
-      "v{} · Rust WASM · Discord Phoenix",
-      env!("CARGO_PKG_VERSION")
-   )
+   format!("v{} · Discord Phoenix", env!("CARGO_PKG_VERSION"))
 }
 
 pub fn open_dashboard_page(channel_override: Option<u64>) {
@@ -318,27 +304,7 @@ pub fn open_dashboard_page(channel_override: Option<u64>) {
       return;
    };
 
-   // 1. Hero banner centered inside a wrapper so it fits every iPhone & Desktop width cleanly.
-   if let Ok(hero_wrap) = Node::create(
-      Hook::DashboardStatic.into(),
-      &Component::Column(Stack {
-         gap:   Space::None,
-         align: Align::Center,
-         wrap:  false,
-      }),
-   ) && let Ok(banner) = Node::create(
-      Hook::DashboardStatic.into(),
-      &Component::Image(Image {
-         url:    BANNER_URL.to_owned(),
-         width:  340,
-         height: 191,
-      }),
-   ) {
-      hero_wrap.insert(&banner, None);
-      root.insert(&hero_wrap, None);
-   }
-
-   // 2. Color-coded live status badge (shows active translation jobs in real time).
+   // 1. Compact live status line at the top (zero layout shift, immediate state visibility).
    let (badge_text, badge_color) = build_status_badge(&options);
    let Ok(badge_node) = Node::create(
       Hook::DashboardStatic.into(),
@@ -352,22 +318,7 @@ pub fn open_dashboard_page(channel_override: Option<u64>) {
    };
    root.insert(&badge_node, None);
 
-   // 3. Dark rounded status card (`TextStyle::Code` with syntax highlight disabled).
-   let summary = build_status_summary(&options, channel_id);
-   let Ok(status_node) = Node::create(
-      Hook::DashboardStatus.into(),
-      &Component::Text(Text {
-         value: summary.clone(),
-         style: TextStyle::Code,
-         color: None,
-      }),
-   ) else {
-      return;
-   };
-   let _ = status_node.set_code_highlight(false);
-   root.insert(&status_node, None);
-
-   // 4. Current channel grouped checkboxes + Translate Entire Chat button.
+   // 2. Action-first: Current Channel controls immediately reachable on the first screen.
    let (mut auto_check, mut outgoing_check, mut history_btn) = (None, None, None);
    if let Some(cid) = channel_id {
       let (inc_on, out_on) = STATE.with_borrow(|s| {
@@ -406,11 +357,11 @@ pub fn open_dashboard_page(channel_override: Option<u64>) {
       }
    }
 
-   // 5. Gemini model picker (native grouped list on iOS, dropdown on Desktop).
+   // 3. Model selector.
    if let Ok(hdr) = Node::create(
       Hook::DashboardStatic.into(),
       &Component::Text(Text {
-         value: "Модель Gemini".to_owned(),
+         value: "Модель".to_owned(),
          style: TextStyle::Heading,
          color: None,
       }),
@@ -427,17 +378,31 @@ pub fn open_dashboard_page(channel_override: Option<u64>) {
       root.insert(sel, None);
    }
 
-   // 6. Symmetric 2×2 action button grid with verified native Discord Mana icons.
+   // 4. Diagnostics: compact 2-line summary + clean 2×2 action grid.
    if let Ok(hdr) = Node::create(
       Hook::DashboardStatic.into(),
       &Component::Text(Text {
-         value: "Инструменты".to_owned(),
+         value: "Диагностика".to_owned(),
          style: TextStyle::Heading,
          color: None,
       }),
    ) {
       root.insert(&hdr, None);
    }
+
+   let summary = build_status_summary(&options, channel_id);
+   let Ok(status_node) = Node::create(
+      Hook::DashboardStatus.into(),
+      &Component::Text(Text {
+         value: summary.clone(),
+         style: TextStyle::Code,
+         color: None,
+      }),
+   ) else {
+      return;
+   };
+   let _ = status_node.set_code_highlight(false);
+   root.insert(&status_node, None);
 
    let mut refresh_btn = None;
    let mut speed_btn = None;
@@ -465,7 +430,7 @@ pub fn open_dashboard_page(channel_override: Option<u64>) {
       if let Ok(btn) = Node::create(
          Hook::BtnResetCooldowns.into(),
          &Component::Button(Button {
-            label:    "Сброс лимита".to_owned(),
+            label:    "Сброс".to_owned(),
             icon:     Some(Icon::Mana("PuzzlePiecePlus".to_owned())),
             style:    ButtonStyle::Secondary,
             active:   false,
@@ -477,7 +442,7 @@ pub fn open_dashboard_page(channel_override: Option<u64>) {
       if let Ok(btn) = Node::create(
          Hook::BtnClearCache.into(),
          &Component::Button(Button {
-            label:    "Очистить кэш".to_owned(),
+            label:    "Очистить".to_owned(),
             icon:     Some(Icon::Mana("Trash".to_owned())),
             style:    ButtonStyle::Danger,
             active:   false,
@@ -489,7 +454,7 @@ pub fn open_dashboard_page(channel_override: Option<u64>) {
       root.insert(&grid, None);
    }
 
-   // 7. Adaptive update / one-tap copy update URL button.
+   // 5. Update button & quiet footer feedback line.
    let update_btn = Node::create(
       Hook::BtnUpdatePlugin.into(),
       &make_update_button_component(false),
@@ -499,7 +464,6 @@ pub fn open_dashboard_page(channel_override: Option<u64>) {
       root.insert(btn, None);
    }
 
-   // 8. Live inline feedback strip.
    let Ok(feedback_node) = Node::create(
       Hook::DashboardFeedback.into(),
       &Component::Text(Text {
@@ -608,7 +572,7 @@ pub fn sync_activity_indicators() {
             };
             panel.update(Some(&Panel {
                image:    Some(HEADER_ICON_URL.to_owned()),
-               title:    "✦ Gemini Translate".to_owned(),
+               title:    "Gemini Translate".to_owned(),
                subtitle,
                progress,
                buttons:  vec![PanelButton {
@@ -628,8 +592,8 @@ pub fn sync_activity_indicators() {
             }
             panel.update(Some(&Panel {
                image:    Some(HEADER_ICON_URL.to_owned()),
-               title:    "✦ Gemini Translate".to_owned(),
-               subtitle: format!("Перевожу… ({})", parts.join(" · ")),
+               title:    "Gemini Translate".to_owned(),
+               subtitle: format!("Перевожу ({})", parts.join(" · ")),
                progress: None,
                buttons:  vec![],
             }));
