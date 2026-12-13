@@ -61,7 +61,7 @@ pub async fn fetch_and_filter_models(
 ) -> Result<Vec<ModelInfo>, String> {
    let keys = parse_api_keys(&options.api_key, &options.extra_api_keys);
    if keys.is_empty() {
-      return Err("Gemini API Key не задан в настройках плагина.".to_owned());
+      return Err("Gemini API Key не задан в настройках плагина".to_owned());
    }
 
    let mut last_err = String::from("Не удалось загрузить модели Gemini.");
@@ -133,7 +133,7 @@ async fn fetch_models_with_key(
 async fn get_available_attempts(options: &PluginOptions) -> Result<Vec<ModelAttempt>, String> {
    let keys = parse_api_keys(&options.api_key, &options.extra_api_keys);
    if keys.is_empty() {
-      return Err("Gemini API Key не задан в настройках плагина.".to_owned());
+      return Err("Gemini API Key не задан в настройках плагина".to_owned());
    }
 
    let (mut pool, updated_ms) = STATE.with_borrow(|s| (s.models.clone(), s.models_updated_ms));
@@ -202,7 +202,7 @@ async fn get_available_attempts(options: &PluginOptions) -> Result<Vec<ModelAtte
 
       if eligible.is_empty() {
          return Err(
-            "Все модели исчерпаны в этой сессии. Нажми «Сбросить кулдауны» в панели.".to_owned(),
+            "Все модели исчерпаны в этой сессии — нажми «Сброс» в панели".to_owned(),
          );
       }
 

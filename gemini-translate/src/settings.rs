@@ -98,9 +98,9 @@ impl PluginOptions {
          },
          Spec {
             key:         "seamlessDesktopOutgoing".to_owned(),
-            title:       "Бесшовная отправка на ПК (без плашки ошибки)".to_owned(),
+            title:       "Отправка на ПК через редактирование".to_owned(),
             description: Some(
-               "На Desktop переводит через мгновенное редактирование вместо отмены запроса, чтобы не мигала красная ошибка «не отправлено»"
+               "На Desktop переводит через быстрое редактирование, чтобы не появлялась ошибка «не отправлено»"
                   .to_owned(),
             ),
             kind:        Kind::Switch(SwitchSpec {

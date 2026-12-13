@@ -1,4 +1,4 @@
-# Gemini Translate (`v2.5.0` · Rust WASM for Discord Phoenix)
+# Gemini Translate (`v2.5.2` · Rust WASM for Discord Phoenix)
 
 ![Gemini Translate](assets/banner.png)
 
@@ -26,21 +26,21 @@ Strictly tuned for **RU ↔ EN**:
 ## Features
 
 - **Action-First Native UI (`ui::open_page`, [`DESIGN.md`](DESIGN.md)) & Live Activity Indicators:**
-  - Retina chat header icon (`assets/icon-header.png`, highlights when translating) & action-first native page crafted with [Deft](https://usedeft.dev/) anti-slop rules: channel toggles and chat translation are immediately reachable on the first screen with zero layout shift.
+  - Retina chat header icon (`assets/icon-header.png`, highlights when translating) & action-first native page crafted with [Deft](https://usedeft.dev/) and [unslop](https://github.com/heydamir/unslop) guidelines: channel toggles and chat translation sit at the top of the first screen with zero layout shift.
   - **Desktop Live Activity Panel (`UserPanel`):** shows active incoming/outgoing counts and a native progress bar + **Stop** button while translating chat history, and auto-hides when idle.
   - Built-in GitHub Releases update checker (runs quietly at startup + on demand) with a one-tap **Copy Update Link (`From a URL`)** button for iOS.
   - Zero language clutter: incoming is hardcoded to **Russian**, outgoing is hardcoded to **English**.
 - **Incoming & Full-Chat Translation (→ Russian):**
   - **Translate Entire Chat (last 30 messages):** runs automatically when enabling auto-translate in a channel or on demand from the panel / Desktop channel menu, newest-first so visible messages translate immediately.
   - **Перевести (RU ↔ EN)**, conditional **Скопировать перевод** (clean text without metadata), and conditional **Убрать перевод** message actions with native Mana icons.
-  - Inline rendering below messages (`MessageContentMarkup` / `MessageContent`) with Blurple loading indicator (`✦ Перевожу…`), error highlighting, and optional compact model & latency tag.
-  - **Smart Two-Way:** manually translating a Russian message automatically translates it to English.
+  - Inline rendering below messages (`MessageContentMarkup` / `MessageContent`) with Blurple loading indicator (`Перевожу…`), error highlighting, and optional compact model & latency tag.
+  - **Two-Way RU ↔ EN:** manually translating a Russian message automatically translates it to English.
   - Auto-translate incoming messages and **edits** per channel (always skips bots and already-Russian messages), including **embeds** and **forwarded snapshots**.
 - **7-Message Dialogue Context + Replies:** includes recent chat messages and replied-to messages for natural slang, pronouns, and references.
-- **Seamless Outgoing Translation (→ English, Desktop & iOS):**
-  - **Seamless Desktop mode (default):** translates via instant `PATCH` so Discord Desktop never shows the red "message failed to send" error banner.
+- **Outgoing Translation (→ English, Desktop & iOS):**
+  - **Desktop edit-in-place mode (default):** translates via instant `PATCH` so Discord Desktop never shows the red "message failed to send" error banner.
   - Optional confirmation sheet before sending (`Отправить перевод / Отправить оригинал / Отмена`) and automatic translation of edits to your own outgoing messages.
-- **Smart Gemini Engine:**
+- **Gemini API Engine:**
   - API key pool rotation (`apiKey` + `extraApiKeys`), automatic model ranking (`Flash → Flash-Lite → Pro → Gemma`), always-on fast thinking config with automatic fallback, lightweight RAM-only cooldowns & 500-entry LRU cache.
   - Discord token guard (`text_guard`) preserving code blocks, inline code, custom emojis, mentions, channels, timestamps, and URLs.
   - Customizable **System Prompt**, **Glossary Rules**, and optional **Custom API Base URL**.

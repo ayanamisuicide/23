@@ -104,7 +104,7 @@ struct GeminiTranslate;
    tags: Hook,
    grants: [gateway, discord_read, discord_write, http, messages],
    description: "Translate incoming Discord messages (and chat history) to Russian and outgoing messages to English via Gemini API with key pool rotation, 7-message dialogue context, and live progress indicators.",
-   version: "2.5.1",
+   version: "2.5.2",
    author: "ayanami",
 )]
 impl Plugin for GeminiTranslate {
@@ -1112,7 +1112,7 @@ async fn handle_update_button() {
    if let Some(upd) = STATE.with_borrow(|s| s.update_available.clone()) {
       copy(&upd.wasm_url);
       let msg = format!(
-         "Ссылка на {} скопирована! Вставь в Sunbird → From a URL",
+         "Ссылка на {} скопирована — вставь в Sunbird → From a URL",
          upd.tag
       );
       set_dashboard_feedback(&msg, Some(COLOR_OK));
