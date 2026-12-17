@@ -19,6 +19,35 @@ use crate::text_guard::{has_translatable_text, is_english};
 pub const DEFAULT_API_BASE: &str = "https://generativelanguage.googleapis.com/v1beta";
 pub const INCOMING_LANG: &str = "Russian";
 pub const OUTGOING_LANG: &str = "English";
+pub const MIN_HISTORY_LIMIT: usize = 10;
+pub const DEFAULT_HISTORY_LIMIT: usize = 30;
+pub const MAX_HISTORY_LIMIT: usize = 50;
+pub const HISTORY_LIMIT_STEP: usize = 5;
+
+/// Clamps chat history translation depth to `10..=50` snapped to `5`-message steps.
+#[must_use]
+pub fn clamp_history_limit(raw: usize) -> usize {
+   let clamped = raw.clamp(MIN_HISTORY_LIMIT, MAX_HISTORY_LIMIT);
+   let offset = clamped - MIN_HISTORY_LIMIT;
+   let snapped = ((offset + HISTORY_LIMIT_STEP / 2) / HISTORY_LIMIT_STEP) * HISTORY_LIMIT_STEP;
+   (MIN_HISTORY_LIMIT + snapped).min(MAX_HISTORY_LIMIT)
+}
+
+/// Collapses newlines and extra whitespace and truncates cleanly to `max_chars` characters.
+#[must_use]
+pub fn truncate_preview(raw: &str, max_chars: usize) -> String {
+   if max_chars == 0 {
+      return String::new();
+   }
+   let compact: String = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+   let mut chars = compact.chars();
+   let head: String = chars.by_ref().take(max_chars).collect();
+   if chars.next().is_some() {
+      format!("{head}…")
+   } else {
+      head
+   }
+}
 
 #[must_use]
 pub fn normalize_api_base(raw: &str) -> String {
@@ -407,5 +436,19 @@ mod tests {
          build_release_wasm_url("ayanamisuicide/23", "v2.3.0"),
          "https://raw.githubusercontent.com/ayanamisuicide/23/v2.3.0/dist/gemini-translate.wasm"
       );
+   }
+
+   #[test]
+   fn clamps_history_limit_and_truncates_previews() {
+      assert_eq!(clamp_history_limit(0), 10);
+      assert_eq!(clamp_history_limit(12), 10);
+      assert_eq!(clamp_history_limit(13), 15);
+      assert_eq!(clamp_history_limit(30), 30);
+      assert_eq!(clamp_history_limit(48), 50);
+      assert_eq!(clamp_history_limit(200), 50);
+
+      assert_eq!(truncate_preview("  Привет\n\tмир  ", 20), "Привет мир");
+      assert_eq!(truncate_preview("Привет мир", 6), "Привет…");
+      assert_eq!(truncate_preview("abc", 0), "");
    }
 }

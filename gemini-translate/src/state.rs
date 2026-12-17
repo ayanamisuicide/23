@@ -1,5 +1,5 @@
-//! Lightweight plugin state: RAM-only LRU cache, RAM-only cooldowns, persisted channel
-//! toggles & model list, per-channel dialogue ring buffer, and live UI node handles.
+//! Plugin state: RAM-only LRU cache, RAM-only cooldowns, persisted channel toggles,
+//! model list, history limit, recent translations feed, sandbox state, and live UI handles.
 
 use std::{
    cell::RefCell,
@@ -7,6 +7,7 @@ use std::{
 };
 
 use gemini_translate_core::{
+   clamp_history_limit,
    cache::TranslationCache,
    context::{
       DEFAULT_CONTEXT_MESSAGES, DialogueContext, MessageRecord, build_dialogue_context,
@@ -20,6 +21,7 @@ use gemini_translate_core::{
 };
 
 use crate::sunbird::plugin::{
+   commands::Command,
    gateway::Subscription,
    host::now,
    messages::SendHook,
@@ -31,9 +33,67 @@ const STORAGE_MODELS: &str = "models_v2";
 const STORAGE_MODELS_AT: &str = "models_at_v2";
 const STORAGE_CHANNELS: &str = "channels_v2";
 const STORAGE_PINNED_MODEL: &str = "pinned_model_v2";
+const STORAGE_HISTORY_LIMIT: &str = "history_limit_v3";
 
 const MAX_NOTES: usize = 500;
 const MAX_CHANNEL_HISTORY: usize = 32;
+pub const MAX_RECENT_TRANSLATIONS: usize = 5;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ActiveTab {
+   #[default]
+   Channel,
+   Translator,
+   Models,
+}
+
+impl ActiveTab {
+   #[must_use]
+   pub const fn value(self) -> &'static str {
+      match self {
+         Self::Channel => "channel",
+         Self::Translator => "translator",
+         Self::Models => "models",
+      }
+   }
+
+   #[must_use]
+   pub fn parse(raw: &str) -> Option<Self> {
+      match raw {
+         "channel" => Some(Self::Channel),
+         "translator" => Some(Self::Translator),
+         "models" => Some(Self::Models),
+         _ => None,
+      }
+   }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SandboxDirection {
+   #[default]
+   Auto,
+   ToRussian,
+   ToEnglish,
+}
+
+#[derive(Debug, Clone)]
+pub struct RecentEntry {
+   pub original:    String,
+   pub translated:  String,
+   pub used_model:  String,
+   pub latency_ms:  u64,
+   pub target_lang: String,
+   pub cached:      bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct SandboxState {
+   pub draft:     String,
+   pub direction: SandboxDirection,
+   pub busy:      bool,
+   pub result:    Option<RecentEntry>,
+   pub error:     Option<String>,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoteTone {
@@ -75,32 +135,62 @@ pub struct HistoryJob {
    pub cancel_requested: bool,
 }
 
-pub enum ToggleNode {
-   Checkbox(Node),
-   Switch(Node),
+pub enum StatusBadgeNode {
+   Badge(Node),
+   Text(Node),
 }
 
-impl ToggleNode {
+impl StatusBadgeNode {
    pub fn node(&self) -> &Node {
       match self {
-         Self::Checkbox(n) | Self::Switch(n) => n,
+         Self::Badge(n) | Self::Text(n) => n,
+      }
+   }
+}
+
+pub enum ProgressNode {
+   Bar(Node),
+   Text(Node),
+}
+
+impl ProgressNode {
+   pub fn node(&self) -> &Node {
+      match self {
+         Self::Bar(n) | Self::Text(n) => n,
       }
    }
 }
 
 pub struct DashboardNodes {
-   pub _page:          Mounted,
-   pub channel_id:     Option<u64>,
-   pub badge_node:     Node,
-   pub status_node:    Node,
-   pub feedback_node:  Node,
-   pub auto_check:     Option<ToggleNode>,
-   pub outgoing_check: Option<ToggleNode>,
-   pub history_btn:    Option<Node>,
-   pub model_select:   Option<Node>,
-   pub refresh_btn:    Option<Node>,
-   pub speed_btn:      Option<Node>,
-   pub update_btn:     Option<Node>,
+   pub _mount:            Mounted,
+   pub _header_root:      Option<Node>,
+   pub is_floating:       bool,
+   pub channel_id:        Option<u64>,
+   pub active_tab:        ActiveTab,
+   pub header_badge:      Option<StatusBadgeNode>,
+   pub tab_segmented:     Option<Node>,
+   pub tab_pills:         Vec<(ActiveTab, Node)>,
+   pub body_container:    Node,
+   pub body_children:     Vec<Node>,
+   pub feedback_node:     Node,
+   // Active tab live handles (populated for the currently displayed tab)
+   pub channel_badge:     Option<StatusBadgeNode>,
+   pub channel_model:     Option<Node>,
+   pub auto_toggle:       Option<Node>,
+   pub outgoing_toggle:   Option<Node>,
+   pub history_label:     Option<Node>,
+   pub history_slider:    Option<Node>,
+   pub history_pills:     Vec<(usize, Node)>,
+   pub history_progress:  Option<ProgressNode>,
+   pub history_has_bar:   bool,
+   pub history_btn:       Option<Node>,
+   pub sandbox_input:     Option<Node>,
+   pub sandbox_run_btn:   Option<Node>,
+   pub model_select:      Option<Node>,
+   pub refresh_btn:       Option<Node>,
+   pub speed_btn:         Option<Node>,
+   pub update_btn:        Option<Node>,
+   pub shown_models:      Vec<String>,
 }
 
 #[derive(Default)]
@@ -110,13 +200,18 @@ pub struct PluginState {
    pub models:                 Vec<ModelInfo>,
    pub models_updated_ms:      u64,
    pub pinned_override:        Option<String>,
+   pub history_limit_override: Option<usize>,
    pub thinking_prefs:         HashMap<String, Option<ThinkingConfig>>,
    pub auto_channels:          HashSet<u64>,
    pub outgoing_channels:      HashSet<u64>,
    pub notes:                  Vec<(u64, RenderedNote)>,
+   pub recent_translations:    VecDeque<RecentEntry>,
+   pub sandbox:                SandboxState,
+   pub last_tab:               ActiveTab,
    pub channel_history:        HashMap<u64, VecDeque<MessageRecord>>,
    pub pending_outgoing:       HashMap<u64, PendingOutgoing>,
    pub pending_seamless_sends: Vec<SeamlessPending>,
+   pub clicked_messages:       HashMap<u64, MessageRecord>,
    pub next_outgoing_seq:      u64,
    pub translated_edits:       HashMap<u64, String>,
    pub in_flight_messages:     HashSet<u64>,
@@ -128,6 +223,8 @@ pub struct PluginState {
    pub uses_markup:            bool,
    pub subscriptions:          Vec<Subscription>,
    pub actions:                Vec<Action>,
+   pub commands:               Vec<Command>,
+   pub click_mount:            Option<Mounted>,
    pub send_hook:              Option<SendHook>,
    pub header_mount:           Option<Mounted>,
    pub header_btn:             Option<Node>,
@@ -156,6 +253,11 @@ impl PluginState {
          && let Some(val) = parse_json(&raw).and_then(|v| v.as_str().map(str::to_owned))
       {
          self.pinned_override = Some(val);
+      }
+      if let Some(raw) = storage::get(STORAGE_HISTORY_LIMIT)
+         && let Some(val) = parse_json(&raw).and_then(|v| v.as_u64())
+      {
+         self.history_limit_override = Some(clamp_history_limit(val as usize));
       }
       if let Some(raw) = storage::get(STORAGE_CHANNELS)
          && let Some(val) = parse_json(&raw)
@@ -186,6 +288,13 @@ impl PluginState {
       let json = JsonValue::Str(value.clone()).to_json_string();
       let _ = storage::set(STORAGE_PINNED_MODEL, &json);
       self.pinned_override = Some(value);
+   }
+
+   pub fn set_history_limit(&mut self, limit: usize) -> usize {
+      let clamped = clamp_history_limit(limit);
+      let _ = storage::set(STORAGE_HISTORY_LIMIT, &clamped.to_string());
+      self.history_limit_override = Some(clamped);
+      clamped
    }
 
    pub fn persist_channels(&self) {
@@ -240,6 +349,16 @@ impl PluginState {
       queue.push_back(record);
       while queue.len() > MAX_CHANNEL_HISTORY {
          queue.pop_front();
+      }
+   }
+
+   pub fn record_recent(&mut self, entry: RecentEntry) {
+      self
+         .recent_translations
+         .retain(|item| !(item.original == entry.original && item.target_lang == entry.target_lang));
+      self.recent_translations.push_front(entry);
+      while self.recent_translations.len() > MAX_RECENT_TRANSLATIONS {
+         self.recent_translations.pop_back();
       }
    }
 
@@ -364,6 +483,7 @@ impl PluginState {
    #[must_use]
    pub fn active_process_count(&self) -> usize {
       let hist = usize::from(self.history_job.is_some());
-      self.in_flight_messages.len() + self.active_outgoing + hist
+      let sandbox = usize::from(self.sandbox.busy);
+      self.in_flight_messages.len() + self.active_outgoing + hist + sandbox
    }
 }

@@ -1,49 +1,63 @@
-# Gemini Translate (`v2.5.2` · Rust WASM for Discord Phoenix)
+# Gemini Translate (`v3.0.0` · Rust WASM for Discord Phoenix)
 
 ![Gemini Translate](assets/banner.png)
 
-Native, cross-platform **Sunbird** plugin for **Discord Phoenix** (Discord's native Rust client), written in pure Rust and compiled into a single WebAssembly (`.wasm`) component for **iOS, Android, Windows, macOS, and Linux**.
+Interactive, cross-platform **Sunbird (`v0.8.5+`)** plugin for **Discord Phoenix**, written in pure Rust and compiled into a single WebAssembly (`.wasm`) component for **iOS, Android, Windows, macOS, and Linux**.
 
 Strictly tuned for **RU ↔ EN**:
-- **Incoming messages** → always **Russian** (`RU`).
-- **Outgoing messages** → always **English** (`EN`).
+- **Incoming messages** → **Russian** (`RU`).
+- **Outgoing messages** → **English** (`EN`).
 
 ---
 
 ## Install in Sunbird (All 5 Platforms)
 
-1. Install **Sunbird** from [sunbird.tools](https://sunbird.tools/) (iOS IPA patcher, Android APK/Morphe, Windows, macOS, Linux).
+1. Install **Sunbird `v0.8.5+`** from [sunbird.tools](https://sunbird.tools/).
 2. Open Discord Phoenix → **Settings → Sunbird**:
-   - **iOS / Android (`From a URL`):** paste:
+   - **Desktop (`Repositories`):** add `ayanamisuicide/23` (SHA-256 verified auto-updates from the [latest GitHub Release](https://github.com/ayanamisuicide/23/releases/latest)).
+   - **Android (`Install plugin → From a repository`):** add `ayanamisuicide/23`.
+   - **iOS (`From a URL`):** paste:
      ```text
-     https://raw.githubusercontent.com/ayanamisuicide/23/dev/dist/gemini-translate.wasm
+     https://github.com/ayanamisuicide/23/releases/latest/download/gemini-translate.wasm
      ```
-   - **Desktop (`Repositories`):** add repository `ayanamisuicide/23` (uses `external.json` from the [latest GitHub Release](https://github.com/ayanamisuicide/23/releases/latest) with SHA-256 verification and auto-updates).
 3. Enable **Gemini Translate**, open its settings, and paste your [Google AI Studio](https://aistudio.google.com/apikey) Gemini API key.
 
 ---
 
-## Features
+## What's New in `v3.0.0`
 
-- **Action-First Native UI (`ui::open_page`, [`DESIGN.md`](DESIGN.md)) & Live Activity Indicators:**
-  - Retina chat header icon (`assets/icon-header.png`, highlights when translating) & action-first native page crafted with [Deft](https://usedeft.dev/) and [unslop](https://github.com/heydamir/unslop) guidelines: channel toggles and chat translation sit at the top of the first screen with zero layout shift.
-  - **Desktop Live Activity Panel (`UserPanel`):** shows active incoming/outgoing counts and a native progress bar + **Stop** button while translating chat history, and auto-hides when idle.
-  - Built-in GitHub Releases update checker (runs quietly at startup + on demand) with a one-tap **Copy Update Link (`From a URL`)** button for iOS.
-  - Zero language clutter: incoming is hardcoded to **Russian**, outgoing is hardcoded to **English**.
-- **Incoming & Full-Chat Translation (→ Russian):**
-  - **Translate Entire Chat (last 30 messages):** runs automatically when enabling auto-translate in a channel or on demand from the panel / Desktop channel menu, newest-first so visible messages translate immediately.
-  - **Перевести (RU ↔ EN)**, conditional **Скопировать перевод** (clean text without metadata), and conditional **Убрать перевод** message actions with native Mana icons.
-  - Inline rendering below messages (`MessageContentMarkup` / `MessageContent`) with Blurple loading indicator (`Перевожу…`), error highlighting, and optional compact model & latency tag.
-  - **Two-Way RU ↔ EN:** manually translating a Russian message automatically translates it to English.
-  - Auto-translate incoming messages and **edits** per channel (always skips bots and already-Russian messages), including **embeds** and **forwarded snapshots**.
-- **7-Message Dialogue Context + Replies:** includes recent chat messages and replied-to messages for natural slang, pronouns, and references.
-- **Outgoing Translation (→ English, Desktop & iOS):**
-  - **Desktop edit-in-place mode (default):** translates via instant `PATCH` so Discord Desktop never shows the red "message failed to send" error banner.
-  - Optional confirmation sheet before sending (`Отправить перевод / Отправить оригинал / Отмена`) and automatic translation of edits to your own outgoing messages.
-- **Gemini API Engine:**
-  - API key pool rotation (`apiKey` + `extraApiKeys`), automatic model ranking (`Flash → Flash-Lite → Pro → Gemma`), always-on fast thinking config with automatic fallback, lightweight RAM-only cooldowns & 500-entry LRU cache.
-  - Discord token guard (`text_guard`) preserving code blocks, inline code, custom emojis, mentions, channels, timestamps, and URLs.
-  - Customizable **System Prompt**, **Glossary Rules**, and optional **Custom API Base URL**.
+- **Floating Interactive Panel on Desktop (`ui::open_floating_panel`):**
+  - Draggable, minimizable overlay card over Discord chat so you watch messages translate live without closing the panel.
+  - Live colored status **Badge** directly inside the floating panel header (updates even while minimized).
+  - Seamless fallback to native `ui::open_page` on **iOS & Android** with touch-friendly `Pill` navigation and presets.
+- **3-Tab Interactive Workspace ([`DESIGN.md`](DESIGN.md)):**
+  - **`Канал`:** real native Discord switches (`Component::Toggle`), interactive history depth **Slider** (`10–50` messages, step `5` on Desktop / `15·30·50` pills on Mobile), live native **Progress** bar during chat translation, and one-click clear notes.
+  - **`Перевод`:** built-in live RU ↔ EN translator with direction chips (`Авто RU↔EN`, `→ Русский`, `→ English`), instant **`В чат`** (`ui::insert_composer`), **`Копировать`**, **`Заново`**, and a **Недавние переводы** feed (last 5 translations from chat, commands, and sandbox).
+  - **`Модели`:** clean semantic telemetry badges (`Ключей`, `Кэш`, `В чате`, `Лимиты`), full model dropdown, and an interactive top-8 model list where clicking a row pins/unpins it and the checkmark button runs a live latency ping on that exact model.
+- **Alt+Click Instant Translate (Desktop):**
+  - Hold **Alt** and left-click any message in chat to translate it immediately (or hide its translation if already translated). Toggleable in plugin settings.
+- **Editable Desktop Keybinds (`settings::define_shortcuts`):**
+  - Customize directly in Discord → **Settings → Sunbird → Gemini Translate**:
+    - `Alt+T` — open/close floating panel
+    - `Alt+Shift+I` — toggle incoming auto-translate (`→ RU`) in current channel
+    - `Alt+Shift+O` — toggle outgoing auto-translate (`→ EN`) in current channel
+    - `Alt+Shift+H` — translate or stop chat history
+- **Slash Commands (`/tr`, `/en`, `/ru`):**
+  - `/tr text:<текст> [send]` — smart RU ↔ EN (ephemeral reply by default)
+  - `/en text:<текст> [send]` — translate to English (sends to chat by default)
+  - `/ru text:<текст> [send]` — translate to Russian (ephemeral reply by default)
+- **Dynamic Channel & Group DM Menu (`menu_children`) + Multi-Account Sync (`account_switched`):**
+  - Right-click any channel or Group DM to see live `✓` active indicators, launch history translation, or open the floating panel straight for that channel.
+  - Desktop `UserPanel` shows active translation progress with quick **Панель** and **Стоп** buttons.
+
+---
+
+## Core Translation Engine
+
+- **Incoming & Chat History (→ Russian):** translates newest-first (10–50 configurable messages), includes embeds & forwarded snapshots, skips bots and already-Russian messages, and renders Discord markup natively (`MessageContentMarkup` with automatic `MessageContent` fallback).
+- **7-Message Dialogue Context + Replies:** passes recent conversation lines and replied-to messages to Gemini for natural slang and pronouns.
+- **Outgoing (→ English):** seamless Desktop `PATCH` mode (no red "failed to send" banner), optional confirmation dialog, and automatic edit translation.
+- **Gemini API Pool:** multi-key rotation (`apiKey` + `extraApiKeys`), automatic ranking (`Flash → Flash-Lite → Pro → Gemma`), automatic fast `thinkingConfig` fallback, 500-entry RAM LRU cache, Discord token protection (`text_guard`), custom prompt & glossary.
 
 ---
 
@@ -51,14 +65,14 @@ Strictly tuned for **RU ↔ EN**:
 
 ```text
 ├── assets/
-│   ├── banner.png             # 2x Retina frosted-glass dark hero banner (680×382)
-│   └── icon-header.png        # 2x Retina Gemini sparkle header icon (64×64)
-├── Cargo.toml                 # Workspace & sunbird-sdk pin (opt-level = "z", LTO)
+│   ├── banner.png             # 2x Retina banner (680×382)
+│   └── icon-header.png        # 2x Retina header icon (64×64)
+├── Cargo.toml                 # Workspace & sunbird-sdk pin (v0.8.5, opt-level = "z", LTO)
 ├── rust-toolchain.toml        # Nightly toolchain with rust-src + wasm32-unknown-unknown
 ├── .cargo/config.toml         # WASM target & build-std size optimization
 ├── core/                      # Zero-dependency pure Rust translation engine + unit tests
 │   └── src/
-│       ├── lib.rs             # Gemini API payload helpers, RU/EN constants & error classifier
+│       ├── lib.rs             # Gemini API payload helpers, RU/EN constants, history clamp & preview
 │       ├── text_guard.rs      # Discord token masking + RU/EN script detection
 │       ├── models.rs          # Key pool parser, model filtering/ranking/pinning, thinkingConfig
 │       ├── prompt.rs          # Glossary & dialogue-aware prompt builder
@@ -68,11 +82,11 @@ Strictly tuned for **RU ↔ EN**:
 │       └── json_util.rs       # Minimal zero-dependency RFC-8259 JSON codec
 └── gemini-translate/          # Sunbird WASM component crate (cdylib)
     └── src/
-        ├── lib.rs             # Plugin lifecycle, gateway, outgoing, message & channel menus
-        ├── api.rs             # Async Gemini HTTP client over sunbird::plugin::http
-        ├── settings.rs        # Clean Russian Sunbird settings (no language pickers)
-        ├── state.rs           # RAM cache/cooldowns, dialogue ring buffer, channel toggles
-        └── ui_panel.rs        # Native iOS-first open_page dashboard & Retina header button
+        ├── lib.rs             # Lifecycle, gateway, outgoing, Alt+click, slash commands, dynamic menus
+        ├── api.rs             # Async Gemini HTTP client, per-model health & single-model ping
+        ├── settings.rs        # Russian Sunbird settings + editable Desktop shortcuts
+        ├── state.rs           # RAM cache/cooldowns, recent feed, sandbox, channel toggles, UI handles
+        └── ui_panel.rs        # Floating Desktop panel + Mobile page, 3-tab interactive UI, UserPanel
 ```
 
 ---

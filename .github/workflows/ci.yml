@@ -70,7 +70,7 @@ jobs:
           index = [
               {
                   "name": "gemini-translate",
-                  "description": "Translate incoming and outgoing Discord messages via Gemini API with key pool rotation, 7-message dialogue context, and smart model selection.",
+                  "description": "Interactive RU <-> EN Discord translator via Gemini API: floating panel, live translator, Alt+click, slash commands, keybinds, key pool rotation, and 7-message dialogue context.",
                   "format": "wasm",
                   "url": "gemini-translate.wasm",
                   "sha256": sha256,
@@ -99,7 +99,7 @@ jobs:
           version=$(grep -oP '^version\s*=\s*"\K[^"]+' Cargo.toml | head -n 1)
           tag="v${version}"
           title="Gemini Translate ${tag} (Sunbird Rust WASM)"
-          notes="Cross-platform Sunbird WASM component for Discord Phoenix (iOS, Android, Windows, macOS, Linux). Add \`${GITHUB_REPOSITORY}\` in **Settings → Sunbird → Repositories** to install and receive automatic SHA-256 verified updates."
+          notes="Cross-platform Sunbird WASM component for Discord Phoenix (iOS, Android, Windows, macOS, Linux). Add \`${GITHUB_REPOSITORY}\` in **Settings → Sunbird → Repositories** (Desktop) or **Install plugin → From a repository** (Android) for SHA-256 verified auto-updates, or install via **From a URL** on iOS."
 
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" dist/gemini-translate.wasm dist/external.json --clobber

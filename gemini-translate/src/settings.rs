@@ -1,14 +1,24 @@
-//! Minimal, clean Sunbird Settings schema (hardcoded RU incoming / EN outgoing).
+//! Sunbird Settings & customizable Desktop keybinds schema (strictly RU <-> EN).
 
-use gemini_translate_core::{models::ModelInfo, prompt::DEFAULT_CUSTOM_PROMPT};
+use gemini_translate_core::{
+   DEFAULT_HISTORY_LIMIT, clamp_history_limit, models::ModelInfo, prompt::DEFAULT_CUSTOM_PROMPT,
+};
 
 use crate::sunbird::plugin::{
-   settings::{self, Choice, Kind, Select, Spec, SwitchSpec, Value},
+   settings::{
+      self, Choice, Keys as ShortcutKeys, Kind, Select, Shortcut as SettingShortcut, Spec,
+      SwitchSpec, Value,
+   },
    types::Icon,
 };
 
 pub const BTN_OPEN_DASHBOARD: &str = "btnOpenDashboard";
 pub const AUTO_MODEL_VALUE: &str = "__auto__";
+
+pub const SHORTCUT_TOGGLE_PANEL: &str = "shortcutTogglePanel";
+pub const SHORTCUT_TOGGLE_INCOMING: &str = "shortcutToggleIncoming";
+pub const SHORTCUT_TOGGLE_OUTGOING: &str = "shortcutToggleOutgoing";
+pub const SHORTCUT_TRANSLATE_CHAT: &str = "shortcutTranslateChat";
 
 #[derive(Debug, Clone)]
 pub struct PluginOptions {
@@ -16,10 +26,12 @@ pub struct PluginOptions {
    pub extra_api_keys:            String,
    pub api_base_url:              String,
    pub smart_two_way:             bool,
+   pub alt_click_translate:       bool,
    pub outgoing_confirm:          bool,
    pub seamless_desktop_outgoing: bool,
    pub context_enabled:           bool,
    pub show_model_tag:            bool,
+   pub history_limit:             usize,
    pub preferred_model:           String,
    pub glossary:                  String,
    pub custom_prompt:             String,
@@ -46,16 +58,17 @@ fn model_choices(models: &[ModelInfo]) -> Vec<Choice> {
 
 impl PluginOptions {
    /// Registers or refreshes the settings page. Calling again dynamically updates
-   /// the `Model` selector once Gemini models have been loaded.
+   /// the model picker once Gemini models have been loaded.
    pub fn define_with_models(models: &[ModelInfo]) {
       settings::define(&[
          Spec {
             key:         BTN_OPEN_DASHBOARD.to_owned(),
             title:       "Открыть панель управления".to_owned(),
             description: Some(
-               "Автоперевод канала, перевод истории, выбор модели и диагностика".to_owned(),
+               "Плавающая панель на ПК или экран на телефоне: канал, живой перевод и модели"
+                  .to_owned(),
             ),
-            kind:        Kind::Button(Some(Icon::Mana("PuzzlePiecePlus".to_owned()))),
+            kind:        Kind::Button(Some(Icon::Mana("PanelOpen".to_owned()))),
          },
          Spec {
             key:         "apiKey".to_owned(),
@@ -77,8 +90,7 @@ impl PluginOptions {
             key:         "preferredModel".to_owned(),
             title:       "Модель Gemini".to_owned(),
             description: Some(
-               "Auto выбирает самую быструю доступную модель (Flash → Lite → Pro → Gemma)"
-                  .to_owned(),
+               "Авто выбирает быструю доступную модель (Flash → Lite → Pro → Gemma)".to_owned(),
             ),
             kind:        Kind::Select(Select {
                options: model_choices(models),
@@ -86,8 +98,28 @@ impl PluginOptions {
             }),
          },
          Spec {
+            key:         "historyLimit".to_owned(),
+            title:       "Глубина перевода чата (10–50)".to_owned(),
+            description: Some(
+               "Сколько последних сообщений переводить по кнопке «Перевести чат»".to_owned(),
+            ),
+            kind:        Kind::Number(DEFAULT_HISTORY_LIMIT as f64),
+         },
+         Spec {
+            key:         "altClickTranslate".to_owned(),
+            title:       "Alt+клик по сообщению (ПК)".to_owned(),
+            description: Some(
+               "Зажми Alt и кликни по сообщению, чтобы мгновенно перевести или скрыть перевод"
+                  .to_owned(),
+            ),
+            kind:        Kind::Switch(SwitchSpec {
+               default: true,
+               holds:   None,
+            }),
+         },
+         Spec {
             key:         "smartTwoWay".to_owned(),
-            title:       "Умный RU ↔ EN при ручном переводе".to_owned(),
+            title:       "Двусторонний RU ↔ EN вручную".to_owned(),
             description: Some(
                "Если вручную перевести русское сообщение — переведёт на английский".to_owned(),
             ),
@@ -100,7 +132,7 @@ impl PluginOptions {
             key:         "seamlessDesktopOutgoing".to_owned(),
             title:       "Отправка на ПК через редактирование".to_owned(),
             description: Some(
-               "На Desktop переводит через быстрое редактирование, чтобы не появлялась ошибка «не отправлено»"
+               "На Desktop переводит через быстрое редактирование без ошибки «не отправлено»"
                   .to_owned(),
             ),
             kind:        Kind::Switch(SwitchSpec {
@@ -124,7 +156,7 @@ impl PluginOptions {
             key:         "contextEnabled".to_owned(),
             title:       "Контекст диалога (7 сообщений)".to_owned(),
             description: Some(
-               "Учитывает последние сообщения чата и реплай для точного сленга и местоимений"
+               "Учитывает последние сообщения чата и ответ для точного сленга и местоимений"
                   .to_owned(),
             ),
             kind:        Kind::Switch(SwitchSpec {
@@ -172,8 +204,61 @@ impl PluginOptions {
       ]);
    }
 
+   /// Registers editable Desktop keyboard shortcuts shown directly on the plugin settings page.
+   /// Phones ignore this call gracefully.
+   pub fn define_shortcuts() {
+      settings::define_shortcuts(&[
+         SettingShortcut {
+            key:         SHORTCUT_TOGGLE_PANEL.to_owned(),
+            title:       "Панель Gemini Translate".to_owned(),
+            description: Some("Открыть или закрыть плавающую панель поверх чата".to_owned()),
+            default:     ShortcutKeys {
+               key:   "T".to_owned(),
+               ctrl:  false,
+               shift: false,
+               alt:   true,
+            },
+         },
+         SettingShortcut {
+            key:         SHORTCUT_TOGGLE_INCOMING.to_owned(),
+            title:       "Автоперевод входящих (→ RU)".to_owned(),
+            description: Some("Переключить автоперевод входящих в открытом канале".to_owned()),
+            default:     ShortcutKeys {
+               key:   "I".to_owned(),
+               ctrl:  false,
+               shift: true,
+               alt:   true,
+            },
+         },
+         SettingShortcut {
+            key:         SHORTCUT_TOGGLE_OUTGOING.to_owned(),
+            title:       "Автоперевод исходящих (→ EN)".to_owned(),
+            description: Some("Переключить автоперевод исходящих в открытом канале".to_owned()),
+            default:     ShortcutKeys {
+               key:   "O".to_owned(),
+               ctrl:  false,
+               shift: true,
+               alt:   true,
+            },
+         },
+         SettingShortcut {
+            key:         SHORTCUT_TRANSLATE_CHAT.to_owned(),
+            title:       "Перевести историю чата".to_owned(),
+            description: Some(
+               "Запустить или остановить перевод последних сообщений открытого канала".to_owned(),
+            ),
+            default:     ShortcutKeys {
+               key:   "H".to_owned(),
+               ctrl:  false,
+               shift: true,
+               alt:   true,
+            },
+         },
+      ]);
+   }
+
    #[must_use]
-   pub fn load(pinned_override: Option<&str>) -> Self {
+   pub fn load(pinned_override: Option<&str>, history_limit_override: Option<usize>) -> Self {
       let raw_model = pinned_override
          .map(str::to_owned)
          .unwrap_or_else(|| get_text("preferredModel", AUTO_MODEL_VALUE));
@@ -183,15 +268,21 @@ impl PluginOptions {
          raw_model
       };
 
+      let history_limit = clamp_history_limit(
+         history_limit_override.unwrap_or_else(|| get_usize("historyLimit", DEFAULT_HISTORY_LIMIT)),
+      );
+
       Self {
          api_key: get_text("apiKey", ""),
          extra_api_keys: get_text("extraApiKeys", ""),
          api_base_url: get_text("apiBaseUrl", ""),
          smart_two_way: get_bool("smartTwoWay", true),
+         alt_click_translate: get_bool("altClickTranslate", true),
          outgoing_confirm: get_bool("outgoingConfirm", false),
          seamless_desktop_outgoing: get_bool("seamlessDesktopOutgoing", true),
          context_enabled: get_bool("contextEnabled", true),
          show_model_tag: get_bool("showModelTag", true),
+         history_limit,
          preferred_model,
          glossary: get_text("glossary", ""),
          custom_prompt: get_text("customPrompt", DEFAULT_CUSTOM_PROMPT),
@@ -209,6 +300,13 @@ fn get_text(key: &str, default: &str) -> String {
 fn get_bool(key: &str, default: bool) -> bool {
    match settings::get(key) {
       Value::Switch(b) => b,
+      _ => default,
+   }
+}
+
+fn get_usize(key: &str, default: usize) -> usize {
+   match settings::get(key) {
+      Value::Number(n) if n.is_finite() && n >= 0.0 => n.round() as usize,
       _ => default,
    }
 }

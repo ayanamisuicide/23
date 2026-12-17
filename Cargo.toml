@@ -4,13 +4,13 @@ resolver = "3"
 
 [workspace.package]
 edition = "2024"
-version = "2.5.2"
+version = "3.0.0"
 license = "MIT"
 publish = false
 
 [workspace.dependencies]
 gemini-translate-core = { path = "core" }
-sunbird-sdk           = { git = "https://github.com/sunbird-tools/sunbird", rev = "771cf46b92cd22ccdd1e31ce1d4a046fb4559639" }
+sunbird-sdk           = { git = "https://github.com/sunbird-tools/sunbird", rev = "3a05181edbb20a841d8fd6a55ccad69f85b6a86e" }
 
 [profile.release]
 codegen-units = 1

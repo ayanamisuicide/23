@@ -1,6 +1,16 @@
-//! Gemini Translate v2.5.0 — Native cross-platform Rust WASM plugin for Discord Phoenix (Sunbird).
-//! Strictly tuned for Russian (incoming) ↔ English (outgoing), with seamless Desktop outgoing,
-//! full-chat history translation, and live active-process indicators.
+//! Gemini Translate v3.0.0 — Interactive cross-platform Rust WASM plugin for Discord Phoenix
+//! (Sunbird v0.8.5+). Strictly tuned for Russian (incoming) <-> English (outgoing).
+//!
+//! Features:
+//! - Desktop draggable floating panel (`open_floating_panel`) with live header badge & tabs
+//! - Mobile native `open_page` with Pill tabs & touch presets
+//! - Live RU <-> EN translator tab with `insert_composer` & recent translations feed
+//! - Interactive model pool (click to pin/unpin, icon to ping-test individual models)
+//! - Alt+click quick translate/hide directly on chat messages (Desktop)
+//! - Editable Desktop keyboard shortcuts (`settings::define_shortcuts`)
+//! - Slash commands `/tr`, `/en`, `/ru` (`commands::declare`)
+//! - Dynamic channel context submenu (`menu_children`) with live active checkmarks
+//! - Multi-account switch handling (`account_switched`)
 
 mod api;
 mod settings;
@@ -20,6 +30,10 @@ use gemini_translate_core::{
    text_guard::is_russian,
 };
 use sunbird::plugin::{
+   commands::{
+      Argument as CommandArgument, Command, Outcome as CommandOutcome, Parameter, ParameterKind,
+      Value as CommandValue, declare as declare_command,
+   },
    discord::get as discord_get,
    discord_write::{Write, WriteMethod, send as discord_send},
    entities::Message,
@@ -32,29 +46,35 @@ use sunbird::plugin::{
    types::{Icon, Place, Platform},
    ui::{
       Choice as UiChoice, MenuTarget, MessageAction, Piece, Rendered, add_menu_action,
-      add_message_action, add_user_panel, choose, copy, decorate, notify, toast,
+      add_message_action, add_message_click, add_user_panel, choose, copy, current_place, decorate,
+      insert_composer, keys_held, notify, toast,
    },
 };
 use sunbird_sdk::{Decoration, Event};
 
 use crate::{
    api::{
-      TranslationResult, check_for_plugin_update, fetch_and_filter_models, run_speed_test,
-      translate_text,
+      TargetOverride, TranslationResult, check_for_plugin_update, fetch_and_filter_models,
+      run_model_ping, run_speed_test, translate_text, translate_text_ex,
    },
-   settings::{AUTO_MODEL_VALUE, BTN_OPEN_DASHBOARD, PluginOptions},
-   state::{HistoryJob, NoteTone, PendingOutgoing, STATE},
+   settings::{
+      AUTO_MODEL_VALUE, BTN_OPEN_DASHBOARD, PluginOptions, SHORTCUT_TOGGLE_INCOMING,
+      SHORTCUT_TOGGLE_OUTGOING, SHORTCUT_TOGGLE_PANEL, SHORTCUT_TRANSLATE_CHAT,
+   },
+   state::{
+      ActiveTab, HistoryJob, NoteTone, PendingOutgoing, RecentEntry, STATE, SandboxDirection,
+   },
    ui_panel::{
-      COLOR_ERR, COLOR_LOADING, COLOR_OK, load_current_options, mount_header_button,
-      open_dashboard_page, refresh_dashboard_status, set_dashboard_feedback, set_refresh_busy,
-      set_speed_busy, set_update_busy, sync_activity_indicators,
+      COLOR_ERR, COLOR_LOADING, COLOR_OK, COLOR_WARN, clear_sandbox_input_node,
+      load_current_options, mount_header_button, open_dashboard_page, rebuild_active_tab,
+      refresh_dashboard_status, set_dashboard_feedback, set_refresh_busy, set_speed_busy,
+      set_update_busy, switch_dashboard_tab, sync_activity_indicators,
    },
 };
 
 const LOADING_COLOR_ARGB: u32 = 0xFF_8B_9B_FF;
 const ERROR_COLOR_ARGB: u32 = 0xFF_F2_3F_43;
 const DISCORD_MAX_MESSAGE_LEN: usize = 2000;
-const HISTORY_FETCH_LIMIT: usize = 30;
 
 #[derive(Clone, Copy, PartialEq, Eq, sunbird_sdk::Tag)]
 pub enum Hook {
@@ -67,23 +87,78 @@ pub enum Hook {
    ActionTranslate,
    ActionCopy,
    ActionClear,
+   // Desktop Alt+click on messages
+   MsgClick,
    // Desktop channel context menu
    MenuChannel,
+   // Slash commands (/tr, /en, /ru)
+   CmdTr,
+   CmdEn,
+   CmdRu,
    // Outgoing send hook + deferred async work
    SendIntercept,
    DeferredOutgoing,
    DeferredHistory,
+   DeferredClick,
    DeferredUpdateCheck,
-   // Control Panel & UserPanel UI nodes
+   // Persistent chrome (header & UserPanel)
    HeaderButton,
+   // Dashboard container & navigation
    DashboardRoot,
-   DashboardStatus,
-   DashboardFeedback,
+   DashboardHeader,
    DashboardStatic,
+   DashboardFeedback,
+   TabSegmented,
+   TabChannel,
+   TabTranslator,
+   TabModels,
+   // Tab 1: Channel
    ToggleAutoChannel,
    ToggleOutgoingChannel,
+   HistorySlider,
+   HistoryPreset15,
+   HistoryPreset30,
+   HistoryPreset50,
    BtnTranslateChat,
+   BtnClearNotes,
+   // Tab 2: Live Translator & Recent
+   DirAuto,
+   DirRu,
+   DirEn,
+   SandboxInput,
+   BtnSandboxRun,
+   BtnSandboxClear,
+   BtnSandboxInsert,
+   BtnSandboxCopy,
+   BtnSandboxRetry,
+   RecentCopy0,
+   RecentCopy1,
+   RecentCopy2,
+   RecentCopy3,
+   RecentCopy4,
+   RecentInsert0,
+   RecentInsert1,
+   RecentInsert2,
+   RecentInsert3,
+   RecentInsert4,
+   // Tab 3: Models & Diagnostics
    SelectModel,
+   ModelPin0,
+   ModelPin1,
+   ModelPin2,
+   ModelPin3,
+   ModelPin4,
+   ModelPin5,
+   ModelPin6,
+   ModelPin7,
+   ModelTest0,
+   ModelTest1,
+   ModelTest2,
+   ModelTest3,
+   ModelTest4,
+   ModelTest5,
+   ModelTest6,
+   ModelTest7,
    BtnRefreshModels,
    BtnSpeedTest,
    BtnResetCooldowns,
@@ -91,11 +166,227 @@ pub enum Hook {
    BtnUpdatePlugin,
 }
 
-fn is_desktop() -> bool {
+impl Hook {
+   pub const RECENT_COPY: [Self; 5] = [
+      Self::RecentCopy0,
+      Self::RecentCopy1,
+      Self::RecentCopy2,
+      Self::RecentCopy3,
+      Self::RecentCopy4,
+   ];
+   pub const RECENT_INSERT: [Self; 5] = [
+      Self::RecentInsert0,
+      Self::RecentInsert1,
+      Self::RecentInsert2,
+      Self::RecentInsert3,
+      Self::RecentInsert4,
+   ];
+   pub const MODEL_PIN: [Self; 8] = [
+      Self::ModelPin0,
+      Self::ModelPin1,
+      Self::ModelPin2,
+      Self::ModelPin3,
+      Self::ModelPin4,
+      Self::ModelPin5,
+      Self::ModelPin6,
+      Self::ModelPin7,
+   ];
+   pub const MODEL_TEST: [Self; 8] = [
+      Self::ModelTest0,
+      Self::ModelTest1,
+      Self::ModelTest2,
+      Self::ModelTest3,
+      Self::ModelTest4,
+      Self::ModelTest5,
+      Self::ModelTest6,
+      Self::ModelTest7,
+   ];
+
+   #[must_use]
+   pub const fn recent_copy_index(self) -> Option<usize> {
+      match self {
+         Self::RecentCopy0 => Some(0),
+         Self::RecentCopy1 => Some(1),
+         Self::RecentCopy2 => Some(2),
+         Self::RecentCopy3 => Some(3),
+         Self::RecentCopy4 => Some(4),
+         _ => None,
+      }
+   }
+
+   #[must_use]
+   pub const fn recent_insert_index(self) -> Option<usize> {
+      match self {
+         Self::RecentInsert0 => Some(0),
+         Self::RecentInsert1 => Some(1),
+         Self::RecentInsert2 => Some(2),
+         Self::RecentInsert3 => Some(3),
+         Self::RecentInsert4 => Some(4),
+         _ => None,
+      }
+   }
+
+   #[must_use]
+   pub const fn model_pin_index(self) -> Option<usize> {
+      match self {
+         Self::ModelPin0 => Some(0),
+         Self::ModelPin1 => Some(1),
+         Self::ModelPin2 => Some(2),
+         Self::ModelPin3 => Some(3),
+         Self::ModelPin4 => Some(4),
+         Self::ModelPin5 => Some(5),
+         Self::ModelPin6 => Some(6),
+         Self::ModelPin7 => Some(7),
+         _ => None,
+      }
+   }
+
+   #[must_use]
+   pub const fn model_test_index(self) -> Option<usize> {
+      match self {
+         Self::ModelTest0 => Some(0),
+         Self::ModelTest1 => Some(1),
+         Self::ModelTest2 => Some(2),
+         Self::ModelTest3 => Some(3),
+         Self::ModelTest4 => Some(4),
+         Self::ModelTest5 => Some(5),
+         Self::ModelTest6 => Some(6),
+         Self::ModelTest7 => Some(7),
+         _ => None,
+      }
+   }
+}
+
+pub fn is_desktop() -> bool {
    matches!(
       running_on(),
       Platform::Windows | Platform::Linux | Platform::Macos
    )
+}
+
+fn sync_message_clicks(options: &PluginOptions) {
+   let wanted = options.alt_click_translate && keys_held().is_some();
+   let stale = STATE.with_borrow_mut(|state| {
+      if !wanted {
+         state.click_mount.take()
+      } else if state.click_mount.is_none() {
+         match add_message_click(Hook::MsgClick.into()) {
+            Ok(mounted) => state.click_mount = Some(mounted),
+            Err(err) => {
+               log_write(
+                  Level::Info,
+                  &format!("gemini-translate: message click unavailable: {}", err.name()),
+               );
+            },
+         }
+         None
+      } else {
+         None
+      }
+   });
+   drop(stale);
+}
+
+fn register_slash_commands() -> Vec<Command> {
+   let mut out = Vec::new();
+   let specs = [
+      (
+         Hook::CmdTr,
+         "tr",
+         "Перевести текст (RU ↔ EN) через Gemini",
+         "Отправить сразу в чат (по умолчанию: только тебе)",
+      ),
+      (
+         Hook::CmdEn,
+         "en",
+         "Перевести на английский через Gemini",
+         "Отправить сразу в чат (по умолчанию: да)",
+      ),
+      (
+         Hook::CmdRu,
+         "ru",
+         "Перевести на русский через Gemini",
+         "Отправить сразу в чат (по умолчанию: только тебе)",
+      ),
+   ];
+
+   for (tag, name, desc, send_desc) in specs {
+      match declare_command(
+         tag.into(),
+         name,
+         desc,
+         None,
+         &[
+            Parameter {
+               name:        "text".to_owned(),
+               description: "Текст для перевода".to_owned(),
+               kind:        ParameterKind::Text,
+               required:    true,
+            },
+            Parameter {
+               name:        "send".to_owned(),
+               description: send_desc.to_owned(),
+               kind:        ParameterKind::Boolean,
+               required:    false,
+            },
+         ],
+      ) {
+         Ok(cmd) => out.push(cmd),
+         Err(err) => {
+            log_write(
+               Level::Info,
+               &format!("gemini-translate: /{name} unavailable: {err:?}"),
+            );
+         },
+      }
+   }
+   out
+}
+
+fn build_channel_menu_choices(channel_id: u64) -> Vec<UiChoice> {
+   let options = load_current_options();
+   let (inc_on, out_on, job_running) = STATE.with_borrow(|s| {
+      (
+         s.auto_channels.contains(&channel_id),
+         s.outgoing_channels.contains(&channel_id),
+         s.history_job.is_some(),
+      )
+   });
+
+   vec![
+      UiChoice {
+         label:  if inc_on {
+            "✓ Входящие → Русский (ВКЛ)".to_owned()
+         } else {
+            "Входящие → Русский".to_owned()
+         },
+         icon:   None,
+         danger: false,
+      },
+      UiChoice {
+         label:  if out_on {
+            "✓ Исходящие → English (ВКЛ)".to_owned()
+         } else {
+            "Исходящие → English".to_owned()
+         },
+         icon:   None,
+         danger: false,
+      },
+      UiChoice {
+         label:  if job_running {
+            "Остановить перевод чата".to_owned()
+         } else {
+            format!("Перевести последние {}", options.history_limit)
+         },
+         icon:   None,
+         danger: job_running,
+      },
+      UiChoice {
+         label:  "Открыть панель управления".to_owned(),
+         icon:   Some(Icon::Mana("PanelOpen".to_owned())),
+         danger: false,
+      },
+   ]
 }
 
 struct GeminiTranslate;
@@ -103,8 +394,8 @@ struct GeminiTranslate;
 #[sunbird_sdk::plugin(
    tags: Hook,
    grants: [gateway, discord_read, discord_write, http, messages],
-   description: "Translate incoming Discord messages (and chat history) to Russian and outgoing messages to English via Gemini API with key pool rotation, 7-message dialogue context, and live progress indicators.",
-   version: "2.5.2",
+   description: "Interactive RU <-> EN Discord translator via Gemini API: floating panel, live translator, Alt+click, slash commands, editable keybinds, key pool rotation, and 7-message dialogue context.",
+   version: "3.0.0",
    author: "ayanami",
 )]
 impl Plugin for GeminiTranslate {
@@ -114,6 +405,7 @@ impl Plugin for GeminiTranslate {
          state.models.clone()
       });
       PluginOptions::define_with_models(&cached_models);
+      PluginOptions::define_shortcuts();
 
       let (decorator, uses_markup) =
          match decorate(Hook::MessageNote.into(), Decoration::MessageContentMarkup.name(), 0) {
@@ -164,7 +456,7 @@ impl Plugin for GeminiTranslate {
          &MessageAction {
             row:         UiChoice {
                label:  "Скопировать перевод".to_owned(),
-               icon:   Some(Icon::Mana("Id".to_owned())),
+               icon:   Some(Icon::Mana("Copy".to_owned())),
                danger: false,
             },
             priority:    1,
@@ -191,40 +483,25 @@ impl Plugin for GeminiTranslate {
          actions.push(act);
       }
 
-      // Desktop channel right-click submenu (ignored gracefully on phones).
+      // Desktop channel & group-DM right-click submenu (dynamic labels via `menu_children`).
       if let Ok(act) = add_menu_action(
          Hook::MenuChannel.into(),
          MenuTarget::Channel,
          &MessageAction {
             row:         UiChoice {
                label:  "Gemini Translate".to_owned(),
-               icon:   Some(Icon::Mana("PuzzlePiecePlus".to_owned())),
+               icon:   Some(Icon::Mana("PanelOpen".to_owned())),
                danger: false,
             },
             priority:    0,
             conditional: false,
-            children:    vec![
-               UiChoice {
-                  label:  "Автоперевод входящих → Русский".to_owned(),
-                  icon:   None,
-                  danger: false,
-               },
-               UiChoice {
-                  label:  "Автоперевод исходящих → English".to_owned(),
-                  icon:   None,
-                  danger: false,
-               },
-               UiChoice {
-                  label:  "Перевести весь чат (последние 30)".to_owned(),
-                  icon:   None,
-                  danger: false,
-               },
-            ],
+            children:    build_channel_menu_choices(0),
          },
       ) {
          actions.push(act);
       }
 
+      let commands = register_slash_commands();
       let send_hook = hook_send(Hook::SendIntercept.into());
       let header = mount_header_button();
       let user_panel = add_user_panel(None).ok();
@@ -234,6 +511,7 @@ impl Plugin for GeminiTranslate {
          state.uses_markup = uses_markup;
          state.subscriptions = subscriptions;
          state.actions = actions;
+         state.commands = commands;
          state.send_hook = Some(send_hook);
          if let Some((mounted, btn)) = header {
             state.header_mount = Some(mounted);
@@ -241,6 +519,9 @@ impl Plugin for GeminiTranslate {
          }
          state.user_panel = user_panel;
       });
+
+      let options = load_current_options();
+      sync_message_clicks(&options);
 
       // Quietly check GitHub Releases for a newer version after startup.
       defer(Hook::DeferredUpdateCheck.into(), 0);
@@ -259,6 +540,7 @@ impl Plugin for GeminiTranslate {
                STATE.with_borrow_mut(|state| {
                   state.remove_note(id);
                   state.translated_edits.remove(&id);
+                  state.clicked_messages.remove(&id);
                });
             }
          },
@@ -325,12 +607,17 @@ impl Plugin for GeminiTranslate {
          Hook::DeferredHistory => {
             translate_channel_history(id).await;
          },
+         Hook::DeferredClick => {
+            if let Some(record) = STATE.with_borrow_mut(|s| s.clicked_messages.remove(&id)) {
+               translate_message_record(&record, None, false).await;
+            }
+         },
          Hook::DeferredUpdateCheck => {
             if let Ok(Some(upd)) = check_for_plugin_update(false).await {
                notify(
                   "Gemini Translate",
                   Some(&format!(
-                     "Доступно обновление {} — открой панель, чтобы скопировать ссылку",
+                     "Доступно обновление {} — открой вкладку Модели в панели",
                      upd.tag
                   )),
                   false,
@@ -373,6 +660,7 @@ impl Plugin for GeminiTranslate {
             STATE.with_borrow_mut(|s| {
                s.remove_note(id);
             });
+            refresh_dashboard_status();
          },
          Hook::ActionTranslate => {
             let record = message_to_record(message);
@@ -383,32 +671,116 @@ impl Plugin for GeminiTranslate {
       }
    }
 
+   fn message_clicked(tag: Hook, message: &Message) -> bool {
+      if !matches!(tag, Hook::MsgClick) {
+         return false;
+      }
+      if !keys_held().is_some_and(|k| k.alt && !k.ctrl && !k.shift) {
+         return false;
+      }
+      let Some(id) = message.id() else {
+         return false;
+      };
+      let removed = STATE.with_borrow_mut(|s| s.remove_note(id));
+      if removed {
+         return true;
+      }
+      let record = message_to_record(message);
+      if extract_message_text(&record).text.is_empty() {
+         return false;
+      }
+      STATE.with_borrow_mut(|s| {
+         s.clicked_messages.insert(id, record);
+      });
+      defer(Hook::DeferredClick.into(), id);
+      true
+   }
+
+   fn menu_children(tag: Hook, target: MenuTarget, id: u64) -> Vec<UiChoice> {
+      if !matches!(tag, Hook::MenuChannel) || !matches!(target, MenuTarget::Channel) {
+         return Vec::new();
+      }
+      build_channel_menu_choices(id)
+   }
+
    async fn menu_action(tag: Hook, child: Option<u32>, target: MenuTarget, id: u64) {
       if !matches!(tag, Hook::MenuChannel) || !matches!(target, MenuTarget::Channel) {
          return;
       }
       match child {
          Some(0) => {
-            let enabled = STATE.with_borrow_mut(|s| s.toggle_auto_channel(id));
-            if enabled {
-               toast("Автоперевод входящих (→ RU): ВКЛ · перевожу чат…");
-               defer(Hook::DeferredHistory.into(), id);
-            } else {
-               toast("Автоперевод входящих (→ RU): ВЫКЛ");
-            }
+            toggle_incoming_for_channel(id);
          },
          Some(1) => {
-            let enabled = STATE.with_borrow_mut(|s| s.toggle_outgoing_channel(id));
-            toast(if enabled {
-               "Автоперевод исходящих (→ EN): ВКЛ"
-            } else {
-               "Автоперевод исходящих (→ EN): ВЫКЛ"
-            });
+            toggle_outgoing_for_channel(id);
          },
          Some(2) => {
-            defer(Hook::DeferredHistory.into(), id);
+            toggle_or_start_history_job(Some(id));
+         },
+         Some(3) => {
+            open_dashboard_page(Some(id), false);
          },
          _ => {},
+      }
+   }
+
+   async fn command_with(
+      tag: Hook,
+      arguments: Vec<CommandArgument>,
+      place: Place,
+   ) -> CommandOutcome {
+      let mut text = String::new();
+      let mut send_opt: Option<bool> = None;
+      for arg in arguments {
+         match (arg.name.as_str(), arg.value) {
+            ("text", CommandValue::Text(t)) => text = t,
+            ("send", CommandValue::Boolean(b)) => send_opt = Some(b),
+            _ => {},
+         }
+      }
+      let trimmed = text.trim();
+      if trimmed.is_empty() {
+         return CommandOutcome::Reply("Укажи текст для перевода.".to_owned());
+      }
+
+      let (target_override, default_send) = match tag {
+         Hook::CmdEn => (TargetOverride::English, true),
+         Hook::CmdRu => (TargetOverride::Russian, false),
+         Hook::CmdTr => (TargetOverride::Auto, false),
+         _ => return CommandOutcome::None,
+      };
+      let send_to_chat = send_opt.unwrap_or(default_send);
+
+      let options = load_current_options();
+      let ctx = place
+         .channel
+         .map(|cid| STATE.with_borrow(|s| s.build_context(cid, None, None, None, current_user())));
+      let ctx_lines = ctx.as_ref().map_or(&[][..], |c| c.lines.as_slice());
+
+      match translate_text_ex(
+         trimmed,
+         &options,
+         TranslationDirection::Incoming,
+         true,
+         target_override,
+         ctx_lines,
+         None,
+         false,
+         None,
+      )
+      .await
+      {
+         Ok(res) => {
+            record_recent_translation(trimmed, &res);
+            let final_text = clip_discord_message(&res.translated);
+            if send_to_chat {
+               CommandOutcome::Send(final_text)
+            } else {
+               let meta = format_meta_badge(&res);
+               CommandOutcome::Reply(format!("{final_text}\n-# {meta}"))
+            }
+         },
+         Err(err) => CommandOutcome::Reply(format!("Ошибка перевода: {err}")),
       }
    }
 
@@ -440,116 +812,509 @@ impl Plugin for GeminiTranslate {
    }
 
    async fn setting_changed(key: String, value: SettingValue) {
-      if key == "preferredModel"
-         && let SettingValue::Text(model) = value
-      {
-         STATE.with_borrow_mut(|s| s.set_pinned_override(model));
-         refresh_dashboard_status();
+      match key.as_str() {
+         "preferredModel" => {
+            if let SettingValue::Text(model) = value {
+               STATE.with_borrow_mut(|s| s.set_pinned_override(model));
+               refresh_dashboard_status();
+               if is_on_models_tab() {
+                  rebuild_active_tab();
+               }
+            }
+         },
+         "historyLimit" => {
+            if let SettingValue::Number(n) = value
+               && n.is_finite()
+               && n >= 0.0
+            {
+               STATE.with_borrow_mut(|s| {
+                  s.set_history_limit(n.round() as usize);
+               });
+               refresh_dashboard_status();
+            }
+         },
+         "altClickTranslate" => {
+            let options = load_current_options();
+            sync_message_clicks(&options);
+         },
+         _ => {
+            refresh_dashboard_status();
+         },
       }
    }
 
    async fn setting_pressed(key: String) {
-      if key == BTN_OPEN_DASHBOARD {
-         open_dashboard_page(None);
+      match key.as_str() {
+         BTN_OPEN_DASHBOARD => open_dashboard_page(None, false),
+         SHORTCUT_TOGGLE_PANEL => open_dashboard_page(current_place().channel, true),
+         SHORTCUT_TOGGLE_INCOMING => {
+            if let Some(cid) = current_place().channel {
+               toggle_incoming_for_channel(cid);
+            } else {
+               toast("Сначала открой текстовый канал");
+            }
+         },
+         SHORTCUT_TOGGLE_OUTGOING => {
+            if let Some(cid) = current_place().channel {
+               toggle_outgoing_for_channel(cid);
+            } else {
+               toast("Сначала открой текстовый канал");
+            }
+         },
+         SHORTCUT_TRANSLATE_CHAT => {
+            toggle_or_start_history_job(current_place().channel);
+         },
+         _ => {},
       }
+   }
+
+   async fn account_switched(_user: u64) {
+      STATE.with_borrow_mut(|state| {
+         state.pending_seamless_sends.clear();
+         state.translated_edits.clear();
+      });
+      sync_activity_indicators();
    }
 
    async fn ui_event(tag: Hook, event: UiEvent, place: Place) {
       match (tag, event) {
          (Hook::HeaderButton, UiEvent::Press) => {
-            open_dashboard_page(place.channel);
+            open_dashboard_page(place.channel, true);
          },
          (Hook::DashboardRoot, UiEvent::Dismissed) => {
             STATE.with_borrow_mut(|s| s.dashboard = None);
+            sync_activity_indicators();
          },
+         // Navigation tabs
+         (Hook::TabSegmented, UiEvent::Input(val)) => {
+            if let Some(tab) = ActiveTab::parse(&val) {
+               switch_dashboard_tab(tab);
+            }
+         },
+         (Hook::TabChannel, UiEvent::Press) => switch_dashboard_tab(ActiveTab::Channel),
+         (Hook::TabTranslator, UiEvent::Press) => switch_dashboard_tab(ActiveTab::Translator),
+         (Hook::TabModels, UiEvent::Press) => switch_dashboard_tab(ActiveTab::Models),
+
+         // Tab 1: Channel controls
          (Hook::ToggleAutoChannel, UiEvent::Toggled(_)) => {
             let cid = STATE.with_borrow(|s| s.dashboard.as_ref().and_then(|d| d.channel_id));
             if let Some(cid) = cid {
-               let on = STATE.with_borrow_mut(|s| s.toggle_auto_channel(cid));
-               let msg = if on {
-                  "Автоперевод входящих (→ RU) включён · перевожу чат…"
-               } else {
-                  "Автоперевод входящих выключен"
-               };
-               refresh_dashboard_status();
-               set_dashboard_feedback(msg, if on { Some(COLOR_OK) } else { None });
-               toast(msg);
-               if on {
-                  defer(Hook::DeferredHistory.into(), cid);
-               }
+               toggle_incoming_for_channel(cid);
             }
          },
          (Hook::ToggleOutgoingChannel, UiEvent::Toggled(_)) => {
             let cid = STATE.with_borrow(|s| s.dashboard.as_ref().and_then(|d| d.channel_id));
             if let Some(cid) = cid {
-               let on = STATE.with_borrow_mut(|s| s.toggle_outgoing_channel(cid));
-               let msg = if on {
-                  "Автоперевод исходящих (→ EN) включён"
-               } else {
-                  "Автоперевод исходящих выключен"
-               };
+               toggle_outgoing_for_channel(cid);
+            }
+         },
+         (Hook::HistorySlider, UiEvent::Input(val)) => {
+            if let Ok(parsed) = val.trim().parse::<f32>()
+               && parsed.is_finite()
+               && parsed >= 0.0
+            {
+               let limit = STATE.with_borrow_mut(|s| s.set_history_limit(parsed.round() as usize));
                refresh_dashboard_status();
-               set_dashboard_feedback(msg, if on { Some(COLOR_OK) } else { None });
-               toast(msg);
+               set_dashboard_feedback(&format!("Глубина истории: {limit} сообщ."), None);
             }
          },
+         (Hook::HistoryPreset15, UiEvent::Press) => apply_history_preset(15),
+         (Hook::HistoryPreset30, UiEvent::Press) => apply_history_preset(30),
+         (Hook::HistoryPreset50, UiEvent::Press) => apply_history_preset(50),
          (Hook::BtnTranslateChat, UiEvent::Press) => {
-            let running = STATE.with_borrow_mut(|s| {
-               if let Some(job) = &mut s.history_job {
-                  job.cancel_requested = true;
-                  true
-               } else {
-                  false
-               }
+            let cid = STATE
+               .with_borrow(|s| s.dashboard.as_ref().and_then(|d| d.channel_id))
+               .or(place.channel);
+            toggle_or_start_history_job(cid);
+         },
+         (Hook::BtnClearNotes, UiEvent::Press) => {
+            STATE.with_borrow_mut(|s| s.clear_all_notes());
+            let msg = "Переводы в чате скрыты (кэш сохранён)";
+            set_dashboard_feedback(msg, Some(COLOR_OK));
+            refresh_dashboard_status();
+            toast(msg);
+         },
+
+         // Tab 2: Live Translator & Recent Feed
+         (Hook::DirAuto, UiEvent::Press) => set_sandbox_direction(SandboxDirection::Auto),
+         (Hook::DirRu, UiEvent::Press) => set_sandbox_direction(SandboxDirection::ToRussian),
+         (Hook::DirEn, UiEvent::Press) => set_sandbox_direction(SandboxDirection::ToEnglish),
+         (Hook::SandboxInput, UiEvent::Input(val)) => {
+            STATE.with_borrow_mut(|s| s.sandbox.draft = val);
+         },
+         (Hook::SandboxInput, UiEvent::Submit(val)) => {
+            STATE.with_borrow_mut(|s| s.sandbox.draft = val);
+            handle_sandbox_translate(false).await;
+         },
+         (Hook::BtnSandboxRun, UiEvent::Press) => {
+            handle_sandbox_translate(false).await;
+         },
+         (Hook::BtnSandboxRetry, UiEvent::Press) => {
+            handle_sandbox_translate(true).await;
+         },
+         (Hook::BtnSandboxClear, UiEvent::Press) => {
+            STATE.with_borrow_mut(|s| {
+               s.sandbox.draft.clear();
+               s.sandbox.result = None;
+               s.sandbox.error = None;
             });
-            if running {
-               set_dashboard_feedback("Останавливаю перевод чата…", Some(COLOR_LOADING));
-               sync_activity_indicators();
-               toast("Останавливаю перевод чата…");
-            } else {
-               let cid = STATE
-                  .with_borrow(|s| s.dashboard.as_ref().and_then(|d| d.channel_id))
-                  .or(place.channel);
-               if let Some(cid) = cid {
-                  defer(Hook::DeferredHistory.into(), cid);
-               } else {
-                  toast("Сначала открой текстовый канал.");
-               }
+            clear_sandbox_input_node();
+            rebuild_active_tab();
+            set_dashboard_feedback("Поле очищено", None);
+         },
+         (Hook::BtnSandboxCopy, UiEvent::Press) => {
+            if let Some(text) =
+               STATE.with_borrow(|s| s.sandbox.result.as_ref().map(|r| r.translated.clone()))
+            {
+               copy(&text);
+               set_dashboard_feedback("Перевод скопирован", Some(COLOR_OK));
+               toast("Перевод скопирован");
             }
          },
+         (Hook::BtnSandboxInsert, UiEvent::Press) => {
+            if let Some(text) =
+               STATE.with_borrow(|s| s.sandbox.result.as_ref().map(|r| r.translated.clone()))
+            {
+               insert_text_to_composer(&text);
+            }
+         },
+
+         // Tab 3: Models & Diagnostics
          (Hook::SelectModel, UiEvent::Input(val)) => {
             STATE.with_borrow_mut(|s| s.set_pinned_override(val.clone()));
             let msg = if val == AUTO_MODEL_VALUE {
-               "Модель: Auto (лучшая доступная)".to_owned()
+               "Модель: Авто (быстрая доступная)".to_owned()
             } else {
                format!("Закреплена модель: {val}")
             };
+            if is_on_models_tab() {
+               rebuild_active_tab();
+            }
             refresh_dashboard_status();
             set_dashboard_feedback(&msg, Some(COLOR_OK));
             toast(&msg);
          },
          (Hook::BtnRefreshModels, UiEvent::Press) => {
             handle_refresh_models().await;
+            if is_on_models_tab() {
+               rebuild_active_tab();
+            }
             refresh_dashboard_status();
          },
          (Hook::BtnSpeedTest, UiEvent::Press) => {
             handle_speed_test().await;
+            if is_on_models_tab() {
+               rebuild_active_tab();
+            }
             refresh_dashboard_status();
          },
          (Hook::BtnResetCooldowns, UiEvent::Press) => {
             handle_reset_cooldowns();
+            if is_on_models_tab() {
+               rebuild_active_tab();
+            }
             refresh_dashboard_status();
          },
          (Hook::BtnClearCache, UiEvent::Press) => {
             handle_clear_cache();
+            if is_on_models_tab() {
+               rebuild_active_tab();
+            }
             refresh_dashboard_status();
          },
          (Hook::BtnUpdatePlugin, UiEvent::Press) => {
             handle_update_button().await;
             refresh_dashboard_status();
          },
+
+         // Indexed Recent & Model row actions
+         (other, UiEvent::Press) => {
+            if let Some(idx) = other.recent_copy_index() {
+               if let Some(text) = STATE.with_borrow(|s| {
+                  s.recent_translations
+                     .get(idx)
+                     .map(|e| e.translated.clone())
+               }) {
+                  copy(&text);
+                  set_dashboard_feedback("Перевод скопирован", Some(COLOR_OK));
+                  toast("Перевод скопирован");
+               }
+            } else if let Some(idx) = other.recent_insert_index() {
+               if let Some(text) = STATE.with_borrow(|s| {
+                  s.recent_translations
+                     .get(idx)
+                     .map(|e| e.translated.clone())
+               }) {
+                  insert_text_to_composer(&text);
+               }
+            } else if let Some(idx) = other.model_pin_index() {
+               handle_pin_model_index(idx);
+            } else if let Some(idx) = other.model_test_index() {
+               handle_ping_model_index(idx).await;
+            }
+         },
          _ => {},
       }
+   }
+}
+
+fn is_on_models_tab() -> bool {
+   STATE.with_borrow(|s| {
+      s.dashboard
+         .as_ref()
+         .is_some_and(|d| d.active_tab == ActiveTab::Models)
+   })
+}
+
+fn is_on_translator_tab() -> bool {
+   STATE.with_borrow(|s| {
+      s.dashboard
+         .as_ref()
+         .is_some_and(|d| d.active_tab == ActiveTab::Translator)
+   })
+}
+
+fn apply_history_preset(limit: usize) {
+   let applied = STATE.with_borrow_mut(|s| s.set_history_limit(limit));
+   refresh_dashboard_status();
+   set_dashboard_feedback(&format!("Глубина истории: {applied} сообщ."), None);
+}
+
+fn set_sandbox_direction(dir: SandboxDirection) {
+   STATE.with_borrow_mut(|s| {
+      s.sandbox.direction = dir;
+   });
+   rebuild_active_tab();
+}
+
+fn insert_text_to_composer(text: &str) {
+   match insert_composer(text) {
+      Ok(()) => {
+         set_dashboard_feedback("Вставлено в поле ввода чата", Some(COLOR_OK));
+         toast("Вставлено в чат");
+      },
+      Err(err) => {
+         copy(text);
+         let msg = format!("Нет активного чата ({}) — скопировано в буфер", err.name());
+         set_dashboard_feedback(&msg, Some(COLOR_WARN));
+         toast(&msg);
+      },
+   }
+}
+
+fn toggle_incoming_for_channel(channel_id: u64) {
+   let on = STATE.with_borrow_mut(|s| s.toggle_auto_channel(channel_id));
+   let msg = if on {
+      "Автоперевод входящих (→ RU): ВКЛ · перевожу чат…"
+   } else {
+      "Автоперевод входящих: ВЫКЛ"
+   };
+   refresh_dashboard_status();
+   set_dashboard_feedback(msg, if on { Some(COLOR_OK) } else { None });
+   toast(msg);
+   if on {
+      defer(Hook::DeferredHistory.into(), channel_id);
+   }
+}
+
+fn toggle_outgoing_for_channel(channel_id: u64) {
+   let on = STATE.with_borrow_mut(|s| s.toggle_outgoing_channel(channel_id));
+   let msg = if on {
+      "Автоперевод исходящих (→ EN): ВКЛ"
+   } else {
+      "Автоперевод исходящих: ВЫКЛ"
+   };
+   refresh_dashboard_status();
+   set_dashboard_feedback(msg, if on { Some(COLOR_OK) } else { None });
+   toast(msg);
+}
+
+fn toggle_or_start_history_job(channel_id: Option<u64>) {
+   let running = STATE.with_borrow_mut(|s| {
+      if let Some(job) = &mut s.history_job {
+         job.cancel_requested = true;
+         true
+      } else {
+         false
+      }
+   });
+   if running {
+      set_dashboard_feedback("Останавливаю перевод чата…", Some(COLOR_LOADING));
+      sync_activity_indicators();
+      toast("Останавливаю перевод чата…");
+   } else if let Some(cid) = channel_id {
+      defer(Hook::DeferredHistory.into(), cid);
+   } else {
+      toast("Сначала открой текстовый канал");
+   }
+}
+
+fn record_recent_translation(original: &str, res: &TranslationResult) {
+   STATE.with_borrow_mut(|state| {
+      state.record_recent(RecentEntry {
+         original:    original.to_owned(),
+         translated:  res.translated.clone(),
+         used_model:  res.used_model.clone(),
+         latency_ms:  res.latency_ms,
+         target_lang: res.target_lang.clone(),
+         cached:      res.cached,
+      });
+   });
+}
+
+async fn handle_sandbox_translate(bypass_cache: bool) {
+   let (draft, dir, already_busy) = STATE.with_borrow(|s| {
+      (
+         s.sandbox.draft.clone(),
+         s.sandbox.direction,
+         s.sandbox.busy,
+      )
+   });
+   if already_busy {
+      return;
+   }
+   let trimmed = draft.trim();
+   if trimmed.is_empty() {
+      let msg = "Введи текст в поле выше";
+      STATE.with_borrow_mut(|s| {
+         s.sandbox.error = Some(msg.to_owned());
+      });
+      rebuild_active_tab();
+      set_dashboard_feedback(msg, Some(COLOR_WARN));
+      return;
+   }
+
+   let options = load_current_options();
+   if parse_api_keys(&options.api_key, &options.extra_api_keys).is_empty() {
+      let msg = "Укажи Gemini API Key в настройках плагина";
+      STATE.with_borrow_mut(|s| {
+         s.sandbox.error = Some(msg.to_owned());
+      });
+      rebuild_active_tab();
+      set_dashboard_feedback(msg, Some(COLOR_ERR));
+      toast(msg);
+      return;
+   }
+
+   STATE.with_borrow_mut(|s| {
+      s.sandbox.busy = true;
+      s.sandbox.error = None;
+   });
+   set_dashboard_feedback("Перевожу через Gemini…", Some(COLOR_LOADING));
+   sync_activity_indicators();
+
+   let target_override = match dir {
+      SandboxDirection::Auto => TargetOverride::Auto,
+      SandboxDirection::ToRussian => TargetOverride::Russian,
+      SandboxDirection::ToEnglish => TargetOverride::English,
+   };
+
+   let outcome = translate_text_ex(
+      trimmed,
+      &options,
+      TranslationDirection::Incoming,
+      true,
+      target_override,
+      &[],
+      None,
+      bypass_cache,
+      None,
+   )
+   .await;
+
+   match outcome {
+      Ok(res) => {
+         let entry = RecentEntry {
+            original:    trimmed.to_owned(),
+            translated:  res.translated.clone(),
+            used_model:  res.used_model.clone(),
+            latency_ms:  res.latency_ms,
+            target_lang: res.target_lang.clone(),
+            cached:      res.cached,
+         };
+         let meta = format_meta_badge(&res);
+         STATE.with_borrow_mut(|s| {
+            s.sandbox.busy = false;
+            s.sandbox.error = None;
+            s.sandbox.result = Some(entry.clone());
+            s.record_recent(entry);
+         });
+         if is_on_translator_tab() {
+            rebuild_active_tab();
+         }
+         sync_activity_indicators();
+         set_dashboard_feedback(&format!("Готово · {meta}"), Some(COLOR_OK));
+      },
+      Err(err) => {
+         STATE.with_borrow_mut(|s| {
+            s.sandbox.busy = false;
+            s.sandbox.error = Some(err.clone());
+         });
+         if is_on_translator_tab() {
+            rebuild_active_tab();
+         }
+         sync_activity_indicators();
+         set_dashboard_feedback(&format!("Ошибка: {err}"), Some(COLOR_ERR));
+      },
+   }
+}
+
+fn handle_pin_model_index(idx: usize) {
+   let model_id = STATE.with_borrow(|s| {
+      s.dashboard
+         .as_ref()
+         .and_then(|d| d.shown_models.get(idx))
+         .cloned()
+   });
+   let Some(short_id) = model_id else {
+      return;
+   };
+   let options = load_current_options();
+   let (next_val, msg) = if options.preferred_model == short_id {
+      (
+         AUTO_MODEL_VALUE.to_owned(),
+         "Модель: Авто (быстрая доступная)".to_owned(),
+      )
+   } else {
+      (short_id.clone(), format!("Закреплена модель: {short_id}"))
+   };
+   STATE.with_borrow_mut(|s| s.set_pinned_override(next_val));
+   if is_on_models_tab() {
+      rebuild_active_tab();
+   }
+   refresh_dashboard_status();
+   set_dashboard_feedback(&msg, Some(COLOR_OK));
+   toast(&msg);
+}
+
+async fn handle_ping_model_index(idx: usize) {
+   let model_id = STATE.with_borrow(|s| {
+      s.dashboard
+         .as_ref()
+         .and_then(|d| d.shown_models.get(idx))
+         .cloned()
+   });
+   let Some(short_id) = model_id else {
+      return;
+   };
+   let options = load_current_options();
+   set_dashboard_feedback(&format!("Проверяю {short_id}…"), Some(COLOR_LOADING));
+   let outcome = run_model_ping(&options, &short_id).await;
+   if is_on_models_tab() {
+      rebuild_active_tab();
+   }
+   refresh_dashboard_status();
+   match outcome {
+      Ok(res) => {
+         let msg = format!("OK · {} · {} мс", res.used_model, res.latency_ms);
+         set_dashboard_feedback(&msg, Some(COLOR_OK));
+         toast(&msg);
+      },
+      Err(err) => {
+         let msg = format!("{short_id}: {err}");
+         set_dashboard_feedback(&msg, Some(COLOR_ERR));
+         toast(&msg);
+      },
    }
 }
 
@@ -600,6 +1365,7 @@ async fn translate_and_patch_own_message(
 
    match outcome {
       Ok(res) => {
+         record_recent_translation(&record.content, &res);
          let patched = clip_discord_message(&res.translated);
          if patched != record.content {
             STATE.with_borrow_mut(|s| {
@@ -686,7 +1452,7 @@ async fn handle_gateway_message(msg: &Message, is_update: bool) {
 async fn translate_channel_history(channel_id: u64) {
    let options = load_current_options();
    if parse_api_keys(&options.api_key, &options.extra_api_keys).is_empty() {
-      let msg = "Укажи Gemini API Key в настройках плагина.";
+      let msg = "Укажи Gemini API Key в настройках плагина";
       set_dashboard_feedback(msg, Some(COLOR_ERR));
       toast(msg);
       return;
@@ -705,14 +1471,17 @@ async fn translate_channel_history(channel_id: u64) {
       }
    });
    if already_running {
-      toast("Перевод чата уже запущен.");
+      toast("Перевод чата уже запущен");
       return;
    }
 
    set_dashboard_feedback("Загружаю сообщения чата…", Some(COLOR_LOADING));
    sync_activity_indicators();
 
-   let path = format!("/channels/{channel_id}/messages?limit={HISTORY_FETCH_LIMIT}");
+   let path = format!(
+      "/channels/{channel_id}/messages?limit={}",
+      options.history_limit
+   );
    let fetched = discord_get(path).await;
    let body = match fetched {
       Ok(resp) if (200..300).contains(&resp.status) => resp.body,
@@ -745,7 +1514,7 @@ async fn translate_channel_history(channel_id: u64) {
    });
 
    // Pick non-bot, non-self, non-Russian messages that are not translated yet, newest-first
-   // so the messages currently visible at the bottom of the screen translate first!
+   // so the messages currently visible at the bottom of the screen translate first.
    let mut targets: Vec<MessageRecord> = history
       .into_iter()
       .filter(|item| {
@@ -838,7 +1607,7 @@ async fn translate_message_record(
    let extracted = extract_message_text(record);
    if extracted.text.is_empty() {
       if !quiet {
-         toast("В этом сообщении нет текста для перевода.");
+         toast("В этом сообщении нет текста для перевода");
       }
       return false;
    }
@@ -849,7 +1618,6 @@ async fn translate_message_record(
    }
 
    let options = load_current_options();
-   // Always show live Blurple loading indicator under the message so the user sees what's in flight.
    STATE.with_borrow_mut(|s| {
       s.set_note(record.id, "Перевожу…".to_owned(), None, NoteTone::Loading);
    });
@@ -888,6 +1656,7 @@ async fn translate_message_record(
             });
             false
          } else {
+            record_recent_translation(&extracted.text, &res);
             let rendered = format_inline_note(&res, options.show_model_tag);
             STATE.with_borrow_mut(|s| {
                s.set_note(
@@ -956,6 +1725,7 @@ async fn process_deferred_outgoing(pending: PendingOutgoing) {
 
    match outcome {
       Ok(res) => {
+         record_recent_translation(&pending.text, &res);
          let mut to_send = clip_discord_message(&res.translated);
          if options.outgoing_confirm {
             let preview = format!(
@@ -1102,8 +1872,9 @@ fn handle_clear_cache() {
    STATE.with_borrow_mut(|state| {
       state.cache.clear();
       state.clear_all_notes();
+      state.recent_translations.clear();
    });
-   let msg = "Кэш сессии и переводы очищены";
+   let msg = "Кэш, история и переводы очищены";
    set_dashboard_feedback(msg, Some(COLOR_OK));
    toast(msg);
 }
