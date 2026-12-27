@@ -1,6 +1,10 @@
-# Gemini Translate (`v3.0.0` · Rust WASM for Discord Phoenix)
+# Gemini Translate (`v3.1.0` · Rust WASM for Discord Phoenix)
 
 ![Gemini Translate](assets/banner.png)
+
+**Local UI redesign:** The panel opens on «Перевод», followed by «Чат» and «Сервис».
+Channel menus open «Чат» directly. Expand «Диагностика и кэш» under «Сервис»
+for session metrics and cleanup. See [DESIGN.md](DESIGN.md) for Open UI references.
 
 Interactive, cross-platform **Sunbird (`v0.8.5+`)** plugin for **Discord Phoenix**, written in pure Rust and compiled into a single WebAssembly (`.wasm`) component for **iOS, Android, Windows, macOS, and Linux**.
 
@@ -24,7 +28,7 @@ Strictly tuned for **RU ↔ EN**:
 
 ---
 
-## What's New in `v3.0.0`
+## Original `v3.1.0` release notes (before the redesign)
 
 - **Floating Interactive Panel on Desktop (`ui::open_floating_panel`):**
   - Draggable, minimizable overlay card over Discord chat so you watch messages translate live without closing the panel.

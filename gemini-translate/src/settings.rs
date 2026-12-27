@@ -40,7 +40,7 @@ pub struct PluginOptions {
 fn model_choices(models: &[ModelInfo]) -> Vec<Choice> {
    let mut out = vec![Choice {
       value: AUTO_MODEL_VALUE.to_owned(),
-      label: "Авто (быстрая)".to_owned(),
+      label: "Автовыбор по скорости".to_owned(),
    }];
    for m in models {
       let label = if m.display_name.is_empty() || m.display_name == m.short_id {
@@ -63,7 +63,7 @@ impl PluginOptions {
       settings::define(&[
          Spec {
             key:         BTN_OPEN_DASHBOARD.to_owned(),
-            title:       "Открыть панель управления".to_owned(),
+            title:       "Открыть переводчик".to_owned(),
             description: Some(
                "Плавающая панель на ПК или экран на телефоне: канал, живой перевод и модели"
                   .to_owned(),
@@ -72,7 +72,7 @@ impl PluginOptions {
          },
          Spec {
             key:         "apiKey".to_owned(),
-            title:       "Gemini API Key".to_owned(),
+            title:       "Ключ Gemini API".to_owned(),
             description: Some(
                "Основной ключ Google AI Studio (скрыт на экране и вырезается из логов)".to_owned(),
             ),
@@ -80,7 +80,7 @@ impl PluginOptions {
          },
          Spec {
             key:         "extraApiKeys".to_owned(),
-            title:       "Дополнительные API-ключи (пул)".to_owned(),
+            title:       "Запасные ключи".to_owned(),
             description: Some(
                "Резервные ключи через новую строку или запятую для авто-ротации".to_owned(),
             ),
@@ -99,7 +99,7 @@ impl PluginOptions {
          },
          Spec {
             key:         "historyLimit".to_owned(),
-            title:       "Глубина перевода чата (10–50)".to_owned(),
+            title:       "Сообщений в истории (10–50)".to_owned(),
             description: Some(
                "Сколько последних сообщений переводить по кнопке «Перевести чат»".to_owned(),
             ),
@@ -119,7 +119,7 @@ impl PluginOptions {
          },
          Spec {
             key:         "smartTwoWay".to_owned(),
-            title:       "Двусторонний RU ↔ EN вручную".to_owned(),
+            title:       "Определять язык при ручном переводе".to_owned(),
             description: Some(
                "Если вручную перевести русское сообщение — переведёт на английский".to_owned(),
             ),
@@ -186,7 +186,7 @@ impl PluginOptions {
          },
          Spec {
             key:         "customPrompt".to_owned(),
-            title:       "Системный промпт".to_owned(),
+            title:       "Инструкции для Gemini".to_owned(),
             description: Some(
                "Инструкции для Gemini (по умолчанию настроен под живой Discord-чат)".to_owned(),
             ),
@@ -194,7 +194,7 @@ impl PluginOptions {
          },
          Spec {
             key:         "apiBaseUrl".to_owned(),
-            title:       "Кастомный API Base URL".to_owned(),
+            title:       "Адрес сервера API".to_owned(),
             description: Some(
                "Опциональный прокси (оставь пустым для официального Google Gemini v1beta)"
                   .to_owned(),

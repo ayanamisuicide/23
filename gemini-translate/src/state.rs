@@ -41,8 +41,8 @@ pub const MAX_RECENT_TRANSLATIONS: usize = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ActiveTab {
-   #[default]
    Channel,
+   #[default]
    Translator,
    Models,
 }
@@ -208,6 +208,7 @@ pub struct PluginState {
    pub recent_translations:    VecDeque<RecentEntry>,
    pub sandbox:                SandboxState,
    pub last_tab:               ActiveTab,
+   pub show_diagnostics:       bool,
    pub channel_history:        HashMap<u64, VecDeque<MessageRecord>>,
    pub pending_outgoing:       HashMap<u64, PendingOutgoing>,
    pub pending_seamless_sends: Vec<SeamlessPending>,

@@ -1,4 +1,4 @@
-//! Gemini Translate v3.0.0 — Interactive cross-platform Rust WASM plugin for Discord Phoenix
+//! Gemini Translate v3.1.0 — Interactive cross-platform Rust WASM plugin for Discord Phoenix
 //! (Sunbird v0.8.5+). Strictly tuned for Russian (incoming) <-> English (outgoing).
 //!
 //! Features:
@@ -72,7 +72,7 @@ use crate::{
    },
 };
 
-const LOADING_COLOR_ARGB: u32 = 0xFF_8B_9B_FF;
+const LOADING_COLOR_ARGB: u32 = 0xFF_76_AA_FF;
 const ERROR_COLOR_ARGB: u32 = 0xFF_F2_3F_43;
 const DISCORD_MAX_MESSAGE_LEN: usize = 2000;
 
@@ -164,6 +164,7 @@ pub enum Hook {
    BtnResetCooldowns,
    BtnClearCache,
    BtnUpdatePlugin,
+   ToggleDiagnostics,
 }
 
 impl Hook {
@@ -395,7 +396,7 @@ struct GeminiTranslate;
    tags: Hook,
    grants: [gateway, discord_read, discord_write, http, messages],
    description: "Interactive RU <-> EN Discord translator via Gemini API: floating panel, live translator, Alt+click, slash commands, editable keybinds, key pool rotation, and 7-message dialogue context.",
-   version: "3.0.0",
+   version: "3.1.0",
    author: "ayanami",
 )]
 impl Plugin for GeminiTranslate {
@@ -617,7 +618,7 @@ impl Plugin for GeminiTranslate {
                notify(
                   "Gemini Translate",
                   Some(&format!(
-                     "Доступно обновление {} — открой вкладку Модели в панели",
+                     "Доступно обновление {} — открой вкладку «Сервис»",
                      upd.tag
                   )),
                   false,
@@ -1007,6 +1008,10 @@ impl Plugin for GeminiTranslate {
                rebuild_active_tab();
             }
             refresh_dashboard_status();
+         },
+         (Hook::ToggleDiagnostics, UiEvent::Press) => {
+            STATE.with_borrow_mut(|s| s.show_diagnostics = !s.show_diagnostics);
+            rebuild_active_tab();
          },
          (Hook::BtnResetCooldowns, UiEvent::Press) => {
             handle_reset_cooldowns();

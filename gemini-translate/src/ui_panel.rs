@@ -38,13 +38,13 @@ use crate::{
 const HEADER_ICON_URL: &str =
    "https://raw.githubusercontent.com/ayanamisuicide/23/dev/assets/icon-header.png";
 
-const LABEL_AUTO_INCOMING: &str = "Входящие → Русский";
-const LABEL_AUTO_OUTGOING: &str = "Исходящие → English";
+const LABEL_AUTO_INCOMING: &str = "Входящие на русском";
+const LABEL_AUTO_OUTGOING: &str = "Исходящие на английском";
 const MAX_MODEL_ROWS: usize = 8;
 
-pub const COLOR_OK: u32 = 0x23_A5_5A;
-pub const COLOR_ACCENT: u32 = 0x58_65_F2;
-pub const COLOR_LOADING: u32 = 0x8B_9B_FF;
+pub const COLOR_OK: u32 = 0x22_A0_81;
+pub const COLOR_ACCENT: u32 = 0x37_89_FC;
+pub const COLOR_LOADING: u32 = 0x76_AA_FF;
 pub const COLOR_WARN: u32 = 0xF0_B2_32;
 pub const COLOR_ERR: u32 = 0xF2_3F_43;
 
@@ -183,16 +183,16 @@ fn build_tabs_select(active: ActiveTab) -> Select {
    Select {
       entries:  vec![
          SelectEntry {
-            value: ActiveTab::Channel.value().to_owned(),
-            label: "Канал".to_owned(),
-         },
-         SelectEntry {
             value: ActiveTab::Translator.value().to_owned(),
             label: "Перевод".to_owned(),
          },
          SelectEntry {
+            value: ActiveTab::Channel.value().to_owned(),
+            label: "Чат".to_owned(),
+         },
+         SelectEntry {
             value: ActiveTab::Models.value().to_owned(),
-            label: "Модели".to_owned(),
+            label: "Сервис".to_owned(),
          },
       ],
       selected: Some(active.value().to_owned()),
@@ -202,7 +202,7 @@ fn build_tabs_select(active: ActiveTab) -> Select {
 fn build_model_select_spec(options: &PluginOptions) -> Select {
    let mut entries = vec![SelectEntry {
       value: AUTO_MODEL_VALUE.to_owned(),
-      label: "Авто (быстрая)".to_owned(),
+      label: "Автовыбор по скорости".to_owned(),
    }];
    STATE.with_borrow(|state| {
       for m in &state.models {
@@ -244,32 +244,32 @@ fn build_history_slider(limit: usize) -> Slider {
 fn compute_header_badge(options: &PluginOptions, channel_id: Option<u64>) -> (String, u32) {
    let keys = parse_api_keys(&options.api_key, &options.extra_api_keys);
    if keys.is_empty() {
-      return ("НЕТ КЛЮЧА".to_owned(), COLOR_WARN);
+      return ("Нужен ключ".to_owned(), COLOR_WARN);
    }
    STATE.with_borrow(|s| {
       if let Some(job) = &s.history_job {
          if job.total > 0 {
             return (format!("{}/{}", job.done, job.total), COLOR_ACCENT);
          }
-         return ("ЗАГРУЗКА".to_owned(), COLOR_ACCENT);
+         return ("Загрузка".to_owned(), COLOR_ACCENT);
       }
       if s.active_process_count() > 0 {
-         return ("ПЕРЕВОД".to_owned(), COLOR_ACCENT);
+         return ("Перевожу".to_owned(), COLOR_ACCENT);
       }
       if let Some(cid) = channel_id {
          let inc = s.auto_channels.contains(&cid);
          let out = s.outgoing_channels.contains(&cid);
          match (inc, out) {
-            (true, true) => return ("RU·EN ВКЛ".to_owned(), COLOR_OK),
-            (true, false) => return ("→ RU ВКЛ".to_owned(), COLOR_OK),
-            (false, true) => return ("→ EN ВКЛ".to_owned(), COLOR_OK),
+            (true, true) => return ("RU ↔ EN".to_owned(), COLOR_OK),
+            (true, false) => return ("Входящие · RU".to_owned(), COLOR_OK),
+            (false, true) => return ("Исходящие · EN".to_owned(), COLOR_OK),
             (false, false) => {},
          }
       }
       if s.update_available.is_some() {
-         return ("ОБНОВЛЕНИЕ".to_owned(), COLOR_ACCENT);
+         return ("Новая версия".to_owned(), COLOR_ACCENT);
       }
-      ("ГОТОВ".to_owned(), COLOR_OK)
+      ("Готово".to_owned(), COLOR_OK)
    })
 }
 
@@ -277,7 +277,7 @@ fn compute_channel_status(options: &PluginOptions) -> (String, u32, String) {
    let keys = parse_api_keys(&options.api_key, &options.extra_api_keys);
    if keys.is_empty() {
       return (
-         "НЕТ КЛЮЧА".to_owned(),
+         "Нужен ключ".to_owned(),
          COLOR_WARN,
          "Укажи Gemini API Key в настройках плагина".to_owned(),
       );
@@ -286,20 +286,20 @@ fn compute_channel_status(options: &PluginOptions) -> (String, u32, String) {
       if let Some(job) = &s.history_job {
          if job.total > 0 {
             return Some((
-               "ПЕРЕВОД ЧАТА".to_owned(),
+               "История".to_owned(),
                COLOR_ACCENT,
                format!("Обработано {} из {}", job.done, job.total),
             ));
          }
          return Some((
-            "ЗАГРУЗКА".to_owned(),
+            "Загрузка".to_owned(),
             COLOR_ACCENT,
             "Получаю сообщения канала…".to_owned(),
          ));
       }
       if s.active_process_count() > 0 {
          return Some((
-            "В РАБОТЕ".to_owned(),
+            "Перевожу".to_owned(),
             COLOR_ACCENT,
             format!(
                "входящие: {} · исходящие: {}",
@@ -310,7 +310,7 @@ fn compute_channel_status(options: &PluginOptions) -> (String, u32, String) {
       }
       if let Some(upd) = &s.update_available {
          return Some((
-            "ОБНОВЛЕНИЕ".to_owned(),
+            "Новая версия".to_owned(),
             COLOR_ACCENT,
             format!("Доступна версия {}", upd.tag),
          ));
@@ -331,7 +331,7 @@ fn compute_channel_status(options: &PluginOptions) -> (String, u32, String) {
    } else {
       format!("{} · закреплена", short_model_name(&options.preferred_model))
    };
-   ("ГОТОВ".to_owned(), COLOR_OK, subtitle)
+   ("Готово".to_owned(), COLOR_OK, subtitle)
 }
 
 fn make_history_button_component(limit: usize, job: Option<&HistoryJob>) -> Component {
@@ -350,7 +350,7 @@ fn make_history_button_component(limit: usize, job: Option<&HistoryJob>) -> Comp
       })
    } else {
       Component::Button(Button {
-         label:    format!("Перевести последние {limit}"),
+         label:    format!("Перевести историю · {limit}"),
          icon:     Some(Icon::Mana("MagnifyingGlass".to_owned())),
          style:    ButtonStyle::Primary,
          active:   false,
@@ -381,7 +381,7 @@ fn make_refresh_button_component(busy: bool) -> Component {
 
 fn make_speed_button_component(busy: bool) -> Component {
    Component::Button(Button {
-      label:    if busy { "Тест…" } else { "Тест" }.to_owned(),
+      label:    if busy { "Тест…" } else { "Проверить скорость" }.to_owned(),
       icon:     Some(Icon::Mana("CheckmarkLarge".to_owned())),
       style:    ButtonStyle::Secondary,
       active:   false,
@@ -420,7 +420,7 @@ fn make_update_button_component(busy: bool) -> Component {
 
 fn default_footer_caption(is_floating: bool) -> String {
    if is_floating {
-      format!("v{} · Alt+T панель · Alt+клик перевод", env!("CARGO_PKG_VERSION"))
+      format!("Gemini Translate  /  v{}", env!("CARGO_PKG_VERSION"))
    } else {
       format!("v{} · Gemini Translate", env!("CARGO_PKG_VERSION"))
    }
@@ -444,6 +444,7 @@ enum TabSnapshot {
       recent:  Vec<RecentEntry>,
    },
    Models {
+      expanded:          bool,
       keys_count:        usize,
       cache_len:         usize,
       notes_len:         usize,
@@ -520,6 +521,7 @@ fn capture_tab_snapshot(
          let model_select_spec = build_model_select_spec(options);
          let update_btn_comp = make_update_button_component(false);
          TabSnapshot::Models {
+            expanded: STATE.with_borrow(|s| s.show_diagnostics),
             keys_count,
             cache_len,
             notes_len,
@@ -562,6 +564,24 @@ struct BuiltTab {
    shown_models:     Vec<String>,
 }
 
+fn section(body: &Node, out: &mut BuiltTab, title: &str, detail: &str) {
+   if let Ok(group) = Node::create(
+      Hook::DashboardStatic.into(),
+      &Component::Column(Stack { gap: Space::Xs, align: Align::Start, wrap: false }),
+   ) {
+      for (value, style) in [(title, TextStyle::Heading), (detail, TextStyle::Muted)] {
+         if let Ok(line) = Node::create(
+            Hook::DashboardStatic.into(),
+            &Component::Text(Text { value: value.to_owned(), style, color: None }),
+         ) {
+            group.insert(&line, None);
+         }
+      }
+      body.insert(&group, None);
+      out.body_children.push(group);
+   }
+}
+
 fn populate_tab_from_snapshot(body: &Node, snapshot: TabSnapshot) -> BuiltTab {
    match snapshot {
       TabSnapshot::Channel {
@@ -578,6 +598,8 @@ fn populate_tab_from_snapshot(body: &Node, snapshot: TabSnapshot) -> BuiltTab {
       } => {
          let mut out = BuiltTab::default();
          let (badge_text, badge_color, model_subtitle) = status;
+
+         section(body, &mut out, "Автоперевод", "Действует только в выбранном чате.");
 
          if let Ok(status_row) = Node::create(
             Hook::DashboardStatic.into(),
@@ -794,7 +816,7 @@ fn populate_tab_from_snapshot(body: &Node, snapshot: TabSnapshot) -> BuiltTab {
             && let Ok(hint) = Node::create(
                Hook::DashboardStatic.into(),
                &Component::Text(Text {
-                  value: "Команды в чате: /tr, /en, /ru".to_owned(),
+                  value: "Команды: /tr  ·  /ru  ·  /en отправляет перевод".to_owned(),
                   style: TextStyle::Muted,
                   color: None,
                }),
@@ -810,6 +832,8 @@ fn populate_tab_from_snapshot(body: &Node, snapshot: TabSnapshot) -> BuiltTab {
       TabSnapshot::Translator { sandbox, recent } => {
          let mut out = BuiltTab::default();
 
+         section(body, &mut out, "Перевод текста", "Выбери язык результата или оставь автовыбор.");
+
          if let Ok(dir_row) = Node::create(
             Hook::DashboardStatic.into(),
             &Component::Row(Stack {
@@ -819,9 +843,9 @@ fn populate_tab_from_snapshot(body: &Node, snapshot: TabSnapshot) -> BuiltTab {
             }),
          ) {
             for (dir, tag, label) in [
-               (SandboxDirection::Auto, Hook::DirAuto, "Авто RU↔EN"),
-               (SandboxDirection::ToRussian, Hook::DirRu, "→ Русский"),
-               (SandboxDirection::ToEnglish, Hook::DirEn, "→ English"),
+               (SandboxDirection::Auto, Hook::DirAuto, "Авто"),
+               (SandboxDirection::ToRussian, Hook::DirRu, "Русский"),
+               (SandboxDirection::ToEnglish, Hook::DirEn, "English"),
             ] {
                if let Ok(pill) = Node::create(
                   tag.into(),
@@ -844,7 +868,7 @@ fn populate_tab_from_snapshot(body: &Node, snapshot: TabSnapshot) -> BuiltTab {
             Hook::SandboxInput.into(),
             &Component::Input(Input {
                initial:     sandbox.draft.clone(),
-               placeholder: "Введи текст для перевода (RU ↔ EN)…".to_owned(),
+               placeholder: "Напиши или вставь текст…".to_owned(),
                style:       InputStyle::Plain,
                multiline:   true,
             }),
@@ -899,40 +923,11 @@ fn populate_tab_from_snapshot(body: &Node, snapshot: TabSnapshot) -> BuiltTab {
          }
 
          if let Some(res) = &sandbox.result {
-            if let Ok(meta_row) = Node::create(
-               Hook::DashboardStatic.into(),
-               &Component::Row(Stack {
-                  gap:   Space::Xs,
-                  align: Align::Center,
-                  wrap:  true,
-               }),
-            ) {
-               if let Some(lang_badge) = create_status_badge(
-                  Hook::DashboardStatic,
-                  &format!("→ {}", lang_short(&res.target_lang)),
-                  Some(COLOR_ACCENT),
-               ) {
-                  meta_row.insert(lang_badge.node(), None);
-               }
-               let speed_text = if res.cached {
-                  format!("{} · кэш", short_model_name(&res.used_model))
-               } else {
-                  format!("{} · {} мс", short_model_name(&res.used_model), res.latency_ms)
-               };
-               if let Some(model_badge) =
-                  create_status_badge(Hook::DashboardStatic, &speed_text, Some(COLOR_OK))
-               {
-                  meta_row.insert(model_badge.node(), None);
-               }
-               body.insert(&meta_row, None);
-               out.body_children.push(meta_row);
-            }
-
             if let Ok(res_body) = Node::create(
                Hook::DashboardStatic.into(),
                &Component::Text(Text {
                   value: res.translated.clone(),
-                  style: TextStyle::Body,
+                  style: TextStyle::Heading,
                   color: None,
                }),
             ) {
@@ -951,7 +946,7 @@ fn populate_tab_from_snapshot(body: &Node, snapshot: TabSnapshot) -> BuiltTab {
                if let Ok(ins) = Node::create(
                   Hook::BtnSandboxInsert.into(),
                   &Component::Button(Button {
-                     label:    "В чат".to_owned(),
+                     label:    "Вставить в чат".to_owned(),
                      icon:     Some(Icon::Mana("PanelOpen".to_owned())),
                      style:    ButtonStyle::Primary,
                      active:   false,
@@ -987,6 +982,36 @@ fn populate_tab_from_snapshot(body: &Node, snapshot: TabSnapshot) -> BuiltTab {
                body.insert(&act_row, None);
                out.body_children.push(act_row);
             }
+
+            if let Ok(meta_row) = Node::create(
+               Hook::DashboardStatic.into(),
+               &Component::Row(Stack {
+                  gap:   Space::Xs,
+                  align: Align::Center,
+                  wrap:  true,
+               }),
+            ) {
+               if let Some(lang_badge) = create_status_badge(
+                  Hook::DashboardStatic,
+                  &format!("→ {}", lang_short(&res.target_lang)),
+                  Some(COLOR_ACCENT),
+               ) {
+                  meta_row.insert(lang_badge.node(), None);
+               }
+               let speed_text = if res.cached {
+                  format!("{} · кэш", short_model_name(&res.used_model))
+               } else {
+                  format!("{} · {} мс", short_model_name(&res.used_model), res.latency_ms)
+               };
+               if let Some(model_badge) =
+                  create_status_badge(Hook::DashboardStatic, &speed_text, None)
+               {
+                  meta_row.insert(model_badge.node(), None);
+               }
+               body.insert(&meta_row, None);
+               out.body_children.push(meta_row);
+            }
+
          }
 
          if let Ok(div) = Node::create(Hook::DashboardStatic.into(), &Component::Divider) {
@@ -997,7 +1022,7 @@ fn populate_tab_from_snapshot(body: &Node, snapshot: TabSnapshot) -> BuiltTab {
          if let Ok(hdr) = Node::create(
             Hook::DashboardStatic.into(),
             &Component::Text(Text {
-               value: "Недавние переводы".to_owned(),
+               value: "Недавние".to_owned(),
                style: TextStyle::Heading,
                color: None,
             }),
@@ -1010,7 +1035,7 @@ fn populate_tab_from_snapshot(body: &Node, snapshot: TabSnapshot) -> BuiltTab {
             if let Ok(empty) = Node::create(
                Hook::DashboardStatic.into(),
                &Component::Text(Text {
-                  value: "Здесь появятся последние переводы из чата и команд".to_owned(),
+                  value: "Здесь сохраняются пять последних переводов за сеанс.".to_owned(),
                   style: TextStyle::Muted,
                   color: None,
                }),
@@ -1048,7 +1073,7 @@ fn populate_tab_from_snapshot(body: &Node, snapshot: TabSnapshot) -> BuiltTab {
                   if let Ok(tr) = Node::create(
                      Hook::DashboardStatic.into(),
                      &Component::Text(Text {
-                        value: truncate_preview(&entry.translated, 42),
+                        value: truncate_preview(&entry.translated, 92),
                         style: TextStyle::Body,
                         color: None,
                      }),
@@ -1086,7 +1111,7 @@ fn populate_tab_from_snapshot(body: &Node, snapshot: TabSnapshot) -> BuiltTab {
                   "→ {} · {} · «{}»",
                   lang_short(&entry.target_lang),
                   short_model_name(&entry.used_model),
-                  truncate_preview(&entry.original, 28)
+                  truncate_preview(&entry.original, 64)
                );
                if let Ok(sub) = Node::create(
                   Hook::DashboardStatic.into(),
@@ -1109,6 +1134,7 @@ fn populate_tab_from_snapshot(body: &Node, snapshot: TabSnapshot) -> BuiltTab {
       },
 
       TabSnapshot::Models {
+         expanded,
          keys_count,
          cache_len,
          notes_len,
@@ -1119,43 +1145,7 @@ fn populate_tab_from_snapshot(body: &Node, snapshot: TabSnapshot) -> BuiltTab {
       } => {
          let mut out = BuiltTab::default();
 
-         if let Ok(metrics) = Node::create(
-            Hook::DashboardStatic.into(),
-            &Component::Row(Stack {
-               gap:   Space::Xs,
-               align: Align::Center,
-               wrap:  true,
-            }),
-         ) {
-            if let Some(b) = create_status_badge(
-               Hook::DashboardStatic,
-               &format!("Ключей: {keys_count}"),
-               Some(if keys_count > 0 { COLOR_OK } else { COLOR_ERR }),
-            ) {
-               metrics.insert(b.node(), None);
-            }
-            if let Some(b) = create_status_badge(
-               Hook::DashboardStatic,
-               &format!("Кэш: {cache_len}"),
-               Some(COLOR_ACCENT),
-            ) {
-               metrics.insert(b.node(), None);
-            }
-            if let Some(b) =
-               create_status_badge(Hook::DashboardStatic, &format!("В чате: {notes_len}"), None)
-            {
-               metrics.insert(b.node(), None);
-            }
-            if let Some(b) = create_status_badge(
-               Hook::DashboardStatic,
-               &format!("Лимиты: {cd_count}"),
-               Some(if cd_count > 0 { COLOR_WARN } else { COLOR_OK }),
-            ) {
-               metrics.insert(b.node(), None);
-            }
-            body.insert(&metrics, None);
-            out.body_children.push(metrics);
-         }
+         section(body, &mut out, "Модель Gemini", "Выбери модель в списке или закрепи её нажатием.");
 
          if let Ok(sel) = Node::create_select(Hook::SelectModel.into(), &model_select_spec) {
             body.insert(&sel, None);
@@ -1183,10 +1173,10 @@ fn populate_tab_from_snapshot(body: &Node, snapshot: TabSnapshot) -> BuiltTab {
          ) {
             for (idx, (short_id, tier, is_pinned, status)) in models.iter().enumerate() {
                let (badge_label, badge_color) = match status {
-                  ModelStatus::Pinned => ("ЗАКРЕПЛЕНА".to_owned(), Some(COLOR_ACCENT)),
-                  ModelStatus::ActiveAuto => ("АВТО".to_owned(), Some(COLOR_OK)),
-                  ModelStatus::CooldownSecs(s) => (format!("КД {s}с"), Some(COLOR_WARN)),
-                  ModelStatus::Exhausted => ("ЛИМИТ".to_owned(), Some(COLOR_ERR)),
+                  ModelStatus::Pinned => ("Выбрана".to_owned(), Some(COLOR_ACCENT)),
+                  ModelStatus::ActiveAuto => ("Авто".to_owned(), Some(COLOR_OK)),
+                  ModelStatus::CooldownSecs(s) => (format!("Пауза · {s} с"), Some(COLOR_WARN)),
+                  ModelStatus::Exhausted => ("Лимит".to_owned(), Some(COLOR_ERR)),
                   ModelStatus::Ready => (tier_label(*tier).to_owned(), None),
                };
 
@@ -1273,10 +1263,85 @@ fn populate_tab_from_snapshot(body: &Node, snapshot: TabSnapshot) -> BuiltTab {
                tools.insert(&btn, None);
                out.speed_btn = Some(btn);
             }
+            body.insert(&tools, None);
+            out.body_children.push(tools);
+         }
+         if let Ok(btn) = Node::create(Hook::BtnUpdatePlugin.into(), &update_btn_comp) {
+            body.insert(&btn, None);
+            out.update_btn = Some(btn);
+         }
+
+         if let Ok(btn) = Node::create(
+            Hook::ToggleDiagnostics.into(),
+            &Component::Button(Button {
+               label: if expanded {
+                  "Скрыть диагностику".to_owned()
+               } else if keys_count == 0 {
+                  "Диагностика · нужен ключ".to_owned()
+               } else if cd_count > 0 {
+                  format!("Диагностика · ограничений: {cd_count}")
+               } else {
+                  "Диагностика и кэш".to_owned()
+               },
+               icon: None,
+               style: ButtonStyle::Ghost,
+               active: expanded,
+               disabled: false,
+            }),
+         ) {
+            body.insert(&btn, None);
+            out.body_children.push(btn);
+            if !expanded {
+               return out;
+            }
+         }
+
+         if let Ok(metrics) = Node::create(
+            Hook::DashboardStatic.into(),
+            &Component::Row(Stack {
+               gap:   Space::Xs,
+               align: Align::Center,
+               wrap:  true,
+            }),
+         ) {
+            if let Some(b) = create_status_badge(
+               Hook::DashboardStatic,
+               &format!("Ключей: {keys_count}"),
+               Some(if keys_count > 0 { COLOR_OK } else { COLOR_ERR }),
+            ) {
+               metrics.insert(b.node(), None);
+            }
+            if let Some(b) = create_status_badge(
+               Hook::DashboardStatic,
+               &format!("Кэш: {cache_len}"),
+               Some(COLOR_ACCENT),
+            ) {
+               metrics.insert(b.node(), None);
+            }
+            if let Some(b) =
+               create_status_badge(Hook::DashboardStatic, &format!("В чате: {notes_len}"), None)
+            {
+               metrics.insert(b.node(), None);
+            }
+            if let Some(b) = create_status_badge(
+               Hook::DashboardStatic,
+               &format!("Лимиты: {cd_count}"),
+               Some(if cd_count > 0 { COLOR_WARN } else { COLOR_OK }),
+            ) {
+               metrics.insert(b.node(), None);
+            }
+            body.insert(&metrics, None);
+            out.body_children.push(metrics);
+         }
+
+         if let Ok(tools) = Node::create(
+            Hook::DashboardStatic.into(),
+            &Component::Row(Stack { gap: Space::Sm, align: Align::Center, wrap: true }),
+         ) {
             if let Ok(btn) = Node::create(
                Hook::BtnResetCooldowns.into(),
                &Component::Button(Button {
-                  label:    "Сброс".to_owned(),
+                  label:    "Снять паузы".to_owned(),
                   icon:     Some(Icon::Mana("PuzzlePiecePlus".to_owned())),
                   style:    ButtonStyle::Secondary,
                   active:   false,
@@ -1288,7 +1353,7 @@ fn populate_tab_from_snapshot(body: &Node, snapshot: TabSnapshot) -> BuiltTab {
             if let Ok(btn) = Node::create(
                Hook::BtnClearCache.into(),
                &Component::Button(Button {
-                  label:    "Очистить".to_owned(),
+                  label:    "Очистить кэш".to_owned(),
                   icon:     Some(Icon::Mana("Trash".to_owned())),
                   style:    ButtonStyle::Danger,
                   active:   false,
@@ -1299,11 +1364,6 @@ fn populate_tab_from_snapshot(body: &Node, snapshot: TabSnapshot) -> BuiltTab {
             }
             body.insert(&tools, None);
             out.body_children.push(tools);
-         }
-
-         if let Ok(btn) = Node::create(Hook::BtnUpdatePlugin.into(), &update_btn_comp) {
-            body.insert(&btn, None);
-            out.update_btn = Some(btn);
          }
 
          out
@@ -1379,7 +1439,11 @@ pub fn open_dashboard_page(channel_override: Option<u64>, allow_toggle_close: bo
    drop(prev);
 
    let options = load_current_options();
-   let active_tab = STATE.with_borrow(|s| s.last_tab);
+   let active_tab = if !allow_toggle_close && channel_override.is_some() {
+      ActiveTab::Channel
+   } else {
+      STATE.with_borrow(|s| s.last_tab)
+   };
    let desktop_hint = is_desktop();
 
    let root = match Node::create(
@@ -1415,9 +1479,9 @@ pub fn open_dashboard_page(channel_override: Option<u64>, allow_toggle_close: bo
       }),
    ) {
       for (tab, tag, label) in [
-         (ActiveTab::Channel, Hook::TabChannel, "Канал"),
          (ActiveTab::Translator, Hook::TabTranslator, "Перевод"),
-         (ActiveTab::Models, Hook::TabModels, "Модели"),
+         (ActiveTab::Channel, Hook::TabChannel, "Чат"),
+         (ActiveTab::Models, Hook::TabModels, "Сервис"),
       ] {
          if let Ok(pill) = Node::create(
             tag.into(),
@@ -1529,9 +1593,9 @@ pub fn open_dashboard_page(channel_override: Option<u64>, allow_toggle_close: bo
          minimizable:   true,
          closable:      true,
          max_height:    PanelHeight::Standard,
-         width:         PanelWidth::Fixed(396.0),
+         width:         PanelWidth::Fixed(420.0),
          min_width:     Some(360.0),
-         max_width:     Some(460.0),
+         max_width:     Some(520.0),
       };
       match open_floating_panel(
          "Gemini Translate",
@@ -1600,9 +1664,9 @@ pub fn switch_dashboard_tab(tab: ActiveTab) {
          }
          for (pill_tab, node) in &dash.tab_pills {
             let label = match pill_tab {
-               ActiveTab::Channel => "Канал",
+               ActiveTab::Channel => "Чат",
                ActiveTab::Translator => "Перевод",
-               ActiveTab::Models => "Модели",
+               ActiveTab::Models => "Сервис",
             };
             let _ = node.update(&Component::Button(Button {
                label:    label.to_owned(),
